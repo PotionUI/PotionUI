@@ -5,7 +5,7 @@
 	import { formatBytes } from '$lib/utils/format';
 	import { tagChips, saveGenerationTags } from '$lib/workbench/generationTags';
 	import { modelDisplayName } from '$lib/utils/modelDisplay';
-	import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+	import { afterUpdate, createEventDispatcher, onDestroy, onMount } from 'svelte';
 	import { loadPresetNameMap } from '$lib/stores/presetsCatalog';
 	import { resolveReusePresetLabel } from '$lib/utils/historyReuse';
 	import { formatHumanDuration, formatRunLine, formatShortDay, generationQueueLabel } from '$lib/utils/generationTime';
@@ -296,11 +296,6 @@
 		return mediaFiles.find((file) => String(file.id) === group?.output_id);
 	}
 
-	function outputIndexOfFile(file: any): number {
-		const outputs = notesSession?.snapshot().outputs ?? [];
-		return outputs.find((o) => file && o.output_id === String(file.id))?.output_index ?? -1;
-	}
-
 	async function syncNotesSession(id: string) {
 		if (id === notesSessionFor) return;
 		notesSession?.detach();
@@ -328,15 +323,16 @@
 		}
 	}
 
-	function syncNotesView(file: any, _outputsKey: string) {
-		const session = notesSession;
-		if (!session || !file) return;
-		const type = isVideoFile(file) ? 'video' : isAudioFile(file) ? 'audio' : 'image';
-		queueMicrotask(() => {
-			session.setMediaType(type);
-			session.setCurrentOutput(outputIndexOfFile(file));
-		});
-	}
+	let appliedNotesView = '';
+
+	afterUpdate(() => {
+		if (!notesSession || !currentFile) return;
+		const type = isVideoFile(currentFile) ? 'video' : isAudioFile(currentFile) ? 'audio' : 'image';
+		const key = `${notesSessionFor}:${currentFile.id}:${type}`;
+		if (key === appliedNotesView) return;
+		appliedNotesView = key;
+		notesSession.setCurrentFile(String(currentFile.id), type);
+	});
 
 	function toggleNotes() {
 		notesToggle = !showNotes;
@@ -360,8 +356,6 @@
 	$: void syncNotesSession(isOpen && notesEligible ? activeGenerationId : '');
 	$: notesStore = notesSession?.state;
 	$: notesState = notesStore ? $notesStore : null;
-	$: notesOutputsKey = notesState ? notesState.outputs.map((o) => o.output_id).join('|') : '';
-	$: syncNotesView(currentFile, notesOutputsKey);
 	$: notesSummary = notesState ? summaryOf(notesState) : null;
 	$: showNotes = !!notesSession && !!notesState && (notesToggle ?? (notesState.loaded && (notesSummary?.total ?? 0) > 0));
 	$: notesBar =

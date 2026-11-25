@@ -263,23 +263,25 @@ describe('NotesSession', () => {
 		session.detach();
 	});
 
-	it('does not reload for the echo of its own write but does for a client change', async () => {
+	it('resolves the current output from the viewed file once the outputs have loaded', async () => {
+		const session = new NotesSession({ kind: 'generation', generationId: 'g1' });
+		session.setCurrentFile('o2', 'image');
+		expect(session.snapshot().currentOutput).toBe(-1);
+		await session.load();
+		expect(session.snapshot().currentOutput).toBe(1);
+		expect(session.snapshot().selectedId).toBe('n3');
+		session.setCurrentFile('o1', 'image');
+		expect(session.snapshot().currentOutput).toBe(0);
+	});
+
+	it('reloads once after a change pushed for its own generation', async () => {
 		const session = new NotesSession({ kind: 'generation', generationId: 'g1' });
 		session.attach();
 		await session.load();
-		hoisted.api.updateNote.mockResolvedValue({ success: true, data: { ...note('n1', 1, { status: 'resolved' }), thread: [] } });
-		await session.setStatus('n1', 'resolved');
-		await vi.advanceTimersByTimeAsync(300);
 		hoisted.api.listGenerationNotes.mockClear();
-		receiveNoteChanged({ type: 'note_changed', change: 'updated', note_id: 'n1', generation_id: 'g1', output_id: 'o1', library_item_id: null, origin: 'ui' });
-		await vi.advanceTimersByTimeAsync(400);
-		expect(hoisted.api.listGenerationNotes).not.toHaveBeenCalled();
-		receiveNoteChanged({ type: 'note_changed', change: 'message', note_id: 'n1', generation_id: 'g1', output_id: 'o1', library_item_id: null, origin: 'mcp' });
-		await vi.advanceTimersByTimeAsync(400);
-		expect(hoisted.api.listGenerationNotes).toHaveBeenCalledTimes(1);
-		await vi.advanceTimersByTimeAsync(3000);
-		hoisted.api.listGenerationNotes.mockClear();
-		receiveNoteChanged({ type: 'note_changed', change: 'updated', note_id: 'n1', generation_id: 'g1', output_id: 'o1', library_item_id: null, origin: 'ui' });
+		for (let i = 0; i < 3; i++) {
+			receiveNoteChanged({ type: 'note_changed', change: 'updated', note_id: 'n1', generation_id: 'g1', output_id: 'o1', library_item_id: null, origin: 'ui' });
+		}
 		await vi.advanceTimersByTimeAsync(400);
 		expect(hoisted.api.listGenerationNotes).toHaveBeenCalledTimes(1);
 		session.detach();

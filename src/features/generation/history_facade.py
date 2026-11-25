@@ -10,7 +10,7 @@ unrelated read and write methods.
 
 import logging
 import tempfile
-from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING
+from typing import Callable, Dict, List, Optional, Any, Tuple, TYPE_CHECKING
 
 from src.platform.plugins import PluginRegistry
 from src.features.generation.repository import GenerationRepository
@@ -64,6 +64,8 @@ class GenerationHistoryFacade:
         content_safety: Optional['ContentSafetyManager'] = None,
         limit_guard: Optional['LimitGuard'] = None,
         origin_key_names: Optional[KeyNameLookup] = None,
+        note_counts: Optional[Callable[[str, List[str]], Dict[str, Any]]] = None,
+        note_facets: Optional[Callable[[str], Dict[str, Any]]] = None,
     ):
         """Initialize GenerationHistoryFacade.
 
@@ -87,7 +89,8 @@ class GenerationHistoryFacade:
 
         self._query = GenerationHistoryQuery(
             generation_repo, file_service, media_index_repository, settings,
-            media_indexer, preset_name_resolver, content_safety, origin_key_names
+            media_indexer, preset_name_resolver, content_safety, origin_key_names,
+            note_counts, note_facets,
         )
         self._archive = GenerationHistoryArchive(
             generation_repo, file_service, plugin_registry, self._query, run_report_repository,

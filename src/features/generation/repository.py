@@ -224,6 +224,12 @@ class GenerationRepository:
                 conditions.append(f"{kind} = ?")
                 params.append(flt.origin)
 
+        if flt.has_open_notes:
+            conditions.append(
+                f"EXISTS (SELECT 1 FROM generation_notes n WHERE n.generation_id = {a}id "
+                f"AND n.owner_user_id = {a}user_id AND n.status = 'open')"
+            )
+
         if flt.user_id:
             conditions.append(f"{a}user_id = ?")
             params.append(flt.user_id)

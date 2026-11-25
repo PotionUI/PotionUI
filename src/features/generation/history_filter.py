@@ -28,6 +28,7 @@ class HistoryFilter:
     semantic_query: Optional[str] = None
     generation_ids: Optional[List[str]] = None
     origin: Optional[str] = None
+    has_open_notes: bool = False
 
     @classmethod
     def resolve(cls, base: Optional["HistoryFilter"], overrides: dict) -> "HistoryFilter":
@@ -62,6 +63,7 @@ def history_filter_query(
     semantic_query: Optional[str] = None,
     grid_id: Optional[str] = None,
     origin: Optional[Literal["editor", "mcp", "chat", "tab"]] = None,
+    has_open_notes: bool = False,
 ) -> HistoryFilter:
     return HistoryFilter(
         status=status,
@@ -85,4 +87,5 @@ def history_filter_query(
         semantic_query=semantic_query,
         grid_id=grid_id,
         origin=origin,
+        has_open_notes=has_open_notes,
     )

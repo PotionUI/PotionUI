@@ -8,7 +8,7 @@ touch the filesystem. Writes and file IO live in GenerationHistoryArchive.
 import json
 import logging
 from datetime import datetime
-from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING
+from typing import Callable, Dict, List, Optional, Any, Tuple, TYPE_CHECKING
 
 from src.features.presets.templates import is_editor_key
 
@@ -54,6 +54,8 @@ class GenerationHistoryQuery:
         preset_name_resolver: Optional["PresetNameResolver"] = None,
         content_safety: Optional["ContentSafetyManager"] = None,
         origin_key_names: Optional[KeyNameLookup] = None,
+        note_counts: Optional[Callable[[str, List[str]], Dict[str, Any]]] = None,
+        note_facets: Optional[Callable[[str], Dict[str, Any]]] = None,
     ):
         """Initialize GenerationHistoryQuery.
 
@@ -84,6 +86,8 @@ class GenerationHistoryQuery:
         self.preset_name_resolver = preset_name_resolver
         self.content_safety = content_safety
         self.origin_key_names = origin_key_names
+        self.note_counts = note_counts
+        self.note_facets = note_facets
 
     def preset_names(self) -> Dict[str, str]:
         return self._preset_name_map()
@@ -289,7 +293,27 @@ class GenerationHistoryQuery:
             history_data.append(gen_dict)
         present_origins(history_data, self.origin_key_names)
         self._attach_system_tags(history_data)
+        self._attach_note_counts(history_data, viewer_id)
         return self._apply_content_ledger(history_data, viewer_id=viewer_id)
+
+    def _attach_note_counts(self, gen_dicts: List[Dict[str, Any]], owner: Optional[str]) -> None:
+        for item in gen_dicts:
+            item['notes_open'] = 0
+            item['notes_total'] = 0
+            item['has_unread_reply'] = False
+        if self.note_counts is None or not owner or not gen_dicts:
+            return
+        try:
+            counts = self.note_counts(owner, [item['id'] for item in gen_dicts])
+        except Exception:
+            logger.exception("could not read note counts for history")
+            return
+        for item in gen_dicts:
+            found = counts.get(item['id'])
+            if found is not None:
+                item['notes_open'] = found.open
+                item['notes_total'] = found.total
+                item['has_unread_reply'] = found.unread > 0
 
     def _semantic_query_embedding(
         self, user_id: str, semantic_query: str
@@ -571,7 +595,17 @@ class GenerationHistoryQuery:
             {**preset, 'name': names.get(preset['id'], preset['id'])}
             for preset in facets.get('presets', [])
         ]
+        facets['notes'] = self._note_facets(user_id)
         return facets
+
+    def _note_facets(self, user_id: str) -> Dict[str, Any]:
+        if self.note_facets is None:
+            return {'open_generations': 0}
+        try:
+            return self.note_facets(user_id)
+        except Exception:
+            logger.exception("could not read note facets for history")
+            return {'open_generations': 0}
 
     def _batch_files(self, batch_id: str, user_id: str) -> List[Dict[str, Any]]:
         files: List[Dict[str, Any]] = []
@@ -622,6 +656,7 @@ class GenerationHistoryQuery:
         # Get base generation data
         generation_data = generation.to_dict(include_files=include_files)
         present_origins([generation_data], self.origin_key_names)
+        self._attach_note_counts([generation_data], user_id)
         if include_batch and include_files and generation.batch_id:
             generation_data['files'] = self._batch_files(generation.batch_id, user_id)
         if include_files:

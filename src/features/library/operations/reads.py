@@ -6,12 +6,15 @@ guard, then maps the result onto the API shape. `LibraryController`
 (`routes.py`) calls these directly rather than reaching into the repository
 itself, the way it would for a genuinely bare read.
 """
+import logging
 from typing import Any, Dict, List, Optional
 
 from src.features.library.collaborators import LibraryCollaborators
 from src.features.library.dto import LibraryFacets, LibraryItem, LibraryListResult
 from src.features.library.mappers import made_in_editor_for, upload_to_item
 from src.features.library.operations.guards import get_owned_or_raise, validate_tag_ids
+
+logger = logging.getLogger(__name__)
 
 MAX_LIBRARY_LIST_LIMIT = 200
 
@@ -35,6 +38,7 @@ def list_items(
     favorites_only: bool = False,
     sort_by: str = "added",
     sort_dir: Optional[str] = None,
+    has_open_notes: bool = False,
 ) -> LibraryListResult:
     """One filtered page of the user's library.
 
@@ -63,6 +67,7 @@ def list_items(
         unsorted=unsorted,
         favorites_only=favorites_only,
         search=(search or "").strip() or None,
+        has_open_notes=has_open_notes,
     )
 
     uploads = collaborators.repository.list_items(
@@ -73,12 +78,31 @@ def list_items(
 
     editor = made_in_editor_for(collaborators.edit_repository, user_id, uploads)
 
+    items = [upload_to_item(u, tags_by_id.get(u.id, []), editor.get(u.id)) for u in uploads]
+    attach_note_counts(collaborators, user_id, uploads, items)
+
     return LibraryListResult(
-        items=[upload_to_item(u, tags_by_id.get(u.id, []), editor.get(u.id)) for u in uploads],
+        items=items,
         total=total,
         limit=limit,
         offset=offset,
     )
+
+
+def attach_note_counts(collaborators: LibraryCollaborators, user_id: str, uploads, items) -> None:
+    if collaborators.note_counts is None or not uploads:
+        return
+    try:
+        counts = collaborators.note_counts(user_id, [(u.id, u.source_output_id) for u in uploads])
+    except Exception:
+        logger.exception("could not read note counts for the library")
+        return
+    for item in items:
+        found = counts.get(item.id)
+        if found is not None:
+            item.notes_open = found.open
+            item.notes_total = found.total
+            item.has_unread_reply = found.unread > 0
 
 
 def get_facets(
@@ -90,13 +114,23 @@ def get_facets(
     favorites_only: bool = False,
 ) -> LibraryFacets:
     """Per-media-type counts for the user's library view."""
-    return LibraryFacets(media_types=collaborators.repository.media_type_counts(
-        user_id,
-        collection_id=collection_id,
-        include_descendants=include_descendants,
-        unsorted=unsorted,
-        favorites_only=favorites_only,
-    ))
+    return LibraryFacets(
+        media_types=collaborators.repository.media_type_counts(
+            user_id,
+            collection_id=collection_id,
+            include_descendants=include_descendants,
+            unsorted=unsorted,
+            favorites_only=favorites_only,
+        ),
+        has_open_notes=collaborators.repository.count_items(
+            user_id,
+            collection_id=collection_id,
+            include_descendants=include_descendants,
+            unsorted=unsorted,
+            favorites_only=favorites_only,
+            has_open_notes=True,
+        ),
+    )
 
 
 def get_item(collaborators: LibraryCollaborators, item_id: str, user_id: str) -> LibraryItem:
@@ -107,7 +141,9 @@ def get_item(collaborators: LibraryCollaborators, item_id: str, user_id: str) ->
     """
     upload = get_owned_or_raise(collaborators, item_id, user_id)
     editor = made_in_editor_for(collaborators.edit_repository, user_id, [upload])
-    return upload_to_item(upload, collaborators.tag_repository.get_upload_tags(upload.id), editor.get(upload.id))
+    item = upload_to_item(upload, collaborators.tag_repository.get_upload_tags(upload.id), editor.get(upload.id))
+    attach_note_counts(collaborators, user_id, [upload], [item])
+    return item
 
 
 def get_tags(collaborators: LibraryCollaborators, item_id: str, user_id: str) -> List[Dict[str, Any]]:

@@ -10,7 +10,7 @@ matching `PromptDatabaseCollaborators` (the reference shape for a
 wide-collaborator dissolution).
 """
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.features.library.repository import LibraryRepository
 from src.features.media.upload_repository import UploadRepository
@@ -36,3 +36,4 @@ class LibraryCollaborators:
     storage_driver: "FileStorageDriver"
     limit_guard: Optional["LimitGuard"] = None
     edit_repository: Optional["EditRepository"] = None
+    note_counts: Optional[Callable[[str, Sequence[Tuple[str, Optional[str]]]], Dict[str, Any]]] = None

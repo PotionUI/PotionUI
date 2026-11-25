@@ -358,6 +358,15 @@ class NoteRepository:
                     entry.unread += row["unread"] or 0
         return result
 
+    def open_generation_facets(self, owner: str) -> Dict[str, int]:
+        with get_cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(DISTINCT generation_id) FROM generation_notes "
+                "WHERE owner_user_id = ? AND status = 'open' AND generation_id IS NOT NULL",
+                (owner,),
+            )
+            return {"open_generations": cursor.fetchone()[0]}
+
     def counts_for_library(
         self, owner: str, items: Sequence[Tuple[str, Optional[str]]]
     ) -> Dict[str, NoteCounts]:

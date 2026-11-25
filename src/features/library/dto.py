@@ -52,6 +52,9 @@ class LibraryItem(BaseModel):
     source_output_id: Optional[str] = None
     provenance: Optional[Dict[str, Any]] = None
     made_in_editor: Optional[MadeInEditor] = None
+    notes_open: int = 0
+    notes_total: int = 0
+    has_unread_reply: bool = False
 
 
 class LibraryListResult(BaseModel):
@@ -67,6 +70,7 @@ class LibraryFacets(BaseModel):
     """Counts a library page shows alongside its filters."""
 
     media_types: Dict[str, int] = {}
+    has_open_notes: int = 0
 
 
 class CopyFromGenerationRequest(BaseModel):

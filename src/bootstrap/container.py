@@ -1395,6 +1395,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
 
     # Initialize generation history manager
     api_key_repository = ApiKeyRepository()
+    note_repository = NoteRepository()
     generation_repository = GenerationRepository()
     generation_parameter_repository = GenerationParameterRepository()
     generation_model_repository = GenerationModelRepository()
@@ -1410,6 +1411,8 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         content_safety=content_safety,
         limit_guard=limit_guard,
         origin_key_names=api_key_repository.names_for_user,
+        note_counts=note_repository.counts_for_generations,
+        note_facets=note_repository.open_generation_facets,
     )
 
     # Phrasebook controller (needs generation_orchestrator)
@@ -1630,7 +1633,6 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     tab_draft_manager = TabDraftManager(TabDraftRepository(), notifier=tab_draft_hub)
     tab_draft_controller = TabDraftController(tab_draft_manager)
 
-    note_repository = NoteRepository()
     note_subjects = NoteSubjects()
     note_presenter = NotePresenter(note_repository, note_subjects, key_names=api_key_repository.names_for_user)
     note_manager = NoteManager(note_repository, note_subjects, note_presenter)
@@ -1748,6 +1750,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         storage_driver=storage_driver,
         limit_guard=limit_guard,
         edit_repository=edit_repository,
+        note_counts=note_repository.counts_for_library,
     )
     library_controller = LibraryController(library_collaborators)
     from src.features.library import operations as library_operations

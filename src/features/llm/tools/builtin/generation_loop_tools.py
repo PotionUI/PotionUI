@@ -418,6 +418,8 @@ class GetGenerationResultsTool(GenerationLoopTool):
                 generation_id, context.settings, context.session_metadata.get(REQUEST_ORIGIN_KEY)
             ),
         }
+        if detail.get("references"):
+            payload["references"] = detail["references"]
         if not entries:
             payload["message"] = "This generation produced no files."
         return ToolResult(

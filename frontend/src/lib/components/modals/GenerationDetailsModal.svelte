@@ -61,7 +61,8 @@
 	import FoldedList from '$lib/components/generation/FoldedList.svelte';
 	import { countParameters } from '$lib/components/generation/parametersModel';
 	import { loadDetailsPrefs } from '$lib/components/generation/detailsPrefs';
-	import type { GenerationParameterMeta } from '$lib/types/generation';
+	import type { GenerationParameterMeta, GenerationReference } from '$lib/types/generation';
+	import ReferencesSection from '$lib/components/generation/ReferencesSection.svelte';
 	import LiveStage from '$lib/components/generation/LiveStage.svelte';
 	import LiveActionBar from '$lib/components/generation/LiveActionBar.svelte';
 	import { liveWatcher, liveClock } from '$lib/generation/live/liveDefault';
@@ -198,6 +199,7 @@
 	let currentParams: Record<string, any> = {};
 	$: shownParams = withAxisParams(currentParams, axisTags, axisValues);
 	let currentModels: any[] = [];
+	let currentReferences: GenerationReference[] = [];
 	let currentParamMeta: Record<string, GenerationParameterMeta> | null = null;
 	let currentParamOrder: string[] | null = null;
 	$: shownParamMeta = mergeParamMeta(axisParamMeta, currentParamMeta);
@@ -609,6 +611,7 @@
 			if (response.success && response.data) {
 				currentParams = response.data.parameters || {};
 				currentModels = response.data.models || [];
+				currentReferences = response.data.references || [];
 				currentParamMeta = response.data.parameter_meta ?? null;
 				currentParamOrder = response.data.parameter_order ?? null;
 			}
@@ -616,6 +619,7 @@
 			logger.error('Failed to load parameters:', error);
 			currentParams = {};
 			currentModels = [];
+			currentReferences = [];
 			currentParamMeta = null;
 			currentParamOrder = null;
 		} finally {
@@ -1353,6 +1357,10 @@
 								<p class="px-3 text-sm text-fg-subtle">No models</p>
 							{/if}
 						</DetailsSection>
+
+						{#if !paramsLoading && currentReferences.length > 0}
+							<ReferencesSection references={currentReferences} />
+						{/if}
 
 						{#each extraSections as section (section.id)}
 							<div data-extra-section={section.id}>

@@ -19,6 +19,16 @@ export interface GenerationParameterMeta {
 	unit?: string;
 }
 
+export interface GenerationReference {
+	field: string;
+	label: string;
+	kind: 'image' | 'video' | 'audio';
+	url: string;
+	name: string;
+	available: boolean;
+	caption?: string;
+}
+
 export interface GenerationParamsResponse {
 	generation_id?: string;
 	index?: number;
@@ -26,6 +36,7 @@ export interface GenerationParamsResponse {
 	models: GenerationParamModel[];
 	parameter_meta?: Record<string, GenerationParameterMeta>;
 	parameter_order?: string[];
+	references?: GenerationReference[];
 }
 
 /** Workspace as stored in the API. */

@@ -568,6 +568,27 @@ class TestLoopGetGenerationResults:
         assert body["details_url"] == "https://potion.test/history?generation=gen_1"
 
     @pytest.mark.asyncio
+    async def test_the_references_a_generation_used_are_listed(self, collaborators, done):
+        detail = completed_detail([image_file("f1")])
+        detail["references"] = [{
+            "field": "portrait", "label": "Portrait", "kind": "image",
+            "url": "/api/media/uploads/a.png", "name": "a.png", "available": True,
+        }]
+        done.details["gen_1"] = detail
+
+        body = payload(await call(collaborators, "get_generation_results", {"generation_id": "gen_1"}))
+
+        assert body["references"] == detail["references"]
+
+    @pytest.mark.asyncio
+    async def test_no_references_key_when_none_were_used(self, collaborators, done):
+        done.details["gen_1"] = completed_detail([image_file("f1")])
+
+        body = payload(await call(collaborators, "get_generation_results", {"generation_id": "gen_1"}))
+
+        assert "references" not in body
+
+    @pytest.mark.asyncio
     async def test_the_text_part_always_comes_first(self, collaborators, done):
         done.details["gen_1"] = completed_detail([image_file("f1")])
 

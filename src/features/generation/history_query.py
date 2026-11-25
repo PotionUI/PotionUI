@@ -7,6 +7,7 @@ touch the filesystem. Writes and file IO live in GenerationHistoryArchive.
 
 import json
 import logging
+from pathlib import Path
 from datetime import datetime
 from typing import Callable, Dict, List, Optional, Any, Tuple, TYPE_CHECKING
 
@@ -21,6 +22,7 @@ from src.features.generation import profile_paths
 from src.features.generation.history_filter import HistoryFilter
 from src.features.generation.origin import KeyNameLookup, present_origins
 from src.features.generation.records import Generation
+from src.features.generation.references import collect_references, media_field_labels
 from src.features.generation.repository import GenerationRepository
 from src.pipelines.param_meta import normalize_param_meta
 
@@ -695,6 +697,7 @@ class GenerationHistoryQuery:
         # keys off this). Cheap file-existence check; the profile content itself
         # stays behind the admin-gated profile endpoint.
         generation_data['has_profile'] = self._has_profile(generation_id)
+        generation_data['references'] = self._references_of(generation)
 
         return generation_data
 
@@ -755,8 +758,7 @@ class GenerationHistoryQuery:
         Raises:
             GenerationNotFoundException: If generation not found
         """
-        # Verify the user owns this generation
-        self._get_generation_or_raise(generation_id, user_id)
+        generation = self._get_generation_or_raise(generation_id, user_id)
 
         param_dict, models, meta, positioned = self._resolve_params_and_models(
             generation_id, index, visited=set()
@@ -772,7 +774,19 @@ class GenerationHistoryQuery:
             "models": models,
             "parameter_meta": {name: meta[name] for name in param_dict if name in meta},
             "parameter_order": ordered,
+            "references": self._references_of(generation),
         }
+
+    def _references_of(self, generation: Generation) -> List[Dict[str, Any]]:
+        resolver = self.preset_name_resolver
+        loader = getattr(resolver, "preset_loader", None) if resolver is not None else None
+        try:
+            labels = media_field_labels(loader, generation.preset_id, generation.mode, generation.form_name)
+            storage_dir = Path(self.file_service.base_storage_dir) if self.file_service is not None else None
+            return collect_references(generation.form_data, storage_dir, labels)
+        except Exception:
+            logger.debug("reference extraction failed for %s", generation.id, exc_info=True)
+            return []
 
     @staticmethod
     def _row_meta(row) -> Optional[Dict[str, str]]:

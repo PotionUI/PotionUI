@@ -352,7 +352,7 @@
 		void goto(`/history?generation=${encodeURIComponent(generationId)}`);
 	}
 
-	$: notesEligible = !!activeGeneration && !liveStage && activeGeneration.status === 'completed' && mediaFiles.length > 0 && !isMeshFile(currentFile);
+	$: notesEligible = !!activeGeneration && !liveStage && ['completed', 'failed', 'cancelled'].includes(activeGeneration.status) && mediaFiles.length > 0 && !isMeshFile(currentFile);
 	$: void syncNotesSession(isOpen && notesEligible ? activeGenerationId : '');
 	$: notesStore = notesSession?.state;
 	$: notesState = notesStore ? $notesStore : null;
@@ -1194,7 +1194,13 @@
 	{#snippet columnContent()}
 		{#if activeGeneration}
 			{#if showNotes && notesSession && notesState}
-				<div class="md:h-full" data-notes-column>
+				<div class="md:flex md:h-full md:flex-col" data-notes-column>
+				{#if failure && !endedInPlace}
+					<div class="px-4 pt-4" data-notes-failure>
+						<GenerationFailureAlert notice={failure} />
+					</div>
+				{/if}
+				<div class="md:min-h-0 md:flex-1">
 				<NotesPanel
 					session={notesSession}
 					s={notesState}
@@ -1204,6 +1210,7 @@
 					stageAspect={notesMedia ? notesMedia.w / notesMedia.h : 1}
 					onOpenGeneration={openLinkedGeneration}
 				/>
+				</div>
 				</div>
 			{:else}
 				<div class="pb-4">

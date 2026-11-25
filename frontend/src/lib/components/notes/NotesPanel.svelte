@@ -179,7 +179,7 @@
 					</EmptyState>
 				</div>
 			{:else}
-				<div class="overflow-hidden rounded-lg border border-line bg-surface-1 md:min-h-0 md:overflow-y-auto" data-notes-list>
+				<div class="overflow-hidden rounded-lg border border-line bg-surface-1 md:min-h-0 md:flex-1 md:overflow-y-auto" data-notes-list>
 					{#each sections as section (section.key)}
 						<div role="group" aria-label={section.label}>
 						{#if section.index !== undefined}

@@ -379,8 +379,8 @@ test.describe('generation notes at desktop width', () => {
 		await expect(stage(page).locator('[data-pin-marker="n1"]')).toBeVisible();
 		await expect(page.locator('[data-details-info] [data-details-panel]')).toHaveCount(0);
 		const column = (await page.locator('[data-details-info]').boundingBox())!;
-		const noteCard = (await page.locator('[data-notes-column]').boundingBox())!;
-		expect(noteCard.height).toBeGreaterThan(column.height - 4);
+		const noteCard = (await panel(page).locator('[data-notes-list]').boundingBox())!;
+		expect(column.y + column.height - (noteCard.y + noteCard.height)).toBeLessThan(20);
 		await screenshot(page, JOURNEY, '01-details-1440');
 
 		await panel(page).locator('[data-note-add]').click();

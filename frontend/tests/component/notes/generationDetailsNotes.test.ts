@@ -240,9 +240,21 @@ describe('GenerationDetailsModal notes', () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
+	it('keeps the failure alert above the Notes card for a failed generation that has outputs', async () => {
+		listGenerationNotes.mockResolvedValue(notesPayload([note('n1', 1)]));
+		await open(generation('image', { status: 'failed', error_message: 'GPU ran out of memory', error_contact_admin: true }));
+		await settle(6);
+		flushSync();
+		const column = document.body.querySelector('[data-notes-column]')!;
+		expect(column.querySelector('[data-notes-failure]')).not.toBeNull();
+		expect(panel()).not.toBeNull();
+		expect(column.querySelector('[data-notes-failure]')!.compareDocumentPosition(panel()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(document.body.querySelector('[data-details-panel]')).toBeNull();
+	});
+
 	it('does not offer notes while the generation has not completed', async () => {
 		listGenerationNotes.mockResolvedValue(notesPayload([]));
-		await open(generation('image', { status: 'failed' }));
+		await open(generation('image', { status: 'failed', files: [] }));
 		await settle(3);
 		expect(toggle()).toBeNull();
 		expect(listGenerationNotes).not.toHaveBeenCalled();

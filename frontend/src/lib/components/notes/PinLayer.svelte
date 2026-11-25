@@ -259,7 +259,7 @@
 		{:else}
 			<Tooltip text={showPins ? 'Hide pins' : 'Show pins'} position="bottom">
 				<IconButton
-					icon={showPins ? 'eye' : 'eye-off'}
+					icon={showPins ? 'eyes' : 'eye-off'}
 					label={showPins ? 'Hide pins' : 'Show pins'}
 					size="sm"
 					variant="overlay"

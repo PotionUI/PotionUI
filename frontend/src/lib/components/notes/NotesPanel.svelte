@@ -85,6 +85,7 @@
 			loading={s.detailLoading}
 			error={s.detailError}
 			position={selectedIndex + 1}
+			number={all[selectedIndex]?.number ?? s.detail?.number ?? 0}
 			total={all.length}
 			tags={$noteTags}
 			cropUrl={stageUrl}

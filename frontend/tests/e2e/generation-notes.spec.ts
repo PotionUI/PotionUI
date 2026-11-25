@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { loginAsOwner, screenshot } from './helpers';
 
 const JOURNEY = 'generation-notes';
@@ -178,7 +178,7 @@ function thread(n: Json, extra: Json[] = []): Json {
 					}
 				]
 			: [];
-	return { ...n, thread: [...messages, ...extra] };
+	return { ...n, number: n.id === 'l-n2' ? 1 : n.number, thread: [...messages, ...extra] };
 }
 
 async function mock(page: Page, fake: Fake) {
@@ -368,6 +368,15 @@ test.describe('generation notes at desktop width', () => {
 		await expect(stage(page).locator('[data-pin-marker="n1"]')).toBeVisible();
 		await expect(stage(page).locator('[data-pin-marker="n2"]')).toBeVisible();
 		await expect(stage(page).locator('[data-pin-marker="n5"]')).toHaveCount(0);
+		await expect(panel(page).locator('[data-note-row="n1"]')).toHaveAttribute('data-selected', 'true');
+		await expect(stage(page).locator('[data-pin-marker="n1"]')).toHaveAttribute('aria-pressed', 'true');
+		const eye = stage(page).locator('[data-pin-toolbar]').getByRole('button', { name: 'Hide pins' });
+		await expect(eye).toBeVisible();
+		await expect(eye.locator('svg')).toHaveCount(1);
+		await eye.click();
+		await expect(stage(page).locator('[data-pin-marker]')).toHaveCount(0);
+		await stage(page).locator('[data-pin-toolbar]').getByRole('button', { name: 'Show pins' }).click();
+		await expect(stage(page).locator('[data-pin-marker="n1"]')).toBeVisible();
 		await screenshot(page, JOURNEY, '01-details-1440');
 
 		await panel(page).locator('[data-note-add]').click();
@@ -463,6 +472,12 @@ test.describe('generation notes at desktop width', () => {
 		await expect(stage(page).locator('[data-pin-marker="v-n2"]')).toBeVisible();
 		await expect(stage(page).locator('[data-pin-label]')).toContainText('0.8s–1.4s');
 		await expect(timeline.locator('[data-timeline-handle]')).toHaveCount(2);
+		const row = panel(page).locator('[data-note-row="v-n2"]');
+		const badgeBox = (await row.locator('[class*="uppercase"]').first().boundingBox())!;
+		const tagBox = (await row.locator('span', { hasText: 'Hands' }).first().boundingBox())!;
+		expect(Math.abs(badgeBox.y - tagBox.y)).toBeLessThan(8);
+		const rowBox = (await row.boundingBox())!;
+		expect(badgeBox.x + badgeBox.width).toBeGreaterThan(rowBox.x + rowBox.width - 24);
 		await screenshot(page, JOURNEY, '04-video-timeline-1440');
 
 		await timeline.locator('[data-timeline-track]').focus();
@@ -501,6 +516,51 @@ test.describe('generation notes at desktop width', () => {
 		await expect(page.locator('[data-history-notes-summary]')).toHaveCount(0);
 	});
 
+	test('History opens filtered from the has_open_notes deep link', async ({ page }) => {
+		const fake = seed();
+		await mock(page, fake);
+		await loginAsOwner(page);
+		await page.goto('/history?has_open_notes=1');
+		await page.waitForLoadState('networkidle');
+		await expect.poll(() => fake.historyQueries.some((q) => q.includes('has_open_notes=true'))).toBe(true);
+		await expect(page.locator('[data-history-notes-filter]')).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('[data-history-notes-summary]')).toBeVisible();
+	});
+
+	test('a note_changed push refreshes an open notes panel and the History tiles', async ({ page }) => {
+		const fake = seed();
+		let socket: WebSocketRoute | null = null;
+		await page.routeWebSocket(/\/ws\/notifications/, (ws) => {
+			socket = ws;
+		});
+		await mock(page, fake);
+		await openDetails(page, GEN);
+		await expect(panel(page).locator('[data-note-row]')).toHaveCount(4);
+		await expect.poll(() => socket !== null).toBe(true);
+		const before = fake.historyQueries.length;
+		fake.notes.push(note('n9', 4, { text: 'Added by Claude', origin: 'mcp', origin_label: 'Claude Desktop' }));
+		socket!.send(
+			JSON.stringify({ type: 'note_changed', change: 'created', note_id: 'n9', generation_id: GEN, output_id: 'f1', library_item_id: null, origin: 'mcp' })
+		);
+		await expect(panel(page).locator('[data-note-row="n9"]')).toBeVisible();
+		await expect(page.locator('[data-notes-toggle]')).toContainText('5');
+		await expect.poll(() => fake.historyQueries.length).toBeGreaterThan(before);
+	});
+
+	test('the thread header and the pin use the list number, not the per-target one', async ({ page }) => {
+		await mock(page, seed());
+		await loginAsOwner(page);
+		await page.goto('/library');
+		await page.waitForLoadState('networkidle');
+		await page.locator('[data-library-card-body]').first().click();
+		const row = panel(page).locator('[data-note-row="l-n2"]');
+		await expect(stage(page).locator('[data-pin-marker="l-n2"]')).toHaveText('2');
+		await row.getByRole('button', { name: 'Note 2', exact: true }).click();
+		await row.getByRole('button', { name: 'Note 2', exact: true }).click();
+		await row.locator('button').nth(1).click();
+		await expect(panel(page).locator('[data-note-thread]')).toContainText(/note 2 ·/i);
+	});
+
 	test('Library viewer groups the source output notes and the item own notes', async ({ page }) => {
 		await mock(page, seed());
 		await loginAsOwner(page);
@@ -531,6 +591,7 @@ test.describe('generation notes on a phone', () => {
 		await panel(page).locator('[data-note-add]').click();
 		await expect(page.locator('[data-note-composer]')).toBeVisible();
 		await expect(page.locator('[data-pin-hint]')).toBeHidden();
+		await expect(page.locator('[data-note-submit]')).toBeInViewport({ ratio: 1 });
 		await screenshot(page, JOURNEY, '09-phone-add-note-390');
 	});
 
@@ -550,6 +611,8 @@ test.describe('generation notes on a phone', () => {
 		await panel(page).locator('[data-note-row="n1"]').getByRole('button', { name: 'Note 1', exact: true }).click();
 		await panel(page).locator('[data-note-new]').click();
 		await expect(panel(page).locator('[data-note-thread]')).toBeVisible();
+		await expect(page.locator('[data-note-send]')).toBeInViewport({ ratio: 1 });
+		await expect(page.locator('[data-note-reply]')).toBeInViewport({ ratio: 1 });
 		await screenshot(page, JOURNEY, '11-phone-thread-390');
 	});
 

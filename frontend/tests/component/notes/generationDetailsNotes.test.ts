@@ -173,7 +173,7 @@ describe('GenerationDetailsModal notes', () => {
 	it('opens the notes panel with a count on the toggle and pins on the stage when notes exist', async () => {
 		listGenerationNotes.mockResolvedValue(notesPayload([note('n1', 1), note('n2', 2, { pin: null })]));
 		await open(generation('image'));
-		await settle(3);
+		await settle(6);
 		flushSync();
 		expect(toggle()?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Notes 2');
 		expect(toggle()?.getAttribute('aria-pressed')).toBe('true');

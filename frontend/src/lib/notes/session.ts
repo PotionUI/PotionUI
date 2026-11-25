@@ -177,6 +177,7 @@ export class NotesSession {
 		const state = this.snapshot();
 		if (state.currentOutput === index) return;
 		this.patch({ currentOutput: index, selectedId: null, threadOpen: false, detail: null, durationMs: 0, playheadMs: 0 });
+		this.selectFirst();
 		if (state.composer) this.cancelComposer();
 	}
 
@@ -195,17 +196,26 @@ export class NotesSession {
 				if (!response.success || !response.data) throw new Error(response.message ?? 'Could not load notes');
 				const outputs = [...response.data.outputs].sort((a, b) => a.output_index - b.output_index);
 				this.patch({ outputs, libraryNotes: [], counts: response.data.counts, loading: false, loaded: true, error: null });
+				if (!silent) this.selectFirst();
 			} else if (this.host.libraryItemId) {
 				const response = await api.listLibraryItemNotes(this.host.libraryItemId);
 				if (ticket !== this.generation) return;
 				if (!response.success || !response.data) throw new Error(response.message ?? 'Could not load notes');
 				this.patch({ outputs: [], libraryNotes: response.data.notes, counts: response.data.counts, loading: false, loaded: true, error: null });
+				if (!silent) this.selectFirst();
 			}
 		} catch (error) {
 			if (ticket !== this.generation) return;
 			logger.error('Failed to load notes:', error);
 			this.patch({ loading: false, error: getErrorMessage(error, 'Could not load notes') });
 		}
+	}
+
+	private selectFirst(): void {
+		const state = this.snapshot();
+		if (state.selectedId) return;
+		const first = stageNotes(state)[0];
+		if (first) this.patch({ selectedId: first.id });
 	}
 
 	async loadDetail(noteId: string): Promise<void> {
@@ -418,5 +428,5 @@ export class NotesSession {
 function replaceIn(notes: Note[], detail: NoteDetail): Note[] {
 	if (!notes.some((n) => n.id === detail.id)) return notes;
 	const { thread: _thread, output: _output, ...note } = detail;
-	return notes.map((n) => (n.id === detail.id ? note : n));
+	return notes.map((n) => (n.id === detail.id ? { ...note, number: n.number } : n));
 }

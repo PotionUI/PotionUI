@@ -46,8 +46,8 @@
 	}
 </script>
 
-<section class="overflow-hidden rounded-lg border border-signal bg-surface-1 shadow-[0_0_0_1px_rgb(var(--signal)/0.35)]" data-note-composer aria-label="New note">
-	<header class="flex items-center gap-2 border-b border-line px-3 py-2">
+<section class="rounded-lg border border-signal bg-surface-1 shadow-[0_0_0_1px_rgb(var(--signal)/0.35)]" data-note-composer aria-label="New note">
+	<header class="flex items-center gap-2 rounded-t-lg border-b border-line px-3 py-2">
 		<span class="flex h-6 w-6 items-center justify-center rounded bg-signal-solid text-white"><Icon name="plus" className="h-3.5 w-3.5" strokeWidth={2.5} /></span>
 		<h3 class="text-base font-semibold text-fg">New note</h3>
 		{#if outputLabel}<span class="ml-auto font-mono text-sm uppercase tabular-nums text-fg-subtle">{outputLabel}</span>{/if}
@@ -100,7 +100,7 @@
 		{#if composer.error}<p class="text-sm text-danger" role="alert" data-note-error>{composer.error}</p>{/if}
 	</div>
 
-	<footer class="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+	<footer class="sticky bottom-0 flex items-center justify-between gap-2 rounded-b-lg border-t border-line bg-surface-1 px-3 py-2">
 		<Button variant="ghost" size="sm" onclick={onCancel}>Cancel</Button>
 		<div class="flex items-center gap-2">
 			<span class="max-sm:hidden"><Kbd keys={['⌘', '↵']} /></span>

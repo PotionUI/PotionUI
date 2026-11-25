@@ -12,6 +12,7 @@
 		loading = false,
 		error = null,
 		position,
+		number,
 		total,
 		tags,
 		cropUrl = null,
@@ -29,6 +30,7 @@
 		loading?: boolean;
 		error?: string | null;
 		position: number;
+		number: number;
 		total: number;
 		tags: NoteTag[];
 		cropUrl?: string | null;
@@ -80,7 +82,7 @@
 	{:else if error && !detail}
 		<LoadErrorState message={error} onRetry={onRetry} />
 	{:else if detail}
-		<div class="mx-3 mb-3 overflow-hidden rounded-lg border border-line bg-surface-1">
+		<div class="mx-3 mb-3 rounded-lg border border-line bg-surface-1">
 			<div class="flex items-start gap-3 p-3">
 				{#if cropUrl && crop}
 					<div class="relative h-14 w-14 shrink-0 overflow-hidden rounded border border-line bg-black" data-note-crop aria-hidden="true">
@@ -110,7 +112,7 @@
 						</span>
 					</div>
 					<p class="mt-1.5 font-mono text-sm uppercase tabular-nums leading-4 text-fg-subtle">
-						Note {detail.number}{outputLabel ? ` · ${outputLabel}` : ''} · {detail.pin ? describePin(detail.pin) : 'No pin'}
+						Note {number}{outputLabel ? ` · ${outputLabel}` : ''} · {detail.pin ? describePin(detail.pin) : 'No pin'}
 					</p>
 				</div>
 			</div>
@@ -180,7 +182,7 @@
 
 			{#if error}<p class="border-t border-line px-3 py-2 text-sm text-danger" role="alert">{error}</p>{/if}
 
-			<div class="flex flex-col gap-2 border-t border-line p-3">
+			<div class="sticky bottom-0 flex flex-col gap-2 rounded-b-lg border-t border-line bg-surface-1 p-3">
 				<textarea
 					class="input min-h-[40px] resize-y text-base"
 					rows="1"

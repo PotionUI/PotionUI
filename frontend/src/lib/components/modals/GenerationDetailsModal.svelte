@@ -293,12 +293,12 @@
 
 	function fileForOutput(index: number): any {
 		const group = notesSession?.snapshot().outputs.find((o) => o.output_index === index);
-		return mediaFiles.find((file) => String(file.id) === group?.output_id) ?? mediaFiles[index];
+		return mediaFiles.find((file) => String(file.id) === group?.output_id);
 	}
 
-	function outputIndexOfFile(file: any, fallback: number): number {
+	function outputIndexOfFile(file: any): number {
 		const outputs = notesSession?.snapshot().outputs ?? [];
-		return outputs.find((o) => file && o.output_id === String(file.id))?.output_index ?? fallback;
+		return outputs.find((o) => file && o.output_id === String(file.id))?.output_index ?? -1;
 	}
 
 	async function syncNotesSession(id: string) {
@@ -328,11 +328,14 @@
 		}
 	}
 
-	function syncNotesView(file: any, fallbackIndex: number, _outputsKey: string) {
-		if (!notesSession || !file) return;
+	function syncNotesView(file: any, _outputsKey: string) {
+		const session = notesSession;
+		if (!session || !file) return;
 		const type = isVideoFile(file) ? 'video' : isAudioFile(file) ? 'audio' : 'image';
-		notesSession.setMediaType(type);
-		notesSession.setCurrentOutput(outputIndexOfFile(file, fallbackIndex));
+		queueMicrotask(() => {
+			session.setMediaType(type);
+			session.setCurrentOutput(outputIndexOfFile(file));
+		});
 	}
 
 	function toggleNotes() {
@@ -358,7 +361,7 @@
 	$: notesStore = notesSession?.state;
 	$: notesState = notesStore ? $notesStore : null;
 	$: notesOutputsKey = notesState ? notesState.outputs.map((o) => o.output_id).join('|') : '';
-	$: syncNotesView(currentFile, currentFileIndex, notesOutputsKey);
+	$: syncNotesView(currentFile, notesOutputsKey);
 	$: notesSummary = notesState ? summaryOf(notesState) : null;
 	$: showNotes = !!notesSession && !!notesState && (notesToggle ?? (notesState.loaded && (notesSummary?.total ?? 0) > 0));
 	$: notesBar =

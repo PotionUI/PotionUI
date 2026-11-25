@@ -48,7 +48,8 @@
 
 	<div class="min-w-0 flex-1">
 		<button type="button" class="block w-full text-left" onclick={() => (selected ? onOpen(note) : onSelect(note))}>
-			<span class="flex flex-wrap items-center gap-1.5">
+			<span class="flex items-start gap-1.5">
+				<span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
 				{#each note.tags as key (key)}
 					<span class="rounded border border-line bg-surface-2 px-1.5 text-sm text-fg-muted">{tagLabel(key, tags)}</span>
 				{/each}
@@ -58,7 +59,8 @@
 						{when}
 					</span>
 				{/if}
-				<span class="ml-auto">
+				</span>
+				<span class="shrink-0">
 					<Badge variant={resolved ? 'success' : 'signal'} size="sm" class="uppercase tracking-wide">
 						{#if resolved}<Icon name="check" className="h-3 w-3" strokeWidth={2.5} />{/if}
 						{resolved ? 'Resolved' : 'Open'}

@@ -93,3 +93,34 @@ class TestHistoryNotes(NotesTestBase):
 
         assert (item["notes_open"], item["notes_total"], item["has_unread_reply"]) == (0, 0, False)
         assert bare.get_facets("u1")["notes"] == {"open_generations": 0}
+
+
+class TestNoteTagFilter(NotesTestBase):
+    def setUp(self):
+        super().setUp()
+        self.generations = GenerationRepository()
+        for generation_id in ("g-open-tag", "g-resolved-tag", "g-split", "g-other"):
+            self.add_generation(generation_id)
+            self.add_output(f"f-{generation_id}", generation_id)
+        self.make_note(output_id="f-g-open-tag", generation_id="g-open-tag", tags=["faces"])
+        self.make_note(output_id="f-g-resolved-tag", generation_id="g-resolved-tag", tags=["faces"], status="resolved")
+        self.make_note(output_id="f-g-split", generation_id="g-split", tags=["faces"], status="resolved")
+        self.make_note(output_id="f-g-split", generation_id="g-split", tags=["hands"])
+        self.make_note(output_id="f-g-other", generation_id="g-other", tags=["hands"])
+
+    def ids(self, **filters):
+        return {g.id for g in self.generations.get_all(HistoryFilter(user_id="u1", **filters), limit=50)}
+
+    def test_a_tag_alone_matches_any_note_with_the_tag(self):
+        assert self.ids(note_tag="faces") == {"g-open-tag", "g-resolved-tag", "g-split"}
+
+    def test_a_tag_with_open_notes_needs_one_open_note_carrying_the_tag(self):
+        assert self.ids(note_tag="faces", has_open_notes=True) == {"g-open-tag"}
+
+    def test_open_notes_alone_ignore_tags(self):
+        assert self.ids(has_open_notes=True) == {"g-open-tag", "g-split", "g-other"}
+
+    def test_another_users_tagged_notes_do_not_count(self):
+        self.make_note(owner="u2", output_id="f-g-other", generation_id="g-other", tags=["faces"])
+
+        assert "g-other" not in self.ids(note_tag="faces")

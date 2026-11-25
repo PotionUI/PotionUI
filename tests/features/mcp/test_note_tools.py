@@ -468,7 +468,8 @@ class TestExtendedTools(ToolBase):
 
         for arguments, expected in (
             ({"has_open_notes": True}, {"has_open_notes": True}),
-            ({"note_tag": "faces"}, {"generation_ids": ["g1"]}),
+            ({"note_tag": "faces"}, {"has_open_notes": False, "note_tag": "faces"}),
+            ({"note_tag": "faces", "has_open_notes": True}, {"has_open_notes": True, "note_tag": "faces"}),
         ):
             facade.get_history_async.reset_mock()
             asyncio.run(SearchGalleryTool().execute(

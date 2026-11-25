@@ -232,7 +232,7 @@ class SearchGalleryTool(BaseTool):
         if context.notes is not None and (open_only or tag):
             ids = context.notes.generation_ids_with_notes(context.user_id, open_only, tag)
             allowed = set(ids)
-            narrowing = {"has_open_notes": True} if open_only and not tag else {"generation_ids": sorted(ids)}
+            narrowing = {"has_open_notes": open_only, "note_tag": tag}
 
         note = None
         results = None

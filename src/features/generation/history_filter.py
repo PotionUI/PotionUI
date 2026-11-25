@@ -29,6 +29,7 @@ class HistoryFilter:
     generation_ids: Optional[List[str]] = None
     origin: Optional[str] = None
     has_open_notes: bool = False
+    note_tag: Optional[str] = None
 
     @classmethod
     def resolve(cls, base: Optional["HistoryFilter"], overrides: dict) -> "HistoryFilter":

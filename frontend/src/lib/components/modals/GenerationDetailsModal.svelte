@@ -42,6 +42,11 @@
 	import MediaDetailsHeader from '$lib/components/media-details/MediaDetailsHeader.svelte';
 	import { libraryItemIcon } from '$lib/library/libraryItemMeta';
 	import MediaStage from '$lib/components/media-details/MediaStage.svelte';
+	import NotesPanel from '$lib/components/notes/NotesPanel.svelte';
+	import NotesStage from '$lib/components/notes/NotesStage.svelte';
+	import NotesTimeline from '$lib/components/notes/NotesTimeline.svelte';
+	import { NotesSession, allNotes, summaryOf } from '$lib/notes/session';
+	import { loadNoteTags } from '$lib/stores/notes';
 	import { audioTracksFor, isAudioFile, isMeshFile, isVideoFile, resolveAudioFormat } from '$lib/components/media-details/mediaFile';
 	import ParametersView from '$lib/components/generation/ParametersView.svelte';
 	import GenerationOriginChip from '$lib/components/GenerationOriginChip.svelte';
@@ -281,6 +286,91 @@
 			fileId: typeof currentFile?.id === 'number' ? currentFile.id : null
 		});
 	}
+	let notesSession: NotesSession | null = null;
+	let notesSessionFor = '';
+	let notesToggle: boolean | null = null;
+	let detailVideo: HTMLVideoElement | undefined;
+
+	function fileForOutput(index: number): any {
+		const group = notesSession?.snapshot().outputs.find((o) => o.output_index === index);
+		return mediaFiles.find((file) => String(file.id) === group?.output_id) ?? mediaFiles[index];
+	}
+
+	function outputIndexOfFile(file: any, fallback: number): number {
+		const outputs = notesSession?.snapshot().outputs ?? [];
+		return outputs.find((o) => file && o.output_id === String(file.id))?.output_index ?? fallback;
+	}
+
+	async function syncNotesSession(id: string) {
+		if (id === notesSessionFor) return;
+		notesSession?.detach();
+		notesSessionFor = id;
+		notesToggle = null;
+		if (!id) {
+			notesSession = null;
+			return;
+		}
+		const session = new NotesSession({ kind: 'generation', generationId: id });
+		session.hooks.viewOutput = (index) => {
+			const target = mediaFiles.indexOf(fileForOutput(index));
+			if (target >= 0) currentFileIndex = target;
+		};
+		notesSession = session;
+		session.attach();
+		void loadNoteTags();
+		await session.load();
+		const noteId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('note') : null;
+		const linked = noteId ? allNotes(session.snapshot()).find((n) => n.id === noteId) : undefined;
+		if (linked && notesSession === session) {
+			session.selectNote(linked);
+			session.openThread(linked.id);
+			notesToggle = true;
+		}
+	}
+
+	function syncNotesView(file: any, fallbackIndex: number, _outputsKey: string) {
+		if (!notesSession || !file) return;
+		const type = isVideoFile(file) ? 'video' : isAudioFile(file) ? 'audio' : 'image';
+		notesSession.setMediaType(type);
+		notesSession.setCurrentOutput(outputIndexOfFile(file, fallbackIndex));
+	}
+
+	function toggleNotes() {
+		notesToggle = !showNotes;
+	}
+
+	function notesThumb(index: number): string | null {
+		const file = fileForOutput(index);
+		return file ? mediaFileThumbnailUrl(file) || getImageUrl(file) : null;
+	}
+
+	function notesThumbBlur(index: number): boolean {
+		const file = fileForOutput(index);
+		return !!file && shouldBlurFile(file, $nsfwFilterStore.mode, $nsfwRevealStore.has(revealKey(activeGenerationId, file)));
+	}
+
+	function openLinkedGeneration(generationId: string) {
+		void goto(`/history?generation=${encodeURIComponent(generationId)}`);
+	}
+
+	$: notesEligible = !!activeGeneration && !liveStage && activeGeneration.status === 'completed' && mediaFiles.length > 0 && !isMeshFile(currentFile);
+	$: void syncNotesSession(isOpen && notesEligible ? activeGenerationId : '');
+	$: notesStore = notesSession?.state;
+	$: notesState = notesStore ? $notesStore : null;
+	$: notesOutputsKey = notesState ? notesState.outputs.map((o) => o.output_id).join('|') : '';
+	$: syncNotesView(currentFile, currentFileIndex, notesOutputsKey);
+	$: notesSummary = notesState ? summaryOf(notesState) : null;
+	$: showNotes = !!notesSession && !!notesState && (notesToggle ?? (notesState.loaded && (notesSummary?.total ?? 0) > 0));
+	$: notesBar =
+		notesSession && notesState
+			? { active: showNotes, count: notesSummary?.total ?? 0, unread: notesSummary?.unread ?? false, onToggle: toggleNotes }
+			: null;
+	$: notesPinnable = !!currentFile && !isAudioFile(currentFile) && !isMeshFile(currentFile);
+	$: notesMedia = currentFile?.width && currentFile?.height ? { w: currentFile.width, h: currentFile.height } : null;
+	$: notesVideo = showNotes && isVideoFile(currentFile);
+
+	onDestroy(() => notesSession?.detach());
+
 	$: canGoPrev = currentFileIndex > 0;
 	$: canGoNext = currentFileIndex < mediaFiles.length - 1;
 	$: currentFileAlphaCheckerboard = currentFile ? showAlphaCheckerboard(currentFile) : false;
@@ -631,6 +721,16 @@
 
 	function handleKeyDown(event: KeyboardEvent) {
 		if (!isOpen) return;
+		if (event.key === 'Escape' && notesSession?.snapshot().composer && showNotes) {
+			event.preventDefault();
+			event.stopPropagation();
+			event.stopImmediatePropagation();
+			notesSession.cancelComposer();
+			return;
+		}
+		if ((event.target as HTMLElement | null)?.closest?.('[data-timeline-track], [data-notes-panel]')) {
+			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') return;
+		}
 		const letter = plainLetter(event);
 		if (letter && windowOwnsKeys(event, detailsRoot) && actionBar?.triggerShortcut(letter)) {
 			event.preventDefault();
@@ -1023,6 +1123,7 @@
 				context={rowContext}
 				scope="history"
 				favorite={{ active: !!activeGeneration.is_favorite, onToggle: handleFavoriteToggle }}
+				notes={notesBar}
 				tags={{ selectedIds: selectedTagIds, onChange: handleBarTagsChange }}
 				pageActions={generationActions}
 				{downloadActions}
@@ -1073,14 +1174,38 @@
 				onImageSettled={() => (loadedStageSrc = stageImageSrc ?? undefined)}
 				audioTracks={audioTracksFor(currentFile, getImageUrl(currentFile))}
 				tagNames={selectedTags.map((tag) => tag.name)}
-			/>
+				bind:videoEl={detailVideo}
+				nativeControls={!notesVideo}
+			>
+				{#snippet overlay()}
+					{#if showNotes && notesSession && notesState && notesPinnable}
+						<NotesStage session={notesSession} s={notesState} media={notesMedia} toolbarClass={notesVideo ? 'right-[3.25rem]' : 'right-4'} />
+					{/if}
+				{/snippet}
+			</MediaStage>
 		{:else}
 			<slot name="stageEmpty" />
 		{/if}
 	{/snippet}
 
+	{#snippet stageFooter()}
+		{#if notesVideo && notesSession && notesState && !liveStage}
+			<NotesTimeline session={notesSession} s={notesState} video={detailVideo} fps={currentFile?.fps ?? null} />
+		{/if}
+	{/snippet}
+
 	{#snippet columnContent()}
 		{#if activeGeneration}
+			{#if showNotes && notesSession && notesState}
+				<NotesPanel
+					session={notesSession}
+					s={notesState}
+					thumbFor={notesThumb}
+					thumbBlur={notesThumbBlur}
+					stageUrl={currentFile && !detailBlur && !isVideoFile(currentFile) ? getImageUrl(currentFile) : null}
+					onOpenGeneration={openLinkedGeneration}
+				/>
+			{/if}
 				<div class="pb-4">
 					{#if failure && !endedInPlace}
 						<div class="px-4 pb-4 pt-4">

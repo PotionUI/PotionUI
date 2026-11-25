@@ -163,17 +163,25 @@ export class NotesSession {
 	}
 
 	setMedia(mediaType: NoteMediaType, durationMs: number, fps: number | null): void {
+		const state = this.snapshot();
+		if (state.mediaType === mediaType && state.durationMs === durationMs && state.fps === fps) return;
 		this.patch({ mediaType, durationMs, fps });
+	}
+
+	setMediaType(mediaType: NoteMediaType): void {
+		if (this.snapshot().mediaType === mediaType) return;
+		this.patch({ mediaType, durationMs: 0, playheadMs: 0, fps: null });
 	}
 
 	setCurrentOutput(index: number): void {
 		const state = this.snapshot();
 		if (state.currentOutput === index) return;
-		this.patch({ currentOutput: index, selectedId: null, threadOpen: false, detail: null });
+		this.patch({ currentOutput: index, selectedId: null, threadOpen: false, detail: null, durationMs: 0, playheadMs: 0 });
 		if (state.composer) this.cancelComposer();
 	}
 
 	setPlayhead(ms: number): void {
+		if (this.snapshot().playheadMs === ms) return;
 		this.patch({ playheadMs: ms });
 	}
 
@@ -291,7 +299,7 @@ export class NotesSession {
 			threadOpen: false,
 			detail: null,
 			composer: {
-				mode: 'point',
+				mode: state.mediaType === 'audio' ? 'none' : 'point',
 				pin: null,
 				time,
 				tags: [],

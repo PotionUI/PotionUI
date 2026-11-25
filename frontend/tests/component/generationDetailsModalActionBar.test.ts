@@ -167,6 +167,7 @@ describe('GenerationDetailsModal action bar', () => {
 			'copy-to-library',
 			'add-to-kit',
 			'auto-file',
+			'notes',
 			'download',
 			'more'
 		]);
@@ -326,7 +327,7 @@ describe('GenerationDetailsModal generation actions', () => {
 	it('leaves out Reuse settings for a generation with no preset', async () => {
 		await open(generation('image', { preset_id: null }));
 
-		expect(barIds()).toEqual(['edit', 'effects', 'favorite', 'tags', 'copy-to-library', 'add-to-kit', 'auto-file', 'download', 'more']);
+		expect(barIds()).toEqual(['edit', 'effects', 'favorite', 'tags', 'copy-to-library', 'add-to-kit', 'auto-file', 'notes', 'download', 'more']);
 	});
 
 	it('dispatches reuse with the generation when Reuse settings is pressed', async () => {

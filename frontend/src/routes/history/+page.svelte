@@ -30,6 +30,7 @@
 	import UploadGenerationModal from '$lib/components/modals/UploadGenerationModal.svelte';
 	import HistoryToolbar from './components/HistoryToolbar.svelte';
 	import HistoryTagsBar from './components/HistoryTagsBar.svelte';
+	import HistoryNotesSummary from './components/HistoryNotesSummary.svelte';
 	import HistorySidebar from './components/HistorySidebar.svelte';
 	import HistoryUsageCard from '$lib/plans/components/HistoryUsageCard.svelte';
 	import HistorySelectionToolbar from './components/HistorySelectionToolbar.svelte';
@@ -405,6 +406,7 @@
 				onOpenDeleteByCriteria={() => (showDeleteByCriteriaModal = true)}
 			/>
 			<HistoryTagsBar />
+			<HistoryNotesSummary />
 		</div>
 
 		<main class="flex flex-col flex-1 min-h-0 overflow-y-auto dot-grid bg-canvas">

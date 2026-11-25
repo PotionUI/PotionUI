@@ -161,6 +161,9 @@ export interface GenerationHistoryItem {
 	grid_cols?: number | null;
 	axis_values?: Record<string, string> | null;
 	origin?: GenerationOrigin | null;
+	notes_open?: number;
+	notes_total?: number;
+	has_unread_reply?: boolean;
 }
 
 export interface HistoryGridAxis {
@@ -243,6 +246,7 @@ export interface GenerationHistoryFilters {
 	/** Auto-tagger system-tag facet (exact tag name). */
 	systemTag?: string;
 	origin?: HistoryOriginFilter;
+	hasOpenNotes?: boolean;
 	sortBy?: SortBy;
 	sortDir?: SortDir;
 }
@@ -251,6 +255,7 @@ export interface HistoryFacets {
 	modes: Array<{ value: string; count: number }>;
 	presets: Array<{ id: string; name: string; count: number }>;
 	models: Array<{ name: string; label?: string; count: number }>;
+	notes?: { open_generations: number };
 }
 
 export interface HistoryPageState {

@@ -1,21 +1,18 @@
 <script lang="ts">
 	import Icon from '$lib/components/Icon.svelte';
-	import { formatSeconds } from '$lib/notes/time';
 
 	let {
 		open,
 		reply = false,
-		durationSeconds = null,
 		class: className = ''
 	}: {
 		open: number;
 		reply?: boolean;
-		durationSeconds?: number | null;
 		class?: string;
 	} = $props();
 </script>
 
-{#if open > 0 || reply || durationSeconds}
+{#if open > 0 || reply}
 	<div class="pointer-events-none flex items-center gap-1 {className}" data-note-badges>
 		{#if open > 0}
 			<span
@@ -34,11 +31,6 @@
 			>
 				<span class="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true"></span>
 				Reply
-			</span>
-		{/if}
-		{#if durationSeconds}
-			<span class="rounded bg-black/70 px-1.5 py-0.5 font-mono text-sm tabular-nums text-white backdrop-blur-sm" data-note-duration>
-				{formatSeconds(durationSeconds * 1000)}
 			</span>
 		{/if}
 	</div>

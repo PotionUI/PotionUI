@@ -25,6 +25,7 @@
 	import { isStackEntry, isLooseCell, stackBadge, stackInfo, cellChip, gridIdOf } from '$lib/generation/compare/view/historyGrid';
 	import { getIconPath } from '$lib/utils/IconLibrary';
 	import GenerationOriginChip from '$lib/components/GenerationOriginChip.svelte';
+	import NoteBadge from '$lib/components/notes/NoteBadge.svelte';
 	import { describeOrigin } from '$lib/generation/origin';
 	import EntryActions from '$lib/components/tools/EntryActions.svelte';
 	import ToolRunBand from '$lib/components/tools/ToolRunBand.svelte';
@@ -223,6 +224,12 @@
 	$: barRunLabel = chromeBucket?.showBarDuration ? generationRunLabel(generation) : null;
 	$: durationReplacesResolution = !!(barRunLabel && chromeBucket?.durationReplacesResolution);
 	$: cardResolution = resolveCardResolution(currentMediaFile, generation.form_data);
+	$: noteBadgeBottom =
+		(mediaChipShown ? 1 : 0) + (tile && showOriginChip ? 1 : 0) >= 2
+			? 'bottom-[3.75rem]'
+			: mediaChipShown || (tile && showOriginChip)
+				? 'bottom-8'
+				: 'bottom-1.5';
 	$: fullResolutionTitle = cardResolution ? `${cardResolution.width}×${cardResolution.height}` : undefined;
 	$: barResolutionText =
 		chromeBucket && cardResolution
@@ -605,6 +612,14 @@
 				<div class="absolute left-1.5 z-30 flex max-w-[calc(100%-12px)] {mediaChipShown ? 'bottom-8' : 'bottom-1.5'}" data-editor-origin-host>
 					<GenerationOriginChip {generation} iconOnly={tile.width < 200} />
 				</div>
+			{/if}
+
+			{#if (generation.notes_open ?? 0) > 0 || generation.has_unread_reply}
+				<NoteBadge
+					class="absolute left-1.5 z-30 {noteBadgeBottom}"
+					open={generation.notes_open ?? 0}
+					reply={!!generation.has_unread_reply}
+				/>
 			{/if}
 
 			<!-- Justified tile: duration/fps/size, bottom-right, on hover only (resolution

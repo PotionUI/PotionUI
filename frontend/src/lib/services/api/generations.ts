@@ -104,6 +104,7 @@ export function createGenerationsApi(client: AxiosInstance) {
 			minRating?: number;
 			favoritesOnly?: boolean;
 			origin?: HistoryOriginFilter;
+			hasOpenNotes?: boolean;
 			sortBy?: SortBy;
 			sortDir?: SortDir;
 		}): Promise<APIResponse<{ generations: GenerationHistoryItem[]; total: number }>> {
@@ -133,6 +134,7 @@ export function createGenerationsApi(client: AxiosInstance) {
 			if (params?.minRating) searchParams.append('min_rating', params.minRating.toString());
 			if (params?.favoritesOnly) searchParams.append('favorites_only', 'true');
 			if (params?.origin) searchParams.append('origin', params.origin);
+			if (params?.hasOpenNotes) searchParams.append('has_open_notes', 'true');
 			if (params?.sortBy) searchParams.append('sort_by', params.sortBy);
 			if (params?.sortDir) searchParams.append('sort_dir', params.sortDir);
 

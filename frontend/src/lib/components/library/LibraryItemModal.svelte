@@ -408,6 +408,7 @@
 				session={notesSession}
 				s={notesState}
 				stageUrl={kind === 'image' ? item.url : null}
+				stageAspect={notesMedia ? notesMedia.w / notesMedia.h : 1}
 				onOpenGeneration={openLinkedGeneration}
 			/>
 		{/if}

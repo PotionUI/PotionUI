@@ -15,6 +15,7 @@
 		total,
 		tags,
 		cropUrl = null,
+		mediaAspect = 1,
 		outputLabel = '',
 		sending = false,
 		onBack,
@@ -31,6 +32,7 @@
 		total: number;
 		tags: NoteTag[];
 		cropUrl?: string | null;
+		mediaAspect?: number;
 		outputLabel?: string;
 		sending?: boolean;
 		onBack: () => void;
@@ -43,7 +45,8 @@
 
 	let reply = $state('');
 	let resolved = $derived(detail?.status === 'resolved');
-	let crop = $derived(detail?.pin ? cropStyle(detail.pin, 56) : null);
+	let aspect = $derived(detail?.output?.width && detail.output.height ? detail.output.width / detail.output.height : mediaAspect);
+	let crop = $derived(detail?.pin ? cropStyle(detail.pin, 56, aspect) : null);
 	let linked = $derived(detail ? detail.thread.filter((m) => m.follow_up) : []);
 
 	async function send() {
@@ -85,7 +88,7 @@
 							src={cropUrl}
 							alt=""
 							class="absolute max-w-none"
-							style={`width:${crop.scale * 100}%;height:${crop.scale * 100}%;left:${crop.left}px;top:${crop.top}px;object-fit:fill`}
+							style={`width:${crop.width}px;height:${crop.height}px;left:${crop.left}px;top:${crop.top}px`}
 						/>
 					</div>
 				{/if}

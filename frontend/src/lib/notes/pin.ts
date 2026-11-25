@@ -123,11 +123,21 @@ export function describePin(pin: NotePin | null | undefined): string {
 	return `Box · x ${f2(pin.x)} y ${f2(pin.y)} · ${f2(pin.w ?? 0)} × ${f2(pin.h ?? 0)}`;
 }
 
-export function cropStyle(pin: NotePin, size = 56): { scale: number; left: number; top: number } {
+export interface CropStyle {
+	width: number;
+	height: number;
+	left: number;
+	top: number;
+}
+
+export function cropStyle(pin: NotePin, size = 56, aspect = 1): CropStyle {
+	const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
 	const w = pin.kind === 'box' ? Math.max(pin.w ?? 0, MIN_BOX) : 0.2;
 	const h = pin.kind === 'box' ? Math.max(pin.h ?? 0, MIN_BOX) : 0.2;
 	const cx = pin.kind === 'box' ? pin.x + w / 2 : pin.x;
 	const cy = pin.kind === 'box' ? pin.y + h / 2 : pin.y;
-	const scale = 1 / Math.max(w, h);
-	return { scale, left: size / 2 - cx * scale * size, top: size / 2 - cy * scale * size };
+	const unit = size / Math.max(w * ratio, h);
+	const width = ratio * unit;
+	const height = unit;
+	return { width, height, left: size / 2 - cx * width, top: size / 2 - cy * height };
 }

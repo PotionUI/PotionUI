@@ -1203,6 +1203,7 @@
 					thumbFor={notesThumb}
 					thumbBlur={notesThumbBlur}
 					stageUrl={currentFile && !detailBlur && !isVideoFile(currentFile) ? getImageUrl(currentFile) : null}
+					stageAspect={notesMedia ? notesMedia.w / notesMedia.h : 1}
 					onOpenGeneration={openLinkedGeneration}
 				/>
 			{/if}

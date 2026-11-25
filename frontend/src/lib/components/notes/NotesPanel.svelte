@@ -16,6 +16,7 @@
 		thumbFor,
 		thumbBlur,
 		stageUrl = null,
+		stageAspect = 1,
 		onOpenGeneration
 	}: {
 		session: NotesSession;
@@ -23,6 +24,7 @@
 		thumbFor?: (index: number) => string | null;
 		thumbBlur?: (index: number) => boolean;
 		stageUrl?: string | null;
+		stageAspect?: number;
 		onOpenGeneration: (generationId: string) => void;
 	} = $props();
 
@@ -86,6 +88,7 @@
 			total={all.length}
 			tags={$noteTags}
 			cropUrl={stageUrl}
+			mediaAspect={stageAspect}
 			{outputLabel}
 			sending={s.sending}
 			onBack={() => session.closeThread()}

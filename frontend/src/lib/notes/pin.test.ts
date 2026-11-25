@@ -102,9 +102,20 @@ describe('pin helpers', () => {
 		expect(describePin({ kind: 'box', x: 0.62, y: 0.18, w: 0.16, h: 0.17 })).toBe('Box · x 0.62 y 0.18 · 0.16 × 0.17');
 	});
 
-	it('scales a crop so the pinned region fills the thumbnail', () => {
-		const crop = cropStyle({ kind: 'box', x: 0.5, y: 0.5, w: 0.25, h: 0.25 }, 56);
-		expect(crop.scale).toBeCloseTo(4);
+	it('scales a crop so the pinned region fills the thumbnail and keeps the image aspect', () => {
+		const square = cropStyle({ kind: 'box', x: 0.5, y: 0.5, w: 0.25, h: 0.25 }, 56);
+		expect(square.width).toBeCloseTo(224);
+		expect(square.height).toBeCloseTo(224);
+		expect(square.left).toBeCloseTo(28 - 0.625 * 224);
+		const portrait = cropStyle({ kind: 'box', x: 0.2, y: 0.2, w: 0.2, h: 0.2 }, 56, 1024 / 1792);
+		expect(portrait.width / portrait.height).toBeCloseTo(1024 / 1792);
+		expect(portrait.height).toBeCloseTo(56 / 0.2);
+	});
+
+	it('centres a landscape region by its longer pixel side', () => {
+		const crop = cropStyle({ kind: 'box', x: 0, y: 0, w: 0.5, h: 0.2 }, 56, 2);
+		expect(crop.width).toBeCloseTo(56 * 2 / 1);
+		expect(crop.top).toBeCloseTo(28 - 0.1 * crop.height);
 	});
 
 	it('clamps non finite values', () => {

@@ -432,3 +432,48 @@ class TestExtendedTools(ToolBase):
         assert (everything["quiet"]["notes_open"], everything["quiet"]["notes_total"]) == (0, 0)
         assert list(filtered) == ["copy"]
         assert "notes_open" not in bare["copy"]
+
+    def test_search_gallery_note_filters_count_toward_the_limit(self):
+        from src.features.llm.tools.builtin.search_gallery_tool import SearchGalleryTool
+
+        hits = []
+        for index in range(5):
+            generation_id = f"gx{index}"
+            self.add_generation(generation_id)
+            self.add_output(f"fx{index}", generation_id)
+            hits.append({"file_id": f"fx{index}", "generation_id": generation_id, "similarity": 0.9 - index / 10})
+        for index in (3, 4):
+            self.manager.create_for_output("u1", f"fx{index}", {"text": "bad", "tags": ["faces"]})
+        indexer = Mock()
+        indexer.vision_embedder = None
+        indexer.search_gallery.return_value = hits
+        indexer.describe_files.return_value = {}
+
+        def search(**arguments):
+            result = asyncio.run(SearchGalleryTool().execute(
+                self.context(media_indexer=indexer), queries=["x"], limit=2, **arguments
+            ))
+            return [m["generation_id"] for m in json.loads(result.data)["results"][0]["matches"]]
+
+        assert search() == ["gx0", "gx1"]
+        assert search(has_open_notes=True) == ["gx3", "gx4"]
+        assert search(note_tag="faces") == ["gx3", "gx4"]
+
+    def test_search_gallery_text_path_narrows_the_history_query(self):
+        from src.features.llm.tools.builtin.search_gallery_tool import SearchGalleryTool
+
+        self.note(tags=["faces"])
+        facade = Mock()
+        facade.get_history_async = AsyncMock(return_value={"generations": []})
+
+        for arguments, expected in (
+            ({"has_open_notes": True}, {"has_open_notes": True}),
+            ({"note_tag": "faces"}, {"generation_ids": ["g1"]}),
+        ):
+            facade.get_history_async.reset_mock()
+            asyncio.run(SearchGalleryTool().execute(
+                self.context(generation_history_facade=facade), queries=["x"], **arguments
+            ))
+
+            kwargs = facade.get_history_async.call_args.kwargs
+            assert {k: kwargs[k] for k in expected} == expected

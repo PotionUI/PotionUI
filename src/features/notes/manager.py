@@ -429,6 +429,9 @@ class NoteManager:
                 entry["tag_match"] = True
         return stats
 
+    def generation_ids_with_notes(self, owner: str, open_only: bool = False, tag: Optional[str] = None) -> List[str]:
+        return self.repository.generation_ids_with_notes(owner, open_only, tag)
+
     def generation_states(self, owner: str, generation_ids: Sequence[str]) -> List[Dict[str, Any]]:
         known = self.subjects.generations(owner, list(generation_ids))
         return [

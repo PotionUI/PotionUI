@@ -106,12 +106,16 @@ class SearchGalleryTool(BaseTool):
             logger.warning("search_gallery could not check the vision embedder", exc_info=True)
             return False
 
-    async def _visual_results(self, context: ToolContext, queries: List[str], limit: int) -> List[Dict[str, Any]]:
+    async def _visual_results(
+        self, context: ToolContext, queries: List[str], limit: int, allowed: Optional[set] = None
+    ) -> List[Dict[str, Any]]:
         indexer = context.media_indexer
         results = []
         seen: set = set()
         for query in queries:
             hits = await asyncio.to_thread(indexer.search_gallery, context.user_id, query)
+            if allowed is not None:
+                hits = [hit for hit in hits if hit.get("generation_id") in allowed]
             hits = hits[:limit]
             summaries = indexer.describe_files([hit["file_id"] for hit in hits])
             matches = []
@@ -150,14 +154,16 @@ class SearchGalleryTool(BaseTool):
         text = " ".join(prompt.split())
         return text[:160] + ("..." if len(text) > 160 else "")
 
-    async def _text_results(self, context: ToolContext, queries: List[str], limit: int) -> List[Dict[str, Any]]:
+    async def _text_results(
+        self, context: ToolContext, queries: List[str], limit: int, narrowing: Optional[Dict[str, Any]] = None
+    ) -> List[Dict[str, Any]]:
         history = context.generation_history_facade
         results = []
         seen: set = set()
         for query in queries:
             page = await history.get_history_async(
                 user_id=context.user_id, search=query, status="completed",
-                limit=limit, offset=0, include_tags=False,
+                limit=limit, offset=0, include_tags=False, **(narrowing or {}),
             )
             matches = []
             for generation in page.get("generations") or []:
@@ -180,32 +186,21 @@ class SearchGalleryTool(BaseTool):
         return results
 
     @staticmethod
-    def _apply_notes(context: ToolContext, results: List[Dict[str, Any]], open_only: bool, tag: Optional[str]) -> None:
+    def _apply_notes(context: ToolContext, results: List[Dict[str, Any]]) -> None:
         ids = sorted({m["generation_id"] for group in results for m in group["matches"] if m.get("generation_id")})
         if not ids:
             return
         try:
-            stats = context.notes.generation_stats(context.user_id, ids, tag, open_only)
+            stats = context.notes.generation_stats(context.user_id, ids)
         except Exception:
             logger.warning("search_gallery could not read note counts", exc_info=True)
             return
         for group in results:
-            kept = []
             for match in group["matches"]:
                 found = stats.get(match.get("generation_id"))
-                if found is None:
-                    if open_only or tag:
-                        continue
-                    kept.append(match)
-                    continue
-                if open_only and not found["notes_open"]:
-                    continue
-                if tag and not found["tag_match"]:
-                    continue
-                match["notes_open"] = found["notes_open"]
-                match["notes_total"] = found["notes_total"]
-                kept.append(match)
-            group["matches"] = kept
+                if found is not None:
+                    match["notes_open"] = found["notes_open"]
+                    match["notes_total"] = found["notes_total"]
 
     async def execute(self, context: ToolContext, **kwargs) -> ToolResult:
         indexer = context.media_indexer
@@ -231,11 +226,19 @@ class SearchGalleryTool(BaseTool):
         except (TypeError, ValueError):
             limit = 5
 
+        open_only, tag = bool(kwargs.get("has_open_notes")), kwargs.get("note_tag") or None
+        allowed: Optional[set] = None
+        narrowing: Dict[str, Any] = {}
+        if context.notes is not None and (open_only or tag):
+            ids = context.notes.generation_ids_with_notes(context.user_id, open_only, tag)
+            allowed = set(ids)
+            narrowing = {"has_open_notes": True} if open_only and not tag else {"generation_ids": sorted(ids)}
+
         note = None
         results = None
         if indexer is not None and self._visual_available(indexer):
             try:
-                results = await self._visual_results(context, queries, limit)
+                results = await self._visual_results(context, queries, limit, allowed)
             except Exception as e:
                 logger.warning("search_gallery visual search failed, falling back to text: %s", e)
                 note = _VISUAL_FAILED_NOTE
@@ -245,10 +248,10 @@ class SearchGalleryTool(BaseTool):
         if results is None:
             if history is None:
                 return ToolResult(success=False, data="", error=f"{note} Text search is not available either.")
-            results = await self._text_results(context, queries, limit)
+            results = await self._text_results(context, queries, limit, narrowing)
 
         if context.notes is not None:
-            self._apply_notes(context, results, bool(kwargs.get("has_open_notes")), kwargs.get("note_tag") or None)
+            self._apply_notes(context, results)
 
         payload: Dict[str, Any] = {"search_mode": "text" if note else "visual", "results": results}
         if note:

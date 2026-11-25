@@ -171,6 +171,19 @@ class NoteRepository:
                 notes.extend(Note.from_row(row) for row in cursor.fetchall())
         return notes
 
+    def generation_ids_with_notes(self, owner: str, open_only: bool = False, tag: Optional[str] = None) -> List[str]:
+        clauses, params = ["owner_user_id = ?", "generation_id IS NOT NULL"], [owner]
+        if open_only:
+            clauses.append("status = 'open'")
+        if tag:
+            clauses.append("EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)")
+            params.append(tag)
+        with get_cursor() as cursor:
+            cursor.execute(
+                f"SELECT DISTINCT generation_id FROM generation_notes WHERE {' AND '.join(clauses)}", params
+            )
+            return [row["generation_id"] for row in cursor.fetchall()]
+
     def activity(self, note_ids: Sequence[str]) -> Dict[str, NoteActivity]:
         result = {note_id: NoteActivity() for note_id in note_ids}
         for chunk in _chunks(list(note_ids)):

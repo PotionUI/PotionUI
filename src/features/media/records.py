@@ -66,6 +66,7 @@ class Upload:
     has_alpha: Optional[bool] = None
     has_audio: Optional[bool] = None
     source_generation_id: Optional[str] = None
+    source_output_id: Optional[str] = None
     provenance: Optional[dict] = None
 
     @classmethod
@@ -94,5 +95,6 @@ class Upload:
             has_alpha=_flag_from_row(row_get(row, 'has_alpha')),
             has_audio=_flag_from_row(row_get(row, 'has_audio')),
             source_generation_id=row_get(row, 'source_generation_id'),
+            source_output_id=row_get(row, 'source_output_id'),
             provenance=_provenance_from_row(row_get(row, 'provenance')),
         )

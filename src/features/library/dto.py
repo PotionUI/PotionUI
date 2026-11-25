@@ -49,6 +49,7 @@ class LibraryItem(BaseModel):
     has_alpha: Optional[bool] = None
     has_audio: Optional[bool] = None
     source_generation_id: Optional[str] = None
+    source_output_id: Optional[str] = None
     provenance: Optional[Dict[str, Any]] = None
     made_in_editor: Optional[MadeInEditor] = None
 

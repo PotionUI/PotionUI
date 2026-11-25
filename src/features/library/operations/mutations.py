@@ -110,6 +110,7 @@ def copy_generation_file(collaborators: LibraryCollaborators, file_id: str, user
         has_alpha=file_record.has_alpha if media_type == 'image' else None,
         has_audio=_sound_of(source, media_type),
         source_generation_id=collaborators.file_repository.get_generation_id(file_record.id),
+        source_output_id=file_record.id,
         thumbnail_small=thumbnail_paths.get('small'),
         thumbnail_medium=thumbnail_paths.get('medium'),
         thumbnail_large=thumbnail_paths.get('large'),

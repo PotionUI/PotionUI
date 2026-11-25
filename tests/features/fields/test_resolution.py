@@ -22,6 +22,9 @@ class TestResolutionField(unittest.TestCase):
         self.assertIsInstance(result, str)
         self.assertEqual(result, '1920x1080')
 
+    def test_input_accepts_auto_keyword(self):
+        self.assertEqual(self.resolution_field.input('resolution', 'auto'), 'auto')
+
     def test_input_processing_with_spaces(self):
         """Test input processing with spaces in string"""
         result = self.resolution_field.input('resolution', '1280 x 720')

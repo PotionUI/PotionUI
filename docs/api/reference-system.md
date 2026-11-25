@@ -274,6 +274,220 @@ Path parameters:
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
+## Notes
+
+### GET /api/generations/{generation_id}/notes
+
+**List the notes on a generation's outputs**
+
+Key permission: `read`.
+
+Path parameters:
+
+- `generation_id` (string, required)
+
+Query parameters:
+
+- `status` (string, optional)
+- `tag` (string, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### GET /api/library/items/{item_id}/notes
+
+**List the notes on a library item**
+
+Key permission: `read`.
+
+Path parameters:
+
+- `item_id` (string, required)
+
+Query parameters:
+
+- `status` (string, optional)
+- `tag` (string, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/library/items/{item_id}/notes
+
+**Add a note to a library item**
+
+Key permission: `content`.
+
+Path parameters:
+
+- `item_id` (string, required)
+
+JSON body, `CreateNoteRequest`:
+
+- `text` (string, optional)
+- `tags` (array of string, optional)
+- `pin` (object, optional)
+- `time` (object, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### GET /api/notes
+
+**List notes, newest activity first**
+
+Key permission: `read`.
+
+Query parameters:
+
+- `source` (string, optional)
+- `status` (string, optional)
+- `preset` (string, optional)
+- `mode` (string, optional)
+- `tag` (string, optional)
+- `generation_id` (string, optional)
+- `has_unread` (boolean, optional)
+- `limit` (integer, optional, 1 to 200, default 50)
+- `cursor` (string, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/notes/read
+
+**Mark several notes read**
+
+Key permission: `content`.
+
+JSON body, `ReadManyRequest`:
+
+- `note_ids` (array of string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### GET /api/notes/tags
+
+**List the note tags**
+
+Key permission: `read`.
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### PUT /api/notes/tags
+
+**Replace the note tags**
+
+Key permission: `content`.
+
+JSON body: array of NoteTagItem.
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### GET /api/notes/{note_id}
+
+**Get one note with its thread**
+
+Key permission: `read`.
+
+Path parameters:
+
+- `note_id` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### PATCH /api/notes/{note_id}
+
+**Edit a note, or resolve or reopen it**
+
+Key permission: `content`.
+
+Path parameters:
+
+- `note_id` (string, required)
+
+JSON body, `PatchNoteRequest`:
+
+- `text` (string, optional)
+- `tags` (array of string, optional)
+- `pin` (object, optional)
+- `time` (object, optional)
+- `status` (string, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### DELETE /api/notes/{note_id}
+
+**Delete a note**
+
+Key permission: `content`.
+
+Path parameters:
+
+- `note_id` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/notes/{note_id}/messages
+
+**Reply in a note's thread**
+
+Key permission: `content`.
+
+Path parameters:
+
+- `note_id` (string, required)
+
+JSON body, `MessageRequest`:
+
+- `text` (string, optional)
+- `follow_up_generation_id` (string, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/notes/{note_id}/read
+
+**Mark a note's thread read**
+
+Key permission: `content`.
+
+Path parameters:
+
+- `note_id` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### GET /api/outputs/{output_id}/notes
+
+**List the notes on one output**
+
+Key permission: `read`.
+
+Path parameters:
+
+- `output_id` (string, required)
+
+Query parameters:
+
+- `status` (string, optional)
+- `tag` (string, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/outputs/{output_id}/notes
+
+**Add a note to an output**
+
+Key permission: `content`.
+
+Path parameters:
+
+- `output_id` (string, required)
+
+JSON body, `CreateNoteRequest`:
+
+- `text` (string, optional)
+- `tags` (array of string, optional)
+- `pin` (object, optional)
+- `time` (object, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
 ## Plugins
 
 ### GET /api/plugins/frontend-extensions

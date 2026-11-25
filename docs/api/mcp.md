@@ -59,6 +59,7 @@ The tools are grouped by what they work on:
 | Elixirs | List, describe and brew your elixirs, and follow a brew. |
 | Automation | List, trigger and follow automations (administrators only). |
 | Notifications | Read your notifications and mark them read. |
+| Notes | List and read your review notes, reply to them, resolve them, and flag findings with `add_note`. `get_generation_results` lists each output's notes. See Review notes. |
 | Sharing | Browse the Inspirations feed and publish a generation to it. |
 
 Ten tools of the in-app assistant cannot run over MCP, because they need the live Generate form that only the web app has (for example reading the open form or the Video Director document). They are listed in the settings, marked as unavailable, and a client does not see them. The complete, current list with each tool's description and arguments is in the app under Administration, Documentation, MCP Tools.

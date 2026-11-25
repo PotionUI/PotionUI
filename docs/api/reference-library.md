@@ -1421,6 +1421,7 @@ Query parameters:
 - `favorites_only` (boolean, optional, default false): Only favorite items
 - `sort_by` (LibrarySortBy, optional): 'added' (default) | 'name' | 'size'
 - `sort_dir` (SortDirection, optional): 'asc' | 'desc'; default is desc for added and size, asc for name
+- `has_open_notes` (boolean, optional, default false): Only items with an open note, counting their source output's thread
 - `limit` (integer, optional, default 50)
 - `offset` (integer, optional, default 0)
 

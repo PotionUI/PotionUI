@@ -466,6 +466,7 @@ Query parameters:
 - `semantic_query` (string, optional)
 - `grid_id` (string, optional)
 - `origin` (one of editor, mcp, chat, tab, optional)
+- `has_open_notes` (boolean, optional, default false)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 

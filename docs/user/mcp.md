@@ -164,6 +164,7 @@ does exactly what the matching HTTP route allows for the same account, and nothi
 | Elixirs | `list_elixirs`, `describe_elixir`, `run_elixir`, `get_elixir_run` | your own elixirs |
 | Sessions | `list_sessions` (also describes one session; start from it with `start_generation`'s `session_id`) | your own saved forms |
 | Notifications | `list_notifications`, `mark_notifications_read` | your own |
+| Review notes | `list_notes`, `get_note`, `reply_to_note`, `resolve_note`, `add_note` (see [Review notes](review-notes.md)) | your own |
 | Sharing | `list_inspirations`, `publish_inspiration` | the Inspirations feed |
 | Deletes | `delete_generation`, `delete_library_item` | your own, permanent |
 | Automation | `list_automations`, `run_automation`, `get_automation_status` | administrators only |

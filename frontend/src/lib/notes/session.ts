@@ -104,7 +104,13 @@ export function summaryOf(state: NotesSessionState): { open: number; resolved: n
 	return { open: counts.open, resolved: counts.resolved, total: counts.total, unread: hasUnread(notes) };
 }
 
+export interface NotesHooks {
+	seek?: (ms: number) => void;
+	viewOutput?: (index: number) => void;
+}
+
 export class NotesSession {
+	hooks: NotesHooks = {};
 	private store = writable<NotesSessionState>(initial());
 	private generation = 0;
 	private unsubscribeChanges: (() => void) | null = null;
@@ -259,6 +265,14 @@ export class NotesSession {
 
 	select(noteId: string | null): void {
 		this.patch({ selectedId: noteId });
+	}
+
+	selectNote(note: Note): void {
+		const state = this.snapshot();
+		const index = note.target.output_index;
+		if (state.outputs.length > 0 && index !== undefined && index !== state.currentOutput) this.hooks.viewOutput?.(index);
+		this.patch({ selectedId: note.id });
+		if (note.time && state.mediaType === 'video') this.hooks.seek?.(note.time.start_ms);
 	}
 
 	openThread(noteId: string): void {

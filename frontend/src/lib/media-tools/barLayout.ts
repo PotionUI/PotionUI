@@ -6,6 +6,7 @@ export interface BarLayoutInput {
 	available: number;
 	widths: Readonly<Record<string, number>>;
 	favorite: boolean;
+	notes?: boolean;
 	tags: boolean;
 	pageIds: readonly string[];
 	download: boolean;
@@ -31,7 +32,7 @@ function sequence(input: BarLayoutInput, folded: ReadonlySet<string>): number[] 
 		...(input.tags ? ['tags'] : [])
 	].filter((id) => !folded.has(id));
 	const page = input.pageIds.filter((id) => !folded.has(id));
-	const right = [...(input.download && !folded.has('download') ? ['download'] : []), 'more'];
+	const right = [...(input.notes ? ['notes'] : []), ...(input.download && !folded.has('download') ? ['download'] : []), 'more'];
 
 	const out: number[] = left.map(width);
 	if (middle.length > 0) out.push(BAR_DIVIDER, ...middle.map(width));

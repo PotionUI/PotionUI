@@ -18,6 +18,13 @@
 		onChange: (ids: string[]) => void;
 	}
 
+	export interface BarNotes {
+		active: boolean;
+		count: number;
+		unread: boolean;
+		onToggle: () => void;
+	}
+
 	export interface BarFavorite {
 		active: boolean;
 		onToggle: () => void;
@@ -69,6 +76,7 @@
 		scope,
 		context = null,
 		favorite = null,
+		notes = null,
 		tags = null,
 		pageActions = [],
 		downloadActions = [],
@@ -83,6 +91,7 @@
 		scope: 'history' | 'library';
 		context?: MediaToolContext | null;
 		favorite?: BarFavorite | null;
+		notes?: BarNotes | null;
 		tags?: BarTags | null;
 		pageActions?: BarAction[];
 		downloadActions?: BarAction[];
@@ -129,6 +138,7 @@
 			available,
 			widths,
 			favorite: !!favorite,
+			notes: !!notes,
 			tags: !!tags,
 			pageIds: pageActions.map((action) => action.id),
 			download: hasDownload,
@@ -143,6 +153,7 @@
 		...(favorite && !folded.has('favorite') ? ['favorite'] : []),
 		...(tags && !folded.has('tags') ? ['tags'] : []),
 		...pageActions.filter((action) => !folded.has(action.id)).map((action) => action.id),
+		...(notes ? ['notes'] : []),
 		...(hasDownload && !folded.has('download') ? ['download'] : []),
 		'more'
 	]);
@@ -188,7 +199,7 @@
 	});
 
 	$effect(() => {
-		void [model, pageActions, downloadActions, favorite?.active, tags?.selectedIds.length];
+		void [model, pageActions, downloadActions, favorite?.active, tags?.selectedIds.length, notes?.count];
 		void tick().then(() => measure());
 	});
 
@@ -501,6 +512,17 @@
 	<TabFooter targets={uniqueTargets(entries.map((entry) => entry.opens))} count={items.length} />
 {/snippet}
 
+{#snippet notesBody()}
+	<span class="relative inline-flex items-center gap-1">
+		<Icon name="chat" className="h-4 w-4" />
+		<span>Notes</span>
+		{#if notes && notes.count > 0}<span class="font-mono tabular-nums">{notes.count}</span>{/if}
+		{#if notes?.unread}
+			<span class="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-signal ring-2 ring-surface-1" data-notes-unread aria-label="New reply from Claude"></span>
+		{/if}
+	</span>
+{/snippet}
+
 {#snippet ghost()}
 	<div
 		bind:this={ghostEl}
@@ -527,6 +549,9 @@
 				{action.label}
 			</span>
 		{/each}
+		{#if notes}
+			<span data-bar-measure="notes" class="inline-flex h-8 items-center gap-1 px-2 text-[12px] font-medium">{@render notesBody()}</span>
+		{/if}
 		{#if hasDownload}
 			<span data-bar-measure="download" class="inline-flex h-8 items-center gap-1 px-2 text-[12px] font-medium">{@render downloadBody()}</span>
 		{/if}
@@ -534,7 +559,7 @@
 	</div>
 {/snippet}
 
-{#if model.edit.length > 0 || model.effects.length > 0 || favorite || tags || pageActions.length > 0 || hasDownload || moreActions.length > 0 || dangerActions.length > 0 || pluginContext}
+{#if model.edit.length > 0 || model.effects.length > 0 || favorite || notes || tags || pageActions.length > 0 || hasDownload || moreActions.length > 0 || dangerActions.length > 0 || pluginContext}
 	<div
 		bind:this={barEl}
 		class="relative flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-line bg-surface-1 px-1.5 max-sm:h-12"
@@ -651,6 +676,20 @@
 		{/each}
 
 		<div class="ml-auto flex shrink-0 items-center gap-1 pl-1">
+			{#if notes}
+				<Tooltip text={notes.active ? 'Hide notes' : 'Show notes'} position="bottom">
+					<Button
+						variant="ghost"
+						size="sm"
+						class="{plainButton} {notes.active ? '!bg-signal/10 !text-signal' : ''}"
+						tabindex={currentId === 'notes' ? 0 : -1}
+						attrs={{ 'data-bar-item': 'notes', 'data-notes-toggle': '', 'aria-pressed': notes.active ? 'true' : 'false' }}
+						onclick={notes.onToggle}
+					>
+						{@render notesBody()}
+					</Button>
+				</Tooltip>
+			{/if}
 			{#if hasDownload && !folded.has('download')}
 				{#if plainDownload}
 					{@const only = downloadActions[0]}

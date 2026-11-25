@@ -1069,3 +1069,28 @@ describe('phones', () => {
 		expect(document.body.querySelector('[data-bar-menu] kbd')).toBeNull();
 	});
 });
+
+describe('notes toggle', () => {
+	it('sits before the right-hand actions, shows the count and the unread dot, and toggles', async () => {
+		const onToggle = vi.fn();
+		const root = await renderSettled({ ...historyProps(), notes: { active: true, count: 5, unread: true, onToggle } });
+		const toggle = trigger(root, 'notes');
+		expect(toggle.getAttribute('aria-pressed')).toBe('true');
+		expect(itemLabel(toggle)).toBe('Notes 5');
+		expect(toggle.querySelector('[data-notes-unread]')).not.toBeNull();
+		const ids = barIds(root);
+		expect(ids.indexOf('notes')).toBeLessThan(ids.indexOf('more'));
+		toggle.click();
+		expect(onToggle).toHaveBeenCalledTimes(1);
+	});
+
+	it('is absent without a notes prop and has no dot when nothing is unread', async () => {
+		const plain = await renderSettled(historyProps());
+		expect(barIds(plain)).not.toContain('notes');
+		cleanup?.();
+		const quiet = await renderSettled({ ...historyProps(), notes: { active: false, count: 0, unread: false, onToggle: vi.fn() } });
+		expect(trigger(quiet, 'notes').getAttribute('aria-pressed')).toBe('false');
+		expect(trigger(quiet, 'notes').querySelector('[data-notes-unread]')).toBeNull();
+		expect(itemLabel(trigger(quiet, 'notes'))).toBe('Notes');
+	});
+});

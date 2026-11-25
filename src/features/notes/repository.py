@@ -99,6 +99,22 @@ class NoteRepository:
             )
             return cursor.rowcount > 0
 
+    def numbers_for(self, owner: str, notes: Sequence[Note]) -> Dict[str, int]:
+        outputs = sorted({note.output_id for note in notes if note.output_id})
+        items = sorted({note.library_item_id for note in notes if note.library_item_id})
+        wanted = {note.id for note in notes}
+        numbers: Dict[str, int] = {}
+        for targets, column in ((outputs, "output_id"), (items, "library_item_id")):
+            for chunk in _chunks(targets):
+                with get_cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT id, ROW_NUMBER() OVER (PARTITION BY {column} ORDER BY created_at ASC, id ASC) AS number "
+                        f"FROM generation_notes WHERE owner_user_id = ? AND {column} IN ({','.join('?' * len(chunk))})",
+                        (owner, *chunk),
+                    )
+                    numbers.update({row["id"]: row["number"] for row in cursor.fetchall() if row["id"] in wanted})
+        return numbers
+
     def count_for_output(self, owner: str, output_id: str) -> int:
         with get_cursor() as cursor:
             cursor.execute(

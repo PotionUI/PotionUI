@@ -264,6 +264,11 @@ from src.features.media import (
 from src.features.media.routes import MediaController
 from src.features.media.access import MediaAccess
 from src.features.media.thumbnail_regeneration import ThumbnailRegeneration
+from src.features.notes.manager import NoteManager
+from src.features.notes.presenter import NotePresenter
+from src.features.notes.repository import NoteRepository
+from src.features.notes.routes import NoteController
+from src.features.notes.subject_repository import NoteSubjects
 from src.features.tab_drafts.manager import TabDraftManager
 from src.features.tab_drafts.repository import TabDraftRepository
 from src.features.tab_drafts.routes import TabDraftController
@@ -623,6 +628,9 @@ class AppContainer:
 
     tab_draft_manager: "TabDraftManager"
     tab_draft_controller: "TabDraftController"
+
+    note_manager: "NoteManager"
+    note_controller: "NoteController"
 
     edit_manager: "EditManager"
     edit_controller: "EditController"
@@ -1621,6 +1629,12 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
 
     tab_draft_manager = TabDraftManager(TabDraftRepository(), notifier=tab_draft_hub)
     tab_draft_controller = TabDraftController(tab_draft_manager)
+
+    note_repository = NoteRepository()
+    note_subjects = NoteSubjects()
+    note_presenter = NotePresenter(note_repository, note_subjects, key_names=api_key_repository.names_for_user)
+    note_manager = NoteManager(note_repository, note_subjects, note_presenter)
+    note_controller = NoteController(note_manager)
 
     edit_repository = EditRepository()
     edit_manager = EditManager(edit_repository, upload_repository)

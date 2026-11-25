@@ -73,3 +73,28 @@ class NotesTestBase(PersistenceTestBase):
                       created_at=at(minutes))
         values.update(overrides)
         return self.repository.add_message(NoteMessage(**values))
+
+
+class ManagerTestBase(NotesTestBase):
+    def setUp(self):
+        super().setUp()
+        from src.features.notes.manager import NoteManager
+        from src.features.notes.presenter import NotePresenter
+        from src.features.notes.subject_repository import NoteSubjects
+
+        self.minute = 0
+        self.key_names = {}
+        self.subjects = NoteSubjects()
+        self.presenter = NotePresenter(
+            self.repository, self.subjects, key_names=lambda owner, ids: {i: self.key_names[i] for i in ids if i in self.key_names}
+        )
+        self.manager = NoteManager(self.repository, self.subjects, self.presenter, clock=self.tick)
+        self.add_generation("g1")
+        self.add_output("f1", "g1")
+        self.add_output("f2", "g1")
+        self.add_generation("gv")
+        self.add_output("v1", "gv", file_type="VIDEO", fps=24.0, duration=5.0)
+
+    def tick(self):
+        self.minute += 1
+        return at(self.minute)

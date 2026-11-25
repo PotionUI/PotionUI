@@ -135,6 +135,11 @@ report = {
             t.name == "tab_drafts" for t in c.housekeeping_worker.tasks
         ),
     },
+    "note_wiring": {
+        "controller_uses_the_container_manager": c.note_controller.manager is c.note_manager,
+        "manager_has_a_repository": c.note_manager.repository is not None,
+        "presenter_resolves_current_key_names": c.note_manager.presenter.key_names is not None,
+    },
     "mcp_domain_wiring": {
         "uploads_use_the_container_media_store": c.mcp_tool_collaborators.services.media_store is c.media_store,
         "automation_is_the_container_controller": c.mcp_tool_collaborators.services.domains.automation is c.automation_controller,
@@ -422,6 +427,10 @@ def test_the_recipe_smoke_reaches_the_app_loop_through_the_raising_registry_look
 
 def test_tab_drafts_are_composed_and_swept_by_housekeeping(report):
     assert [k for k, v in report["tab_draft_wiring"].items() if not v] == []
+
+
+def test_review_notes_are_composed(report):
+    assert [k for k, v in report["note_wiring"].items() if not v] == []
 
 
 def test_chat_mcp_and_automation_run_media_tools_through_the_one_service_and_catalog(report):

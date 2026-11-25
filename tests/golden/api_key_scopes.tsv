@@ -281,6 +281,7 @@ POST	/api/generations/upload	-	content	marker
 POST	/api/generations/{generation_id}/cancel	-	generate	marker
 GET	/api/generations/{generation_id}/failure	admin	-	admin_dependency
 PUT	/api/generations/{generation_id}/favorite	-	content	marker
+GET	/api/generations/{generation_id}/notes	read	-	marker
 GET	/api/generations/{generation_id}/params/{index}	read	-	marker
 GET	/api/generations/{generation_id}/profile	admin	-	admin_dependency
 PUT	/api/generations/{generation_id}/rating	-	content	marker
@@ -341,6 +342,8 @@ POST	/api/library/items/from-generation	-	content	marker
 DELETE	/api/library/items/{item_id}	-	content	marker
 GET	/api/library/items/{item_id}	read	-	marker
 PUT	/api/library/items/{item_id}/favorite	-	content	marker
+GET	/api/library/items/{item_id}/notes	read	-	marker
+POST	/api/library/items/{item_id}/notes	-	content	marker
 GET	/api/library/items/{item_id}/tags	read	-	marker
 PUT	/api/library/items/{item_id}/tags	-	content	marker
 GET	/api/llm/assignment-summary	admin	-	admin_dependency
@@ -482,6 +485,15 @@ PUT	/api/models/{model_id}/prompting-guidance	-	admin	admin_dependency
 PUT	/api/models/{model_id}/tags	-	admin	admin_dependency
 DELETE	/api/models/{model_id}/type	-	admin	admin_dependency
 PUT	/api/models/{model_id}/type	-	admin	admin_dependency
+GET	/api/notes	read	-	marker
+POST	/api/notes/read	-	content	marker
+GET	/api/notes/tags	read	-	marker
+PUT	/api/notes/tags	-	content	marker
+DELETE	/api/notes/{note_id}	-	content	marker
+GET	/api/notes/{note_id}	read	-	marker
+PATCH	/api/notes/{note_id}	-	content	marker
+POST	/api/notes/{note_id}/messages	-	content	marker
+POST	/api/notes/{note_id}/read	-	content	marker
 DELETE	/api/notifications/	-	content	marker
 GET	/api/notifications/	read	-	marker
 POST	/api/notifications/	-	content	marker
@@ -514,6 +526,8 @@ POST	/api/organize/runs/{run_id}/retry	-	content	marker
 POST	/api/organize/runs/{run_id}/undo	-	content	marker
 GET	/api/organize/summary	read	-	marker
 GET	/api/organize/templates	read	-	marker
+GET	/api/outputs/{output_id}/notes	read	-	marker
+POST	/api/outputs/{output_id}/notes	-	content	marker
 GET	/api/phrasebook/batch-ops	read	-	marker
 GET	/api/phrasebook/categories	read	-	marker
 POST	/api/phrasebook/categories	-	content	marker

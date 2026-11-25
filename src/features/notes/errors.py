@@ -34,3 +34,7 @@ class NoteLimitReached(NoteError):
     def __init__(self, limit: int):
         super().__init__(f"An output can hold at most {limit} notes.")
         self.limit = limit
+
+
+class GenerationNotFound(NoteError):
+    pass

@@ -78,7 +78,7 @@
 	}
 </script>
 
-<section class="flex flex-col" data-notes-panel aria-label="Notes">
+<section class="flex flex-col md:h-full md:overflow-y-auto" data-notes-panel aria-label="Notes">
 	{#if s.threadOpen}
 		<NoteThread
 			detail={s.detail}
@@ -121,7 +121,7 @@
 			</div>
 		{/if}
 
-		<div class="px-3 py-3 {s.composer ? 'pointer-events-none opacity-50' : ''}" aria-hidden={s.composer ? 'true' : undefined} inert={s.composer ? true : undefined}>
+		<div class="px-3 py-3 md:flex md:min-h-0 md:flex-1 md:flex-col {s.composer ? 'pointer-events-none opacity-50' : ''}" aria-hidden={s.composer ? 'true' : undefined} inert={s.composer ? true : undefined}>
 			<div class="flex items-center gap-2 px-1 pb-2">
 				<Icon name="chat" className="h-4 w-4 text-signal" />
 				<h2 class="text-base font-semibold text-fg">Notes</h2>
@@ -179,7 +179,7 @@
 					</EmptyState>
 				</div>
 			{:else}
-				<div class="overflow-hidden rounded-lg border border-line bg-surface-1" data-notes-list>
+				<div class="overflow-hidden rounded-lg border border-line bg-surface-1 md:min-h-0 md:overflow-y-auto" data-notes-list>
 					{#each sections as section (section.key)}
 						<div role="group" aria-label={section.label}>
 						{#if section.index !== undefined}

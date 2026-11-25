@@ -1194,6 +1194,7 @@
 	{#snippet columnContent()}
 		{#if activeGeneration}
 			{#if showNotes && notesSession && notesState}
+				<div class="md:h-full" data-notes-column>
 				<NotesPanel
 					session={notesSession}
 					s={notesState}
@@ -1203,7 +1204,8 @@
 					stageAspect={notesMedia ? notesMedia.w / notesMedia.h : 1}
 					onOpenGeneration={openLinkedGeneration}
 				/>
-			{/if}
+				</div>
+			{:else}
 				<div class="pb-4">
 					{#if failure && !endedInPlace}
 						<div class="px-4 pb-4 pt-4">
@@ -1397,6 +1399,7 @@
 					</div>
 					<div class="mx-4 mt-4 empty:hidden"><ProvenanceLine itemType="generation" itemId={activeGenerationId} /></div>
 				</div>
+			{/if}
 		{/if}
 	{/snippet}
 </MediaDetailsShell>

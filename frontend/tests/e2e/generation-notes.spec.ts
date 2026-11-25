@@ -377,6 +377,10 @@ test.describe('generation notes at desktop width', () => {
 		await expect(stage(page).locator('[data-pin-marker]')).toHaveCount(0);
 		await stage(page).locator('[data-pin-toolbar]').getByRole('button', { name: 'Show pins' }).click();
 		await expect(stage(page).locator('[data-pin-marker="n1"]')).toBeVisible();
+		await expect(page.locator('[data-details-info] [data-details-panel]')).toHaveCount(0);
+		const column = (await page.locator('[data-details-info]').boundingBox())!;
+		const noteCard = (await page.locator('[data-notes-column]').boundingBox())!;
+		expect(noteCard.height).toBeGreaterThan(column.height - 4);
 		await screenshot(page, JOURNEY, '01-details-1440');
 
 		await panel(page).locator('[data-note-add]').click();
@@ -404,6 +408,18 @@ test.describe('generation notes at desktop width', () => {
 		await expect(page.locator('[data-note-composer]')).toHaveCount(0);
 		await expect(panel(page).locator('[data-note-row="new-1"]')).toBeVisible();
 		await expect(stage(page).locator('[data-pin-marker="new-1"]')).toBeVisible();
+	});
+
+	test('notes mode hides the Parameters card and the toggle brings it back', async ({ page }) => {
+		await mock(page, seed());
+		await openDetails(page, GEN);
+		await expect(panel(page)).toBeVisible();
+		await expect(page.locator('[data-details-info] [data-details-panel]')).toHaveCount(0);
+		await page.locator('[data-notes-toggle]').click();
+		await expect(panel(page)).toHaveCount(0);
+		await expect(page.locator('[data-details-info] [data-details-panel]')).toBeVisible();
+		await page.locator('[data-notes-toggle]').click();
+		await expect(page.locator('[data-details-info] [data-details-panel]')).toHaveCount(0);
 	});
 
 	test('cancels the composer with Escape and keeps the modal open', async ({ page }) => {
@@ -589,7 +605,10 @@ test.describe('generation notes at desktop width', () => {
 		await expect(groups.nth(0)).toContainText('From generation 01NOTESG · output 2');
 		await expect(groups.nth(1)).toContainText('This library item');
 		await expect(stage(page).locator('[data-pin-marker="l-n2"]')).toBeVisible();
+		await expect(page.locator('[data-details-info] [data-details-section]')).toHaveCount(0);
 		await screenshot(page, JOURNEY, '07-library-viewer-1440');
+		await page.locator('[data-notes-toggle]').click();
+		await expect(page.locator('[data-details-info] [data-details-section="library-file"]')).toBeVisible();
 	});
 });
 

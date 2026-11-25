@@ -184,6 +184,22 @@ describe('GenerationDetailsModal notes', () => {
 		expect(listGenerationNotes).toHaveBeenCalledWith('gen-row');
 	});
 
+	it('hides every other column card in notes mode and brings them back when the toggle is off', async () => {
+		listGenerationNotes.mockResolvedValue(notesPayload([note('n1', 1)]));
+		await open(generation('image'));
+		await settle(6);
+		flushSync();
+		const info = document.body.querySelector('[data-details-info]')!;
+		expect(panel()).not.toBeNull();
+		expect(info.querySelector('[data-details-panel]')).toBeNull();
+		expect(info.querySelector('[data-details-section]')).toBeNull();
+		toggle()!.click();
+		await settle(3);
+		flushSync();
+		expect(panel()).toBeNull();
+		expect(info.querySelector('[data-details-panel]')).not.toBeNull();
+	});
+
 	it('keeps the panel closed when there are no notes and opens it from the toggle with an empty state', async () => {
 		listGenerationNotes.mockResolvedValue(notesPayload([]));
 		await open(generation('image'));

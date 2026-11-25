@@ -406,6 +406,7 @@
 
 	{#snippet columnContent()}
 		{#if showNotes && notesSession && notesState}
+			<div class="md:h-full" data-notes-column>
 			<NotesPanel
 				session={notesSession}
 				s={notesState}
@@ -413,7 +414,8 @@
 				stageAspect={notesMedia ? notesMedia.w / notesMedia.h : 1}
 				onOpenGeneration={openLinkedGeneration}
 			/>
-		{/if}
+			</div>
+		{:else}
 		<div class="pb-4">
 			{#if facts.length > 0}
 				<DetailsSection id="library-file" strip title="File" icon="document" collapsible={false}>
@@ -504,5 +506,6 @@
 			{/if}
 			<div class="mx-4 mt-4 empty:hidden"><ProvenanceLine itemType="upload" itemId={item.id} /></div>
 		</div>
+		{/if}
 	{/snippet}
 </MediaDetailsShell>

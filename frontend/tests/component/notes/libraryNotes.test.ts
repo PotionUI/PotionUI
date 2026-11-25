@@ -134,6 +134,25 @@ describe('LibraryItemModal notes', () => {
 		expect(document.body.querySelector('[data-details-info]')?.textContent).not.toContain('Parameters');
 	});
 
+	it('hides the File, Tags and Source cards in notes mode and restores them when toggled off', async () => {
+		listLibraryItemNotes.mockResolvedValue({
+			success: true,
+			data: { library_item_id: 'u1', source: null, counts: { open: 1, resolved: 0, total: 1, unread: 0 }, notes: [note('b', 1, { kind: 'library_item', library_item_id: 'u1' })] }
+		});
+		open();
+		await settle(4);
+		flushSync();
+		const info = document.body.querySelector('[data-details-info]')!;
+		expect(document.body.querySelector('[data-notes-panel]')).not.toBeNull();
+		expect(info.querySelector('[data-details-section]')).toBeNull();
+		document.body.querySelector<HTMLElement>('[data-notes-toggle]')!.click();
+		await settle(3);
+		flushSync();
+		expect(document.body.querySelector('[data-notes-panel]')).toBeNull();
+		expect(info.querySelector('[data-details-section="library-file"]')).not.toBeNull();
+		expect(info.querySelector('[data-details-section="library-tags"]')).not.toBeNull();
+	});
+
 	it('shows the empty state for an uploaded item once Notes is opened', async () => {
 		listLibraryItemNotes.mockResolvedValue({
 			success: true,

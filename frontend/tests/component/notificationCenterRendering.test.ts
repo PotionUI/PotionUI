@@ -128,6 +128,46 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
+describe('NotificationPanel note notifications', () => {
+	const NOTES = [
+		makeNotification({
+			id: 'reply',
+			category: 'notes',
+			type: 'note.reply',
+			title: 'Claude replied to a note',
+			message: 'Hand merges with chin',
+			metadata: { generation_id: '7f3a9c1234', client: 'Claude Desktop', link: '/history?generation=7f3a9c1234&note=n1' }
+		}),
+		makeNotification({ id: 'resolved', category: 'notes', type: 'note.resolved', title: 'Claude resolved a note', read: true }),
+		makeNotification({ id: 'flagged', category: 'notes', type: 'note.flagged', title: 'Claude flagged a finding' })
+	];
+
+	it('shows an icon, the generation and client, an Open note link and the MCP footer', async () => {
+		for (const item of NOTES) notifications.add(item);
+		notifications.openPanel();
+		mountComponent(NotificationPanel);
+		flushSync();
+		await settle();
+
+		const body = document.body;
+		expect(body.querySelectorAll('[data-note-notification-icon]')).toHaveLength(3);
+		expect(body.querySelector('[data-note-notification-scope]')?.textContent).toBe('gen 7f3a9c · Claude Desktop');
+		const link = Array.from(body.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Open note') as HTMLAnchorElement;
+		expect(link.getAttribute('href')).toBe('/history?generation=7f3a9c1234&note=n1');
+		expect(body.querySelector('[data-notes-footer]')?.textContent).toContain('From your MCP clients');
+	});
+
+	it('leaves out the footer when there are no note notifications', async () => {
+		notifications.add(makeNotification({ id: 'plain', category: 'generation' }));
+		notifications.openPanel();
+		mountComponent(NotificationPanel);
+		flushSync();
+		await settle();
+		expect(document.body.querySelector('[data-notes-footer]')).toBeNull();
+		expect(document.body.querySelector('[data-note-notification-icon]')).toBeNull();
+	});
+});
+
 describe('NotificationPanel', () => {
 	it('groups items into Today/Yesterday/Earlier and renders a filter chip per category', async () => {
 		const startOfToday = new Date();

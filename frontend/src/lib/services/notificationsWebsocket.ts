@@ -20,6 +20,8 @@ import { tabDraftSync } from '$lib/stores/tabDraftSync';
 import type { TabDraftDoc } from '$lib/services/api/tabDrafts';
 import { sessionLiveSync, type SessionChangedMessage } from '$lib/stores/sessionLiveSync';
 import { elixirChanged } from '$lib/elixirs/events';
+import { receiveNoteChanged } from '$lib/stores/notes';
+import type { NoteChangedMessage } from '$lib/types/notes';
 
 class NotificationsWebSocketService extends BaseWebSocket {
 	private intentionalDisconnect = false;
@@ -111,6 +113,10 @@ class NotificationsWebSocketService extends BaseWebSocket {
 						run_id: (message.run_id as string | null | undefined) ?? null
 					});
 				}
+				break;
+
+			case 'note_changed':
+				receiveNoteChanged(message as unknown as NoteChangedMessage);
 				break;
 
 			default:

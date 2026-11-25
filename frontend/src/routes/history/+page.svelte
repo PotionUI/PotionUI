@@ -26,6 +26,7 @@
 	import GenerationDetailsModal from '$lib/components/modals/GenerationDetailsModal.svelte';
 	import ConfirmModal from '$lib/components/modals/ConfirmModal.svelte';
 	import { createUrlState } from '$lib/utils/urlState';
+	import { noteChanges } from '$lib/stores/notes';
 	import { generationIdFromUrl, hrefWithGeneration } from '$lib/utils/deepLink';
 	import UploadGenerationModal from '$lib/components/modals/UploadGenerationModal.svelte';
 	import HistoryToolbar from './components/HistoryToolbar.svelte';
@@ -275,13 +276,44 @@
 		versionWatcher?.notifyChanged();
 	}
 
+	let notesParamReady = false;
+	let notesRefresh: ReturnType<typeof setTimeout> | null = null;
+
+	function applyNotesParam(url: URL) {
+		if (!notesParamReady || url.searchParams.get('has_open_notes') !== '1') return;
+		if (currentState.filters.hasOpenNotes) return;
+		historyStore.setFilter('hasOpenNotes', true);
+		void historyStore.loadGenerations();
+	}
+
+	$: applyNotesParam($page.url);
+
+	function scheduleNotesRefresh() {
+		if (notesRefresh) clearTimeout(notesRefresh);
+		notesRefresh = setTimeout(() => {
+			notesRefresh = null;
+			void historyStore.loadGenerations({ silent: true, merge: true });
+			void historyStore.loadFacets();
+		}, 300);
+	}
+
 	onMount(() => {
+		let seenNoteChange = true;
+		const unsubscribeNotes = noteChanges.subscribe(() => {
+			if (seenNoteChange) {
+				seenNoteChange = false;
+				return;
+			}
+			scheduleNotesRefresh();
+		});
 		const unregisterReturn = registerDetailsReturn((target) => {
 			lastUrlId = target.generationId;
 			void openLinkedGeneration(target.generationId, target.fileIndex);
 		});
 		historyStore.restoreItemsPerPage();
 		if (new URLSearchParams(location.search).get('sort') === 'largest') historyStore.setSort('file_size', 'desc');
+		if (new URLSearchParams(location.search).get('has_open_notes') === '1') historyStore.setFilter('hasOpenNotes', true);
+		notesParamReady = true;
 		historyStore.loadGenerations().then(() => historyStore.loadTags());
 		historyStore.loadFacets();
 		collectionsStore.load();
@@ -311,7 +343,11 @@
 
 		document.addEventListener('visibilitychange', handleVisibility);
 		window.addEventListener('focus', handleFocus);
-		return unregisterReturn;
+		return () => {
+			unregisterReturn();
+			unsubscribeNotes();
+			if (notesRefresh) clearTimeout(notesRefresh);
+		};
 	});
 
 	onDestroy(() => {

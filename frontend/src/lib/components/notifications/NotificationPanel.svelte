@@ -22,6 +22,7 @@
 		selectedCategory === 'all' ? items : items.filter((i) => i.category === selectedCategory)
 	);
 	let groupedItems = $derived(groupByDay(filteredItems));
+	let hasNoteItems = $derived(items.some((i) => i.category === 'notes'));
 
 	$effect(() => {
 		if (open && !$notifications.prefsLoaded) notifications.loadPrefs();
@@ -155,6 +156,23 @@
 				{/each}
 			{/if}
 		</div>
+
+		{#if hasNoteItems && (selectedCategory === 'all' || selectedCategory === 'notes')}
+			<div class="flex items-center justify-between border-t border-line px-3 py-2 flex-shrink-0" data-notes-footer>
+				<span class="font-mono text-2xs uppercase tracking-wide text-fg-subtle">From your MCP clients</span>
+				<button
+					type="button"
+					class="inline-flex items-center gap-1 text-sm text-signal hover:underline"
+					onclick={() => {
+						close();
+						void goto('/history?has_open_notes=1');
+					}}
+				>
+					Has open notes
+					<Icon name="chevron-right" className="w-3 h-3" />
+				</button>
+			</div>
+		{/if}
 
 		{#if items.length > 0}
 			<div class="p-3 flex justify-center border-t border-line flex-shrink-0">

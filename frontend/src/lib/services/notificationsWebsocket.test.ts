@@ -10,6 +10,7 @@ import { tabDraftSync } from '$lib/stores/tabDraftSync';
 import { sessionLiveSync } from '$lib/stores/sessionLiveSync';
 import { get } from 'svelte/store';
 import { elixirChanged } from '$lib/elixirs/events';
+import { noteChanges } from '$lib/stores/notes';
 import { notificationsWebSocket } from './notificationsWebsocket';
 
 function push(type: string, metadata: Record<string, unknown>, title = 'Generation completed', message = '') {
@@ -89,6 +90,26 @@ describe('elixir_changed push', () => {
 			run_id: 'r1'
 		});
 		expect(get(elixirChanged)).toEqual({ elixir_id: 'x1', revision: 7, run_id: 'r1' });
+		expect(toasts.show).not.toHaveBeenCalled();
+	});
+});
+
+describe('note_changed push', () => {
+	it('publishes the change for open note views without a toast', () => {
+		const message = {
+			type: 'note_changed',
+			change: 'message',
+			note_id: 'n1',
+			generation_id: 'g1',
+			output_id: 'o1',
+			library_item_id: null,
+			origin: 'mcp'
+		};
+		const before = get(noteChanges)?.seq ?? 0;
+		(notificationsWebSocket as unknown as { onMessage: (m: unknown) => void }).onMessage(message);
+		const after = get(noteChanges);
+		expect(after?.seq).toBe(before + 1);
+		expect(after?.message).toMatchObject({ note_id: 'n1', generation_id: 'g1', origin: 'mcp' });
 		expect(toasts.show).not.toHaveBeenCalled();
 	});
 });

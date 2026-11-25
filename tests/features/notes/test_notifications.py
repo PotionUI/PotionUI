@@ -95,7 +95,7 @@ class TestPreferences:
         repository = Mock()
         repository.create.return_value = Notification(
             id="n1", user_id="u1", category="notes", level=NotificationLevel.INFO, title="t", message="m",
-            metadata=None, source="core", read=False, created_at=datetime.now(),
+            metadata=None, source="core", read=False, created_at=datetime(2026, 1, 1, 12, 0),
         )
         users = Mock()
         users.get_by_id.return_value = Mock(id="u1", account_type="USER")

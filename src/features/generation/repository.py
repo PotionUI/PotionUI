@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 from typing import List, Optional, Dict, Any, Tuple
 from datetime import datetime, timedelta, timezone
+from src.features.notes.sql import generation_has_note
 from src.features.generation.history_filter import HistoryFilter
 from src.features.generation.origin import KIND_TAB
 from src.features.generation.records import Generation, File, GenerationFile
@@ -225,13 +226,9 @@ class GenerationRepository:
                 params.append(flt.origin)
 
         if flt.has_open_notes or flt.note_tag:
-            note_clauses = [f"n.generation_id = {a}id", f"n.owner_user_id = {a}user_id"]
-            if flt.has_open_notes:
-                note_clauses.append("n.status = 'open'")
-            if flt.note_tag:
-                note_clauses.append("EXISTS (SELECT 1 FROM json_each(n.tags) WHERE value = ?)")
-                params.append(flt.note_tag)
-            conditions.append(f"EXISTS (SELECT 1 FROM generation_notes n WHERE {' AND '.join(note_clauses)})")
+            clause, note_params = generation_has_note(f"{a}id", f"{a}user_id", flt.has_open_notes, flt.note_tag)
+            conditions.append(clause)
+            params.extend(note_params)
 
         if flt.user_id:
             conditions.append(f"{a}user_id = ?")

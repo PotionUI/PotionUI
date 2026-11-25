@@ -11,6 +11,7 @@ from src.features.notes.records import (
     NoteMessage,
     NoteTag,
 )
+from src.features.notes.sql import note_conditions
 from src.platform.database import get_cursor
 from src.platform.database.rows import as_utc, now_utc
 
@@ -172,15 +173,12 @@ class NoteRepository:
         return notes
 
     def generation_ids_with_notes(self, owner: str, open_only: bool = False, tag: Optional[str] = None) -> List[str]:
-        clauses, params = ["owner_user_id = ?", "generation_id IS NOT NULL"], [owner]
-        if open_only:
-            clauses.append("status = 'open'")
-        if tag:
-            clauses.append("EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)")
-            params.append(tag)
+        extra, extra_params = note_conditions(open_only, tag)
+        clauses = ["n.owner_user_id = ?", "n.generation_id IS NOT NULL", *extra]
         with get_cursor() as cursor:
             cursor.execute(
-                f"SELECT DISTINCT generation_id FROM generation_notes WHERE {' AND '.join(clauses)}", params
+                f"SELECT DISTINCT n.generation_id AS generation_id FROM generation_notes n WHERE {' AND '.join(clauses)}",
+                [owner, *extra_params],
             )
             return [row["generation_id"] for row in cursor.fetchall()]
 
@@ -293,9 +291,9 @@ class NoteRepository:
             if mode:
                 clauses.append("g.mode = ?")
                 params.append(mode)
-        if tag:
-            clauses.append("EXISTS (SELECT 1 FROM json_each(n.tags) WHERE value = ?)")
-            params.append(tag)
+        tag_clauses, tag_params = note_conditions(False, tag)
+        clauses.extend(tag_clauses)
+        params.extend(tag_params)
         if generation_id:
             clauses.append("n.generation_id = ?")
             params.append(generation_id)

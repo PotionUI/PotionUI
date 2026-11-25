@@ -218,6 +218,16 @@ class TestWrites(ToolBase):
 
         assert self.manager.get("u1", data["note_id"])["target"]["library_item_id"] == "up1"
 
+    def test_non_finite_numbers_are_refused(self):
+        for arguments in (
+            {"output_id": "f1", "text": "x", "pin": {"kind": "point", "x": float("nan"), "y": 0.1}},
+            {"output_id": "v1", "text": "x", "time": {"start_s": float("inf")}},
+            {"output_id": "v1", "text": "x", "time": {"start_s": 1, "end_s": float("nan")}},
+        ):
+            result, _ = self.call(AddNoteTool(), **arguments)
+
+            assert not result.success, arguments
+
     def test_add_note_needs_exactly_one_target(self):
         for arguments in ({"text": "x"}, {"text": "x", "output_id": "f1", "library_item_id": "up1"}):
             result, _ = self.call(AddNoteTool(), **arguments)

@@ -75,11 +75,20 @@ class TestMigration108UploadsSourceOutputId(MigrationCase):
     def test_backfill_falls_back_to_the_single_final_output(self):
         self.add_file("f1", "g2", "generations/g2/a.png", False)
         self.add_file("f2", "g2", "generations/g2/b.png", True)
-        self.add_upload("up1", "g2", "renamed.png")
+        self.add_upload("up1", "g2", None)
 
         self.run_up()
 
         assert self.source_output("up1") == "f2"
+
+    def test_a_named_copy_with_no_matching_output_stays_null_even_with_one_final(self):
+        self.add_file("f1", "g2", "generations/g2/a.png", False)
+        self.add_file("f2", "g2", "generations/g2/b.png", True)
+        self.add_upload("up1", "g2", "a-renamed.png")
+
+        self.run_up()
+
+        assert self.source_output("up1") is None
 
     def test_ambiguous_rows_stay_null(self):
         self.add_file("f1", "g3", "generations/g3/a.png", True)

@@ -27,8 +27,7 @@ def _resolve(cursor, generation_id, original_filename):
     files = cursor.fetchall()
     if original_filename:
         named = [row for row in files if _basename(row[1]) == original_filename]
-        if len(named) == 1:
-            return named[0][0]
+        return named[0][0] if len(named) == 1 else None
     finals = [row for row in files if row[2]]
     if len(finals) == 1:
         return finals[0][0]

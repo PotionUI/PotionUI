@@ -155,7 +155,7 @@ class TestLibrary(ManagerTestBase):
         assert created["time"] == {"start_ms": 1000, "end_ms": 1000}
 
 
-class TestListing(ManagerTestBase):
+class TestNoteListing(ManagerTestBase):
     def test_a_generation_lists_every_output_with_counts(self):
         self.manager.create_for_output("u1", "f1", {"text": "a"})
         resolved = self.manager.create_for_output("u1", "f1", {"text": "b"})

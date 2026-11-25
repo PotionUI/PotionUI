@@ -80,6 +80,7 @@ import { createFormulasApi } from './formulas';
 import { createFiltersApi } from './filters';
 import { createOrganizeApi } from './organize';
 import { createTabDraftsApi } from './tabDrafts';
+import { createNotesApi } from './notes';
 import { createEditsApi } from './edits';
 import { createEditorTasksApi } from './editorTasks';
 
@@ -141,6 +142,7 @@ export const api = {
 	...createFiltersApi(apiClient.getClient()),
 	...createOrganizeApi(apiClient.getClient()),
 	...createTabDraftsApi(apiClient.getClient()),
+	...createNotesApi(apiClient.getClient()),
 	...createEditsApi(apiClient.getClient()),
 	...createEditorTasksApi(apiClient.getClient())
 };

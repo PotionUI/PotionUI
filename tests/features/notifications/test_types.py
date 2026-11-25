@@ -74,3 +74,16 @@ class TestNotificationTypeRegistry:
         assert spec.category == "system"
         assert spec.label == "Plugin lifecycle events"
         assert spec.admin_only is True
+
+    def test_note_types_are_registered_and_on_by_default(self):
+        labels = {
+            "note.reply": "Note replies",
+            "note.resolved": "Notes resolved by Claude",
+            "note.flagged": "Findings flagged by Claude",
+        }
+        for key, label in labels.items():
+            spec = notification_type_registry.get(key)
+            assert spec.label == label
+            assert spec.category == "notes"
+            assert spec.default_enabled is True
+            assert spec.admin_only is False

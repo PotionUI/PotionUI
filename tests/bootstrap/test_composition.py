@@ -139,6 +139,11 @@ report = {
         "controller_uses_the_container_manager": c.note_controller.manager is c.note_manager,
         "manager_has_a_repository": c.note_manager.repository is not None,
         "presenter_resolves_current_key_names": c.note_manager.presenter.key_names is not None,
+        "history_reads_the_container_note_counts": c.generation_history_facade._query.note_counts is not None,
+        "library_reads_the_container_note_counts": c.library_collaborators.note_counts is not None,
+        "writes_notify_and_push": any(
+            getattr(o, "hub", None) is notification_connection_hub for o in c.note_manager.observers
+        ),
     },
     "mcp_domain_wiring": {
         "uploads_use_the_container_media_store": c.mcp_tool_collaborators.services.media_store is c.media_store,

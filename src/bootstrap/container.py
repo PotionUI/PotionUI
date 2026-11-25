@@ -265,6 +265,7 @@ from src.features.media.routes import MediaController
 from src.features.media.access import MediaAccess
 from src.features.media.thumbnail_regeneration import ThumbnailRegeneration
 from src.features.notes.manager import NoteManager
+from src.features.notes.observers import NoteNotifier
 from src.features.notes.presenter import NotePresenter
 from src.features.notes.repository import NoteRepository
 from src.features.notes.routes import NoteController
@@ -1636,6 +1637,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     note_subjects = NoteSubjects()
     note_presenter = NotePresenter(note_repository, note_subjects, key_names=api_key_repository.names_for_user)
     note_manager = NoteManager(note_repository, note_subjects, note_presenter)
+    note_manager.observe(NoteNotifier(notification_manager, tab_draft_hub))
     note_controller = NoteController(note_manager)
 
     edit_repository = EditRepository()

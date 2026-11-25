@@ -395,6 +395,9 @@ class GetGenerationResultsTool(GenerationLoopTool):
                 content.append(blocks[file_id])
             entries.append({k: v for k, v in entry.items() if v is not None})
 
+        if context.notes is not None and entries:
+            self._attach_notes(context, entries)
+
         parameters = detail.get("parameters") or {}
         seeds = parameters.get(PARAM_SEED)
         prompts = parameters.get(PARAM_PROMPT)
@@ -422,6 +425,19 @@ class GetGenerationResultsTool(GenerationLoopTool):
             data=json.dumps({k: v for k, v in payload.items() if v is not None}),
             mcp_content=content or None,
         )
+
+
+    @staticmethod
+    def _attach_notes(context: ToolContext, entries: List[Dict[str, Any]]) -> None:
+        try:
+            grouped = context.notes.summaries_for_outputs(context.user_id, [entry["file_id"] for entry in entries])
+        except Exception:
+            logger.warning("could not read the notes of a generation's outputs", exc_info=True)
+            return
+        for entry in entries:
+            notes = grouped.get(entry["file_id"], [])
+            entry["open_notes"] = sum(1 for note in notes if note["status"] == "open")
+            entry["notes"] = notes
 
 
 def _decode_upload(encoded: str) -> bytes:

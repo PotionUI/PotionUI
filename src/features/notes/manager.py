@@ -14,7 +14,7 @@ from src.features.notes.errors import (
     NoteNotFound,
     OutputNotFound,
 )
-from src.features.notes.presenter import NotePresenter
+from src.features.notes.presenter import NotePresenter, summary
 from src.features.notes.records import (
     AUTHOR_MCP,
     AUTHOR_USER,
@@ -407,6 +407,38 @@ class NoteManager:
                 if note is not None:
                     self._emit("read", note, actor)
         return {"updated": updated}
+
+    def summaries_for_outputs(self, owner: str, output_ids: Sequence[str]) -> Dict[str, List[Dict[str, Any]]]:
+        grouped: Dict[str, List[Dict[str, Any]]] = {output_id: [] for output_id in output_ids}
+        for note in self.repository.list_for_outputs(owner, list(output_ids)):
+            grouped[note.output_id].append(summary(note))
+        return grouped
+
+    def generation_stats(
+        self, owner: str, generation_ids: Sequence[str], tag: Optional[str] = None, open_only: bool = False
+    ) -> Dict[str, Dict[str, Any]]:
+        stats: Dict[str, Dict[str, Any]] = {
+            generation_id: {"notes_open": 0, "notes_total": 0, "tag_match": False} for generation_id in generation_ids
+        }
+        for note in self.repository.list_for_generations(owner, list(generation_ids)):
+            entry = stats[note.generation_id]
+            entry["notes_total"] += 1
+            if note.status == STATUS_OPEN:
+                entry["notes_open"] += 1
+            if tag and tag in note.tags and (note.status == STATUS_OPEN or not open_only):
+                entry["tag_match"] = True
+        return stats
+
+    def generation_states(self, owner: str, generation_ids: Sequence[str]) -> List[Dict[str, Any]]:
+        known = self.subjects.generations(owner, list(generation_ids))
+        return [
+            {"generation_id": generation_id, "status": known[generation_id].status if generation_id in known else None,
+             "available": generation_id in known}
+            for generation_id in generation_ids
+        ]
+
+    def status_of(self, owner: str, note_id: str) -> str:
+        return self._find(owner, note_id).status
 
     def inbox(
         self,

@@ -159,6 +159,18 @@ class NoteRepository:
         notes.sort(key=lambda note: (note.created_at, note.id))
         return notes
 
+    def list_for_generations(self, owner: str, generation_ids: Sequence[str]) -> List[Note]:
+        notes: List[Note] = []
+        for chunk in _chunks(list(generation_ids)):
+            with get_cursor() as cursor:
+                cursor.execute(
+                    f"SELECT * FROM generation_notes WHERE owner_user_id = ? "
+                    f"AND generation_id IN ({','.join('?' * len(chunk))}) ORDER BY created_at ASC, id ASC",
+                    (owner, *chunk),
+                )
+                notes.extend(Note.from_row(row) for row in cursor.fetchall())
+        return notes
+
     def activity(self, note_ids: Sequence[str]) -> Dict[str, NoteActivity]:
         result = {note_id: NoteActivity() for note_id in note_ids}
         for chunk in _chunks(list(note_ids)):

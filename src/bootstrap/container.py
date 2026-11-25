@@ -2041,6 +2041,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         content_safety=content_safety,
         library_collaborators=library_collaborators,
         tab_drafts=tab_draft_manager,
+        notes=note_manager,
         media_tool_service=media_tool_service,
         elixirs=elixir_assistant,
         sessions=session_requests,

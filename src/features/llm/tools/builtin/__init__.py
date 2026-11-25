@@ -68,6 +68,7 @@ from src.features.llm.tools.builtin.list_sessions_tool import ListSessionsTool
 from src.features.llm.tools.builtin.start_generation_tool import StartGenerationTool
 from src.features.llm.tools.builtin.run_media_tool_tool import RunMediaToolTool
 from src.features.llm.tools.builtin.elixir_tools import ELIXIR_TOOLS
+from src.features.llm.tools.builtin.notes_tools import NOTES_TOOLS
 from src.platform.media_tools import MediaToolRegistry
 from src.platform.media_tools.ops import register_core_tools as register_core_media_tools
 
@@ -144,6 +145,7 @@ def register_builtin_tools(registry, media_tool_registry=None) -> None:
         *(tool() for tool in ADMIN_DOMAIN_TOOLS),
         *(tool() for tool in LIBRARY_SOCIAL_TOOLS),
         *(tool() for tool in ACCOUNT_TOOLS),
+        *(tool() for tool in NOTES_TOOLS),
     ]
     for tool in tools:
         registry.register(tool)

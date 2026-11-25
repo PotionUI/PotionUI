@@ -19,6 +19,7 @@ READS = {
     "list_library_items", "read_memory", "get_prompt_variables", "list_tab_drafts", "write_condition",
     "get_generation_status", "wait_for_generation", "get_generation_results",
     "list_elixirs", "describe_elixir", "get_elixir_run", "list_automations", "get_automation_status", "search_provider_models", "get_download_status", "list_inspirations", "list_notifications", "list_sessions",
+    "list_notes", "get_note",
 }
 
 WRITES = {
@@ -32,7 +33,7 @@ WRITES = {
     "manage_collections", "organize_gallery", "start_generation", "run_media_tool",
     "manage_prompt_variables", "cancel_generation", "upload_media",
     "run_elixir", "run_automation", "download_model", "delete_generation", "delete_library_item", "publish_inspiration", "mark_notifications_read",
-    "manage_kits",
+    "manage_kits", "reply_to_note", "resolve_note", "add_note",
 }
 
 CANNOT_RUN = {

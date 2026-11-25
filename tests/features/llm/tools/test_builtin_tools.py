@@ -90,6 +90,11 @@ class TestRegisterBuiltinTools:
         register_builtin_tools(registry)
         names = {t.name for t in registry.get_all()}
         assert names == {
+            "list_notes",
+            "get_note",
+            "reply_to_note",
+            "resolve_note",
+            "add_note",
             "get_elixir",
             "get_generation_status",
             "wait_for_generation",
@@ -189,6 +194,7 @@ class TestRegisterBuiltinTools:
         "Elixirs",
         "Automation",
         "Notifications",
+        "Notes",
         "Sharing",
     }
 

@@ -71,6 +71,14 @@ class SearchGalleryTool(BaseTool):
                     "description": f"Number of results to return per concept (default 5, max {self.MAX_LIMIT}).",
                     "default": 5,
                 },
+                "has_open_notes": {
+                    "type": "boolean",
+                    "description": "Only generations the user has an open review note on.",
+                },
+                "note_tag": {
+                    "type": "string",
+                    "description": "Only generations with a review note carrying this tag key (open notes only when has_open_notes is set).",
+                },
             },
             "required": ["queries"],
         }
@@ -171,11 +179,42 @@ class SearchGalleryTool(BaseTool):
             results.append({"query": query, "matches": matches})
         return results
 
+    @staticmethod
+    def _apply_notes(context: ToolContext, results: List[Dict[str, Any]], open_only: bool, tag: Optional[str]) -> None:
+        ids = sorted({m["generation_id"] for group in results for m in group["matches"] if m.get("generation_id")})
+        if not ids:
+            return
+        try:
+            stats = context.notes.generation_stats(context.user_id, ids, tag, open_only)
+        except Exception:
+            logger.warning("search_gallery could not read note counts", exc_info=True)
+            return
+        for group in results:
+            kept = []
+            for match in group["matches"]:
+                found = stats.get(match.get("generation_id"))
+                if found is None:
+                    if open_only or tag:
+                        continue
+                    kept.append(match)
+                    continue
+                if open_only and not found["notes_open"]:
+                    continue
+                if tag and not found["tag_match"]:
+                    continue
+                match["notes_open"] = found["notes_open"]
+                match["notes_total"] = found["notes_total"]
+                kept.append(match)
+            group["matches"] = kept
+
     async def execute(self, context: ToolContext, **kwargs) -> ToolResult:
         indexer = context.media_indexer
         history = context.generation_history_facade
         if indexer is None and history is None:
             return ToolResult(success=False, data="", error="Gallery search is not available on this server.")
+
+        if (kwargs.get("has_open_notes") or kwargs.get("note_tag")) and context.notes is None:
+            return ToolResult(success=False, data="", error="Notes are not available on this server.")
 
         queries = self._normalize_queries(kwargs)
         if not queries:
@@ -207,6 +246,9 @@ class SearchGalleryTool(BaseTool):
             if history is None:
                 return ToolResult(success=False, data="", error=f"{note} Text search is not available either.")
             results = await self._text_results(context, queries, limit)
+
+        if context.notes is not None:
+            self._apply_notes(context, results, bool(kwargs.get("has_open_notes")), kwargs.get("note_tag") or None)
 
         payload: Dict[str, Any] = {"search_mode": "text" if note else "visual", "results": results}
         if note:

@@ -28,6 +28,17 @@ def time_seconds(note: Note, fps: Optional[float] = None) -> Optional[Dict[str, 
     return payload
 
 
+def summary(note: Note) -> Dict[str, Any]:
+    return {
+        "id": note.id,
+        "status": note.status,
+        "tags": list(note.tags),
+        "text": note.text,
+        "pin": note.pin,
+        "time": time_seconds(note),
+    }
+
+
 class NotePresenter:
     def __init__(self, repository: NoteRepository, subjects: NoteSubjects, key_names: Optional[KeyNames] = None):
         self.repository = repository

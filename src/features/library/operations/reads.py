@@ -90,10 +90,11 @@ def list_items(
 
 
 def attach_note_counts(collaborators: LibraryCollaborators, user_id: str, uploads, items) -> None:
-    if collaborators.note_counts is None or not uploads:
+    note_counts = getattr(collaborators, "note_counts", None)
+    if note_counts is None or not uploads:
         return
     try:
-        counts = collaborators.note_counts(user_id, [(u.id, u.source_output_id) for u in uploads])
+        counts = note_counts(user_id, [(u.id, u.source_output_id) for u in uploads])
     except Exception:
         logger.exception("could not read note counts for the library")
         return

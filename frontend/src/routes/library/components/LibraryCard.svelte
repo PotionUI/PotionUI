@@ -13,6 +13,7 @@
 		formatBarResolution,
 		resolveCardResolution
 	} from '$lib/components/generationCardChrome';
+	import NoteBadge from '$lib/components/notes/NoteBadge.svelte';
 	import EntryActions from '$lib/components/tools/EntryActions.svelte';
 	import ToolRunBand from '$lib/components/tools/ToolRunBand.svelte';
 	import { mediaToolRuns } from '$lib/media-tools/runs';
@@ -259,6 +260,14 @@
 					<Icon name={mediaIcon} className="h-2.5 w-2.5" />
 					{#if isVideo && durationText}<span>{durationText}</span>{/if}
 				</div>
+			{/if}
+
+			{#if (item.notes_open ?? 0) > 0 || item.has_unread_reply}
+				<NoteBadge
+					class="absolute left-1.5 z-30 {bucket.showMediaChip ? 'bottom-8' : 'bottom-1.5'}"
+					open={item.notes_open ?? 0}
+					reply={!!item.has_unread_reply}
+				/>
 			{/if}
 
 			<!-- Duration/fps/size, bottom-right, on hover only -->

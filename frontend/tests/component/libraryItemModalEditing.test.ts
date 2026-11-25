@@ -221,7 +221,7 @@ describe('LibraryItemModal action bar', () => {
 		mount(image);
 		await settle();
 
-		expect(barIds()).toEqual(['edit', 'effects', 'favorite', 'tags', 'auto-file', 'download', 'more']);
+		expect(barIds()).toEqual(['edit', 'effects', 'favorite', 'tags', 'auto-file', 'notes', 'download', 'more']);
 		expect(await menuLabels('more')).toEqual(['Open in new tab', 'Delete']);
 	});
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import tooltip from '$lib/actions/tooltip';
 	import Icon from '$lib/components/Icon.svelte';
 	import { CopyButton, IconButton } from '$lib/components/ui';
@@ -6,6 +7,12 @@
 	import MediaDetailsShell from '$lib/components/media-details/MediaDetailsShell.svelte';
 	import MediaDetailsHeader from '$lib/components/media-details/MediaDetailsHeader.svelte';
 	import MediaStage from '$lib/components/media-details/MediaStage.svelte';
+	import NotesPanel from '$lib/components/notes/NotesPanel.svelte';
+	import NotesStage from '$lib/components/notes/NotesStage.svelte';
+	import NotesTimeline from '$lib/components/notes/NotesTimeline.svelte';
+	import { NotesSession, allNotes, summaryOf } from '$lib/notes/session';
+	import { loadNoteTags } from '$lib/stores/notes';
+	import { goto } from '$app/navigation';
 	import FactGrid, { type Fact } from '$lib/components/media-details/FactGrid.svelte';
 	import DetailsSection from '$lib/components/generation/DetailsSection.svelte';
 	import ParametersView from '$lib/components/generation/ParametersView.svelte';
@@ -73,6 +80,59 @@
 		}
 	}
 
+	let notesSession: NotesSession | null = null;
+	let notesSessionFor = '';
+	let notesToggle: boolean | null = null;
+	let itemVideo: HTMLVideoElement | undefined;
+
+	async function syncNotesSession(id: string) {
+		if (id === notesSessionFor) return;
+		notesSession?.detach();
+		notesSessionFor = id;
+		notesToggle = null;
+		if (!id) {
+			notesSession = null;
+			return;
+		}
+		const session = new NotesSession({ kind: 'library_item', libraryItemId: id });
+		notesSession = session;
+		session.attach();
+		void loadNoteTags();
+		await session.load();
+		const noteId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('note') : null;
+		const linked = noteId ? allNotes(session.snapshot()).find((n) => n.id === noteId) : undefined;
+		if (linked && notesSession === session) {
+			session.selectNote(linked);
+			session.openThread(linked.id);
+			notesToggle = true;
+		}
+	}
+
+	function toggleNotes() {
+		notesToggle = !showNotes;
+	}
+
+	function openLinkedGeneration(generationId: string) {
+		void goto(`/history?generation=${encodeURIComponent(generationId)}`);
+	}
+
+	$: notesEligible = kind === 'image' || kind === 'video' || kind === 'audio';
+	$: void syncNotesSession(notesEligible ? item.id : '');
+	$: if (notesSession) notesSession.setMediaType(kind === 'video' ? 'video' : kind === 'audio' ? 'audio' : 'image');
+	$: notesStore = notesSession?.state;
+	$: notesState = notesStore ? $notesStore : null;
+	$: notesSummary = notesState ? summaryOf(notesState) : null;
+	$: showNotes = !!notesSession && !!notesState && (notesToggle ?? (notesState.loaded && (notesSummary?.total ?? 0) > 0));
+	$: notesBar =
+		notesSession && notesState
+			? { active: showNotes, count: notesSummary?.total ?? 0, unread: notesSummary?.unread ?? false, onToggle: toggleNotes }
+			: null;
+	$: notesMedia = item.width && item.height ? { w: item.width, h: item.height } : null;
+	$: notesVideo = showNotes && kind === 'video';
+	$: notesPinnable = kind === 'image' || kind === 'video';
+
+	onDestroy(() => notesSession?.detach());
+
 	$: displayName = libraryItemDisplayName(item);
 	$: slicedFrom = sliceOrigin(item.provenance);
 	$: madeHere = madeInEditor(item.made_in_editor);
@@ -137,6 +197,16 @@
 	let actionBar: DetailsActionBar | undefined;
 
 	function handleKeyDown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && notesSession?.snapshot().composer && showNotes) {
+			event.preventDefault();
+			event.stopPropagation();
+			event.stopImmediatePropagation();
+			notesSession.cancelComposer();
+			return;
+		}
+		if ((event.target as HTMLElement | null)?.closest?.('[data-timeline-track], [data-notes-panel]')) {
+			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') return;
+		}
 		const letter = plainLetter(event);
 		if (letter && windowOwnsKeys(event, detailsRoot) && actionBar?.triggerShortcut(letter)) {
 			event.preventDefault();
@@ -295,6 +365,7 @@
 			items={rowItems}
 			scope="library"
 			favorite={{ active: !!item.is_favorite, onToggle: handleFavoriteToggle }}
+			notes={notesBar}
 			tags={{ selectedIds: selectedTagIds, tagType: LIBRARY_TAG_TYPE, onChange: handleTagsChange }}
 			pageActions={libraryActions}
 			{downloadActions}
@@ -314,10 +385,32 @@
 			alphaCheckerboard={item.has_alpha === true}
 			{audioTracks}
 			tagNames={item.tags.map((tag) => tag.name)}
-		/>
+			bind:videoEl={itemVideo}
+			nativeControls={!notesVideo}
+		>
+			{#snippet overlay()}
+				{#if showNotes && notesSession && notesState && notesPinnable}
+					<NotesStage session={notesSession} s={notesState} media={notesMedia} toolbarClass={notesVideo ? 'right-[3.25rem]' : 'right-4'} />
+				{/if}
+			{/snippet}
+		</MediaStage>
+	{/snippet}
+
+	{#snippet stageFooter()}
+		{#if notesVideo && notesSession && notesState}
+			<NotesTimeline session={notesSession} s={notesState} video={itemVideo} fps={item.fps ?? null} />
+		{/if}
 	{/snippet}
 
 	{#snippet columnContent()}
+		{#if showNotes && notesSession && notesState}
+			<NotesPanel
+				session={notesSession}
+				s={notesState}
+				stageUrl={kind === 'image' ? item.url : null}
+				onOpenGeneration={openLinkedGeneration}
+			/>
+		{/if}
 		<div class="pb-4">
 			{#if facts.length > 0}
 				<DetailsSection id="library-file" strip title="File" icon="document" collapsible={false}>

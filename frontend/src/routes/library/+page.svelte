@@ -16,6 +16,7 @@
 	import { api } from '$lib/services/api/index';
 	import LibraryToolbar from './components/LibraryToolbar.svelte';
 	import LibraryTagsBar from './components/LibraryTagsBar.svelte';
+	import LibraryNotesSummary from './components/LibraryNotesSummary.svelte';
 	import LibrarySidebar from './components/LibrarySidebar.svelte';
 	import LibrarySelectionToolbar from './components/LibrarySelectionToolbar.svelte';
 	import LibraryGrid from './components/LibraryGrid.svelte';
@@ -346,6 +347,7 @@
 				onOpenDeleteByCriteria={() => (showDeleteByCriteriaModal = true)}
 			/>
 			<LibraryTagsBar />
+			<LibraryNotesSummary />
 		</div>
 
 		<LibrarySelectionToolbar

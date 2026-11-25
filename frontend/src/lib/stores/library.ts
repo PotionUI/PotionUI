@@ -48,6 +48,7 @@ export interface LibraryPageState {
 	selectedIds: string[];
 	availableTags: Tag[];
 	mediaTypeCounts: Record<string, number>;
+	openNotesCount: number;
 	freshIds: string[];
 	placedIds: string[];
 }
@@ -65,6 +66,7 @@ const initialState: LibraryPageState = {
 	selectedIds: [],
 	availableTags: [],
 	mediaTypeCounts: {},
+	openNotesCount: 0,
 	freshIds: [],
 	placedIds: []
 };
@@ -148,7 +150,7 @@ function createLibraryStore() {
 			if (response.success && response.data) {
 				const counts = response.data.media_types ?? {};
 				facetsScopeKey = JSON.stringify(scope);
-				update((state) => ({ ...state, mediaTypeCounts: counts }));
+				update((state) => ({ ...state, mediaTypeCounts: counts, openNotesCount: response.data?.has_open_notes ?? 0 }));
 			}
 		} catch (error) {
 			logger.error('Failed to load library facets:', getErrorMessage(error));

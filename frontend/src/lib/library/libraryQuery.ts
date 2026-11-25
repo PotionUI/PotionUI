@@ -20,6 +20,7 @@ export interface LibraryFilters {
 	unsorted?: boolean;
 	directOnly?: boolean;
 	favoritesOnly?: boolean;
+	hasOpenNotes?: boolean;
 	search: string;
 	sortBy?: LibrarySortField;
 	sortDir?: LibrarySortDir;
@@ -33,6 +34,7 @@ export interface LibraryQuery {
 	include_descendants?: boolean;
 	unsorted?: boolean;
 	favorites_only?: boolean;
+	has_open_notes?: boolean;
 	search?: string;
 	sort_by?: LibrarySortField;
 	sort_dir?: LibrarySortDir;
@@ -47,6 +49,7 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
 	unsorted: false,
 	directOnly: false,
 	favoritesOnly: false,
+	hasOpenNotes: false,
 	search: ''
 };
 
@@ -74,6 +77,7 @@ export function buildLibraryQuery(
 
 	Object.assign(query, collectionQueryParams(filters));
 	if (filters.favoritesOnly) query.favorites_only = true;
+	if (filters.hasOpenNotes) query.has_open_notes = true;
 
 	const search = filters.search.trim();
 	if (search) query.search = search;
@@ -94,6 +98,7 @@ export function hasActiveLibraryFilters(filters: LibraryFilters): boolean {
 		!!filters.collectionId ||
 		!!filters.unsorted ||
 		!!filters.favoritesOnly ||
+		!!filters.hasOpenNotes ||
 		filters.search.trim() !== ''
 	);
 }

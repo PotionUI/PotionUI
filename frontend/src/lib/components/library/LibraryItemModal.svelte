@@ -84,6 +84,7 @@
 	let notesSessionFor = '';
 	let notesToggle: boolean | null = null;
 	let itemVideo: HTMLVideoElement | undefined;
+	let itemImg: HTMLImageElement | undefined;
 
 	async function syncNotesSession(id: string) {
 		if (id === notesSessionFor) return;
@@ -204,7 +205,7 @@
 			notesSession.cancelComposer();
 			return;
 		}
-		if ((event.target as HTMLElement | null)?.closest?.('[data-timeline-track], [data-notes-panel]')) {
+		if ((event.target as HTMLElement | null)?.closest?.('[data-timeline-track], [data-notes-panel], [data-pin-capture]')) {
 			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') return;
 		}
 		const letter = plainLetter(event);
@@ -386,11 +387,12 @@
 			{audioTracks}
 			tagNames={item.tags.map((tag) => tag.name)}
 			bind:videoEl={itemVideo}
+			bind:imageEl={itemImg}
 			nativeControls={!notesVideo}
 		>
 			{#snippet overlay()}
 				{#if showNotes && notesSession && notesState && notesPinnable}
-					<NotesStage session={notesSession} s={notesState} media={notesMedia} toolbarClass={notesVideo ? 'right-[3.25rem]' : 'right-4'} />
+					<NotesStage session={notesSession} s={notesState} media={notesMedia} el={notesVideo ? itemVideo : itemImg} toolbarClass={notesVideo ? 'right-[3.25rem]' : 'right-4'} />
 				{/if}
 			{/snippet}
 		</MediaStage>

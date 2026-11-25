@@ -455,6 +455,21 @@ test.describe('generation notes at desktop width', () => {
 		await expect(stage(page).locator('[data-pin-marker="n1"]')).toHaveCount(0);
 	});
 
+	test('selecting a note of another output switches the stage and keeps the selection and thread', async ({ page }) => {
+		await mock(page, seed());
+		await openDetails(page, GEN);
+		const row = panel(page).locator('[data-note-row="n5"]');
+		await row.getByRole('button', { name: 'Note 1', exact: true }).click();
+		await expect(panel(page).locator('[data-note-group="1"]')).toContainText('viewing');
+		await expect(stage(page).locator('[data-pin-marker="n5"]')).toBeVisible();
+		await expect(row).toHaveAttribute('data-selected', 'true');
+		await row.getByText('Liquid reads cyan').click();
+		await expect(panel(page).locator('[data-note-thread]')).toBeVisible();
+		await expect(panel(page).locator('[data-note-thread]')).toContainText('Liquid reads cyan');
+		await expect(panel(page).locator('[data-note-group="1"]')).toHaveCount(0);
+		await expect(stage(page).locator('[data-pin-marker="n5"]')).toHaveAttribute('aria-pressed', 'true');
+	});
+
 	test('video notes show a seconds timeline; a marker seeks and shows the pin on the frame', async ({ page }) => {
 		const fake = seed();
 		await mock(page, fake);

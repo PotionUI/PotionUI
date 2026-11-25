@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { stageNotes, type NotesSession, type NotesSessionState } from '$lib/notes/session';
 	import { pointTime, snapMs } from '$lib/notes/time';
 	import type { NoteTime } from '$lib/types/notes';
@@ -59,9 +59,11 @@
 	$effect(() => {
 		const el = video;
 		if (!el) return;
-		publishDuration();
-		playing = !el.paused;
-		if (playing && !frame) frame = requestAnimationFrame(loop);
+		untrack(() => {
+			publishDuration();
+			playing = !el.paused;
+			if (playing && !frame) frame = requestAnimationFrame(loop);
+		});
 		const events: [string, () => void][] = [
 			['loadedmetadata', publishDuration],
 			['durationchange', publishDuration],

@@ -731,7 +731,7 @@
 			notesSession.cancelComposer();
 			return;
 		}
-		if ((event.target as HTMLElement | null)?.closest?.('[data-timeline-track], [data-notes-panel]')) {
+		if ((event.target as HTMLElement | null)?.closest?.('[data-timeline-track], [data-notes-panel], [data-pin-capture]')) {
 			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') return;
 		}
 		const letter = plainLetter(event);
@@ -1182,7 +1182,7 @@
 			>
 				{#snippet overlay()}
 					{#if showNotes && notesSession && notesState && notesPinnable}
-						<NotesStage session={notesSession} s={notesState} media={notesMedia} toolbarClass={notesVideo ? 'right-[3.25rem]' : 'right-4'} />
+						<NotesStage session={notesSession} s={notesState} media={notesMedia} el={notesVideo ? detailVideo : detailImg} toolbarClass={notesVideo ? 'right-[3.25rem]' : 'right-4'} />
 					{/if}
 				{/snippet}
 			</MediaStage>

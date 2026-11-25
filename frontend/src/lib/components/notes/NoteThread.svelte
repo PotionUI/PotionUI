@@ -2,6 +2,8 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import { Badge, Button, IconButton, LoadErrorState, Spinner } from '$lib/components/ui';
 	import { timeAgo } from '$lib/utils/relativeTime';
+	import { confirmDialog } from '$lib/stores/confirm';
+	import { nsfwFilterStore } from '$lib/stores/nsfwFilter';
 	import { cropStyle, describePin } from '$lib/notes/pin';
 	import { formatRange } from '$lib/notes/time';
 	import { shortId, tagLabel } from '$lib/notes/model';
@@ -50,6 +52,16 @@
 	let aspect = $derived(detail?.output?.width && detail.output.height ? detail.output.width / detail.output.height : mediaAspect);
 	let crop = $derived(detail?.pin ? cropStyle(detail.pin, 56, aspect) : null);
 	let linked = $derived(detail ? detail.thread.filter((m) => m.follow_up) : []);
+
+	async function confirmDelete() {
+		const ok = await confirmDialog({
+			title: 'Delete this note?',
+			message: 'The note and its replies are removed. This cannot be undone.',
+			variant: 'danger',
+			confirmLabel: 'Delete'
+		});
+		if (ok) onDelete();
+	}
 
 	async function send() {
 		if (!reply.trim() || sending) return;
@@ -160,7 +172,7 @@
 									<div class="mt-2 flex items-center gap-2.5 rounded border border-line bg-surface-2 p-1.5" data-note-rerun={message.follow_up.generation_id}>
 										<span class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-surface-3 text-fg-subtle">
 											{#if message.follow_up.thumbnail_url}
-												<img src={message.follow_up.thumbnail_url} alt="" class="h-full w-full object-cover" />
+												<img src={message.follow_up.thumbnail_url} alt="" class="h-full w-full object-cover {$nsfwFilterStore.mode === 'show' ? '' : 'blur-sm'}" data-rerun-thumb />
 											{:else}
 												<Icon name="image" className="h-4 w-4" />
 											{/if}
@@ -199,7 +211,7 @@
 						{:else}
 							<Button variant="ghost" size="sm" icon="check" onclick={() => onStatus('resolved')} attrs={{ 'data-note-resolve': true }}>Resolve</Button>
 						{/if}
-						<IconButton icon="trash" label="Delete note" size="sm" onclick={onDelete} />
+						<IconButton icon="trash" label="Delete note" size="sm" onclick={confirmDelete} />
 					</div>
 					<Button variant="primary" size="sm" onclick={send} loading={sending} disabled={!reply.trim()} attrs={{ 'data-note-send': true }}>Send</Button>
 				</div>

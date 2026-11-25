@@ -157,4 +157,41 @@ describe('PinLayer', () => {
 		expect(target.querySelector('[data-pin-capture]')).toBeNull();
 		flushSync();
 	});
+
+	it('a cancelled pointer only clears the drag and never drops a pin', () => {
+		const p = props({ composer: { ...composer, mode: 'point' } });
+		const { target } = mountComponent(PinLayer, p);
+		const capture = target.querySelector('[data-pin-capture]') as HTMLElement;
+		capture.setPointerCapture = vi.fn();
+		capture.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, button: 0 }));
+		capture.dispatchEvent(new MouseEvent('pointercancel', { bubbles: true, clientX: 100, clientY: 100 }));
+		capture.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 100, clientY: 100 }));
+		expect(p.onPin).not.toHaveBeenCalled();
+	});
+
+	it('drops a point at the centre with Enter and nudges it with the arrows', () => {
+		const p = props({ composer: { ...composer, mode: 'point' } });
+		const { target } = mountComponent(PinLayer, p);
+		const capture = target.querySelector('[data-pin-capture]') as HTMLElement;
+		capture.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		expect(p.onPin).toHaveBeenLastCalledWith({ kind: 'point', x: 0.5, y: 0.5 });
+		const q = props({ composer: { ...composer, mode: 'point', pin: { kind: 'point', x: 0.5, y: 0.5 } } });
+		const second = mountComponent(PinLayer, q);
+		const field = second.target.querySelector('[data-pin-capture]') as HTMLElement;
+		field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+		expect(q.onPin.mock.calls.at(-1)![0].x).toBeCloseTo(0.51);
+		field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+		expect(q.onPin.mock.calls.at(-1)![0].y).toBeCloseTo(0.55);
+	});
+
+	it('draws a default box with Enter and resizes it with the arrows', () => {
+		const p = props({ composer });
+		const { target } = mountComponent(PinLayer, p);
+		(target.querySelector('[data-pin-capture]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		expect(p.onPin.mock.calls.at(-1)![0].kind).toBe('box');
+		const q = props({ composer: { ...composer, pin: { kind: 'box', x: 0.2, y: 0.2, w: 0.2, h: 0.2 } } });
+		const second = mountComponent(PinLayer, q);
+		(second.target.querySelector('[data-pin-capture]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+		expect(q.onPin.mock.calls.at(-1)![0].w).toBeCloseTo(0.21);
+	});
 });

@@ -104,11 +104,41 @@
 		onPin(boxFromPoints(dragStart, toPoint(event)));
 	}
 
+	function cancelDrag() {
+		dragStart = null;
+		dragPixels = null;
+	}
+
 	function release(event: PointerEvent) {
 		if (!dragStart) return;
 		if (composer?.mode === 'point') onPin(pointPin(toPoint(event)));
 		dragStart = null;
 		dragPixels = null;
+	}
+
+	function captureKey(event: KeyboardEvent) {
+		if (!composer) return;
+		const step = event.shiftKey ? 0.05 : 0.01;
+		const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+		const move = arrows[event.key];
+		if (event.key === 'Enter' || event.key === ' ') {
+			event.preventDefault();
+			if (composer.pin) return;
+			onPin(composer.mode === 'box' ? boxFromPoints({ x: 0.4, y: 0.4 }, { x: 0.6, y: 0.6 }) : pointPin({ x: 0.5, y: 0.5 }));
+			return;
+		}
+		if (!move) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const pin = composer.pin;
+		if (!pin) return;
+		if (pin.kind === 'point') {
+			onPin(pointPin({ x: pin.x + move[0], y: pin.y + move[1] }));
+		} else if (event.altKey) {
+			onPin(moveBox(pin, move[0], move[1]));
+		} else {
+			onPin(resizeBox(pin, 'se', { x: pin.x + (pin.w ?? 0) + move[0], y: pin.y + (pin.h ?? 0) + move[1] }));
+		}
 	}
 
 	let handleDrag = $state<{ handle: BoxHandle | 'move'; last: Point } | null>(null);
@@ -148,16 +178,18 @@
 
 <div bind:this={host} bind:clientWidth={width} bind:clientHeight={height} class="pointer-events-none absolute inset-0 z-[15]" data-pin-layer>
 	{#if arming}
-		<div
-			class="pointer-events-auto absolute cursor-crosshair touch-none"
+		<button
+			type="button"
+			class="pointer-events-auto absolute cursor-crosshair touch-none bg-transparent p-0"
 			style={`left:${fit.x}px;top:${fit.y}px;width:${fit.w}px;height:${fit.h}px`}
-			role="presentation"
+			aria-label={composer?.mode === 'box' ? 'Box pin: Enter draws a box, arrow keys resize, Shift for larger steps, Alt to move' : 'Point pin: Enter drops a point, arrow keys move it, Shift for larger steps'}
 			data-pin-capture
 			onpointerdown={press}
 			onpointermove={move}
 			onpointerup={release}
-			onpointercancel={release}
-		></div>
+			onpointercancel={cancelDrag}
+			onkeydown={captureKey}
+		></button>
 	{/if}
 
 	{#each visible as note (note.id)}

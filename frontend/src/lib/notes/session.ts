@@ -51,6 +51,7 @@ export interface NotesSessionState {
 	durationMs: number;
 	fps: number | null;
 	sending: boolean;
+	sourceOutputId: string | null;
 }
 
 function initial(): NotesSessionState {
@@ -76,7 +77,8 @@ function initial(): NotesSessionState {
 		mediaType: 'image',
 		durationMs: 0,
 		fps: null,
-		sending: false
+		sending: false,
+		sourceOutputId: null
 	};
 }
 
@@ -104,6 +106,8 @@ export function summaryOf(state: NotesSessionState): { open: number; resolved: n
 	return { open: counts.open, resolved: counts.resolved, total: counts.total, unread: hasUnread(notes) };
 }
 
+const OWN_ECHO_MS = 2500;
+
 export interface NotesHooks {
 	seek?: (ms: number) => void;
 	viewOutput?: (index: number) => void;
@@ -116,6 +120,8 @@ export class NotesSession {
 	private unsubscribeChanges: (() => void) | null = null;
 	private lastSeq = 0;
 	private debounce: ReturnType<typeof setTimeout> | null = null;
+	private writing = 0;
+	private lastOwnWrite = 0;
 
 	readonly state: Readable<NotesSessionState> = { subscribe: this.store.subscribe };
 
@@ -149,11 +155,14 @@ export class NotesSession {
 		if (!event || event.seq <= this.lastSeq) return;
 		this.lastSeq = event.seq;
 		const m = event.message;
+		const state = this.snapshot();
 		const relevant =
 			this.host.kind === 'library_item'
-				? true
+				? m.library_item_id === this.host.libraryItemId ||
+					(!!m.output_id && (m.output_id === state.sourceOutputId || state.libraryNotes.some((n) => n.target.output_id === m.output_id)))
 				: m.generation_id === this.host.generationId;
 		if (!relevant) return;
+		if (m.origin === 'ui' && (this.writing > 0 || Date.now() - this.lastOwnWrite < OWN_ECHO_MS)) return;
 		if (this.debounce) clearTimeout(this.debounce);
 		this.debounce = setTimeout(() => {
 			void this.load(true);
@@ -176,9 +185,24 @@ export class NotesSession {
 	setCurrentOutput(index: number): void {
 		const state = this.snapshot();
 		if (state.currentOutput === index) return;
-		this.patch({ currentOutput: index, selectedId: null, threadOpen: false, detail: null, durationMs: 0, playheadMs: 0 });
-		this.selectFirst();
+		const keep = state.selectedId ? allNotes(state).find((n) => n.id === state.selectedId)?.target.output_index === index : false;
+		this.patch(
+			keep
+				? { currentOutput: index, durationMs: 0, playheadMs: 0 }
+				: { currentOutput: index, selectedId: null, threadOpen: false, detail: null, durationMs: 0, playheadMs: 0 }
+		);
+		if (!keep) this.selectFirst();
 		if (state.composer) this.cancelComposer();
+	}
+
+	private async write<T>(fn: () => Promise<T>): Promise<T> {
+		this.writing += 1;
+		try {
+			return await fn();
+		} finally {
+			this.writing -= 1;
+			this.lastOwnWrite = Date.now();
+		}
 	}
 
 	setPlayhead(ms: number): void {
@@ -201,7 +225,7 @@ export class NotesSession {
 				const response = await api.listLibraryItemNotes(this.host.libraryItemId);
 				if (ticket !== this.generation) return;
 				if (!response.success || !response.data) throw new Error(response.message ?? 'Could not load notes');
-				this.patch({ outputs: [], libraryNotes: response.data.notes, counts: response.data.counts, loading: false, loaded: true, error: null });
+				this.patch({ outputs: [], libraryNotes: response.data.notes, sourceOutputId: response.data.source?.output_id ?? null, counts: response.data.counts, loading: false, loaded: true, error: null });
 				if (!silent) this.selectFirst();
 			}
 		} catch (error) {
@@ -243,7 +267,7 @@ export class NotesSession {
 
 	async markRead(noteId: string): Promise<void> {
 		try {
-			await api.markNoteRead(noteId);
+			await this.write(() => api.markNoteRead(noteId));
 			this.store.update((state) => ({
 				...state,
 				outputs: state.outputs.map((group) => ({
@@ -293,8 +317,12 @@ export class NotesSession {
 		if (note.time && state.mediaType === 'video') this.hooks.seek?.(note.time.start_ms);
 	}
 
+	dismissError(): void {
+		this.patch({ detailError: null });
+	}
+
 	openThread(noteId: string): void {
-		this.patch({ selectedId: noteId, threadOpen: true, detail: null, composer: null });
+		this.patch({ selectedId: noteId, threadOpen: true, detail: null, composer: null, detailError: null });
 		void this.loadDetail(noteId);
 	}
 
@@ -346,7 +374,7 @@ export class NotesSession {
 			time: state.mediaType === 'video' ? composer.time : null
 		};
 		try {
-			const response = await this.create(draft);
+			const response = await this.write(() => this.create(draft));
 			if (!response.success || !response.data) throw new Error(response.message ?? 'Could not add the note');
 			const detail = response.data;
 			this.store.update((s) => ({
@@ -377,7 +405,7 @@ export class NotesSession {
 
 	async setStatus(noteId: string, status: NoteStatus): Promise<void> {
 		try {
-			const response = await api.updateNote(noteId, { status });
+			const response = await this.write(() => api.updateNote(noteId, { status }));
 			if (!response.success || !response.data) throw new Error(response.message ?? 'Could not update the note');
 			this.applyDetail(response.data);
 			void this.load(true);
@@ -388,7 +416,7 @@ export class NotesSession {
 
 	async patchNote(noteId: string, patch: { pin?: NotePin | null; time?: NoteTime | null; tags?: string[]; text?: string }): Promise<void> {
 		try {
-			const response = await api.updateNote(noteId, patch);
+			const response = await this.write(() => api.updateNote(noteId, patch));
 			if (!response.success || !response.data) throw new Error(response.message ?? 'Could not update the note');
 			this.applyDetail(response.data);
 		} catch (error) {
@@ -399,7 +427,7 @@ export class NotesSession {
 
 	async remove(noteId: string): Promise<void> {
 		try {
-			await api.deleteNote(noteId);
+			await this.write(() => api.deleteNote(noteId));
 			this.patch({ selectedId: null, threadOpen: false, detail: null });
 			await this.load(true);
 		} catch (error) {
@@ -412,7 +440,7 @@ export class NotesSession {
 		if (!body) return false;
 		this.patch({ sending: true, detailError: null });
 		try {
-			const response = await api.addNoteMessage(noteId, { text: body });
+			const response = await this.write(() => api.addNoteMessage(noteId, { text: body }));
 			if (!response.success) throw new Error(response.message ?? 'Could not send the reply');
 			await this.loadDetail(noteId);
 			void this.load(true);

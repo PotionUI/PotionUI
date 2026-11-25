@@ -114,6 +114,13 @@
 			</div>
 		{/if}
 
+		{#if s.detailError}
+			<div class="mx-3 mt-3 flex items-start gap-2 rounded border border-danger/25 bg-danger/10 px-2.5 py-1.5 text-sm text-danger" role="alert" data-notes-error>
+				<span class="min-w-0 flex-1">{s.detailError}</span>
+				<button type="button" class="shrink-0 text-fg-muted hover:text-fg" onclick={() => session.dismissError()}>Dismiss</button>
+			</div>
+		{/if}
+
 		<div class="px-3 py-3 {s.composer ? 'pointer-events-none opacity-50' : ''}" aria-hidden={s.composer ? 'true' : undefined} inert={s.composer ? true : undefined}>
 			<div class="flex items-center gap-2 px-1 pb-2">
 				<Icon name="chat" className="h-4 w-4 text-signal" />
@@ -172,8 +179,9 @@
 					</EmptyState>
 				</div>
 			{:else}
-				<div class="overflow-hidden rounded-lg border border-line bg-surface-1" role="list" data-notes-list>
+				<div class="overflow-hidden rounded-lg border border-line bg-surface-1" data-notes-list>
 					{#each sections as section (section.key)}
+						<div role="group" aria-label={section.label}>
 						{#if section.index !== undefined}
 							<button
 								type="button"
@@ -203,6 +211,7 @@
 								<span class="ml-auto font-mono text-sm tabular-nums text-fg-subtle">{section.notes.length}</span>
 							</div>
 						{/if}
+						<div role="list">
 						{#each section.notes as note (note.id)}
 							<NoteRow
 								{note}
@@ -213,9 +222,11 @@
 								onOpen={openThread}
 							/>
 						{/each}
+						</div>
 						{#if section.notes.length === 0}
 							<p class="border-b border-line px-3 py-3 text-sm text-fg-subtle">{filtering ? 'No notes match this filter.' : 'No notes here yet.'}</p>
 						{/if}
+						</div>
 					{/each}
 					{#if sections.length === 0}
 						<p class="px-3 py-3 text-sm text-fg-subtle">No notes match this filter.</p>

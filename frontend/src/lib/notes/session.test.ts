@@ -217,4 +217,71 @@ describe('NotesSession', () => {
 		session.detach();
 		expect(get(session.state).loaded).toBe(true);
 	});
+
+	it('keeps the selection and thread when switching to the output the selected note belongs to', async () => {
+		const session = new NotesSession({ kind: 'generation', generationId: 'g1' });
+		await session.load();
+		hoisted.api.getNote.mockResolvedValue({ success: true, data: { ...note('n3', 1), thread: [] } });
+		const n3 = allNotes(session.snapshot()).find((n) => n.id === 'n3')!;
+		session.hooks.viewOutput = (index) => queueMicrotask(() => session.setCurrentOutput(index));
+		session.selectNote(n3);
+		session.openThread('n3');
+		await Promise.resolve();
+		await Promise.resolve();
+		const state = session.snapshot();
+		expect(state.currentOutput).toBe(1);
+		expect(state.selectedId).toBe('n3');
+		expect(state.threadOpen).toBe(true);
+	});
+
+	it('still resets the selection when switching to an output the note does not belong to', async () => {
+		const session = new NotesSession({ kind: 'generation', generationId: 'g1' });
+		await session.load();
+		session.select('n1');
+		session.setCurrentOutput(1);
+		expect(session.snapshot().selectedId).toBe('n3');
+	});
+
+	it('ignores library changes for other items but follows the source output thread', async () => {
+		hoisted.api.listLibraryItemNotes.mockResolvedValue({
+			success: true,
+			data: { library_item_id: 'u1', source: { generation_id: 'g1', output_id: 'o9' }, counts: counts(0), notes: [] }
+		});
+		const session = new NotesSession({ kind: 'library_item', libraryItemId: 'u1' });
+		session.attach();
+		await session.load();
+		hoisted.api.listLibraryItemNotes.mockClear();
+		receiveNoteChanged({ type: 'note_changed', change: 'message', note_id: 'x', generation_id: null, output_id: null, library_item_id: 'other', origin: 'mcp' });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(hoisted.api.listLibraryItemNotes).not.toHaveBeenCalled();
+		receiveNoteChanged({ type: 'note_changed', change: 'message', note_id: 'y', generation_id: 'g1', output_id: 'o9', library_item_id: null, origin: 'mcp' });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(hoisted.api.listLibraryItemNotes).toHaveBeenCalledTimes(1);
+		receiveNoteChanged({ type: 'note_changed', change: 'updated', note_id: 'z', generation_id: null, output_id: null, library_item_id: 'u1', origin: 'mcp' });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(hoisted.api.listLibraryItemNotes).toHaveBeenCalledTimes(2);
+		session.detach();
+	});
+
+	it('does not reload for the echo of its own write but does for a client change', async () => {
+		const session = new NotesSession({ kind: 'generation', generationId: 'g1' });
+		session.attach();
+		await session.load();
+		hoisted.api.updateNote.mockResolvedValue({ success: true, data: { ...note('n1', 1, { status: 'resolved' }), thread: [] } });
+		await session.setStatus('n1', 'resolved');
+		await vi.advanceTimersByTimeAsync(300);
+		hoisted.api.listGenerationNotes.mockClear();
+		receiveNoteChanged({ type: 'note_changed', change: 'updated', note_id: 'n1', generation_id: 'g1', output_id: 'o1', library_item_id: null, origin: 'ui' });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(hoisted.api.listGenerationNotes).not.toHaveBeenCalled();
+		receiveNoteChanged({ type: 'note_changed', change: 'message', note_id: 'n1', generation_id: 'g1', output_id: 'o1', library_item_id: null, origin: 'mcp' });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(hoisted.api.listGenerationNotes).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(3000);
+		hoisted.api.listGenerationNotes.mockClear();
+		receiveNoteChanged({ type: 'note_changed', change: 'updated', note_id: 'n1', generation_id: 'g1', output_id: 'o1', library_item_id: null, origin: 'ui' });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(hoisted.api.listGenerationNotes).toHaveBeenCalledTimes(1);
+		session.detach();
+	});
 });

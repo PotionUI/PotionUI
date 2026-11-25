@@ -31,13 +31,23 @@ class TestRealtime(ManagerTestBase):
         note = self.manager.create_for_output("u1", "f1", {"text": "x"})["id"]
         self.manager.patch("u1", note, {"text": "y"})
         self.manager.add_message("u1", note, "hi")
+        self.manager.add_message("u1", note, "from claude", actor=MCP)
         self.manager.mark_read("u1", note)
         self.manager.resolve("u1", note)
         self.manager.delete("u1", note)
 
         assert [payload["change"] for _, payload in self.sent()] == [
-            "created", "updated", "message", "read", "updated", "deleted",
+            "created", "updated", "message", "message", "read", "updated", "deleted",
         ]
+
+    def test_reading_a_note_with_nothing_unread_pushes_nothing(self):
+        note = self.manager.create_for_output("u1", "f1", {"text": "x"})["id"]
+        self.hub.schedule_send.reset_mock()
+
+        self.manager.mark_read("u1", note)
+        self.manager.mark_read_many("u1", [note])
+
+        assert self.sent() == []
 
     def test_the_origin_tells_who_wrote(self):
         self.manager.create_for_output("u1", "f1", {"text": "x"}, MCP)

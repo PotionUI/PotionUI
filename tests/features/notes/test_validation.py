@@ -104,3 +104,24 @@ def test_time_end_cannot_precede_start():
 def test_bad_times_are_rejected(value):
     with pytest.raises(NoteInvalid):
         validation.clean_time(value, "video", 24.0, 10.0)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_numbers_are_rejected_everywhere(bad):
+    with pytest.raises(NoteInvalid):
+        validation.clean_pin({"kind": "point", "x": bad, "y": 0.5})
+    with pytest.raises(NoteInvalid):
+        validation.clean_pin({"kind": "box", "x": 0.1, "y": 0.1, "w": bad, "h": 0.2})
+    with pytest.raises(NoteInvalid):
+        validation.clean_time({"start_ms": bad}, "video", 24.0, 10.0)
+    with pytest.raises(NoteInvalid):
+        validation.clean_time({"start_ms": 0, "end_ms": bad}, "video", 24.0, 10.0)
+    with pytest.raises(NoteInvalid):
+        validation.seconds_to_ms(bad, "time.start_s")
+
+
+def test_absurdly_large_times_are_rejected():
+    with pytest.raises(NoteInvalid):
+        validation.clean_time({"start_ms": 1e300}, "video", 24.0, None)
+    with pytest.raises(NoteInvalid):
+        validation.seconds_to_ms(1e300, "time.start_s")

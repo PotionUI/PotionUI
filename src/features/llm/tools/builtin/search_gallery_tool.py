@@ -186,15 +186,11 @@ class SearchGalleryTool(BaseTool):
         return results
 
     @staticmethod
-    def _apply_notes(context: ToolContext, results: List[Dict[str, Any]]) -> None:
+    async def _apply_notes(context: ToolContext, results: List[Dict[str, Any]]) -> None:
         ids = sorted({m["generation_id"] for group in results for m in group["matches"] if m.get("generation_id")})
         if not ids:
             return
-        try:
-            stats = context.notes.generation_stats(context.user_id, ids)
-        except Exception:
-            logger.warning("search_gallery could not read note counts", exc_info=True)
-            return
+        stats = await asyncio.to_thread(context.notes.generation_stats, context.user_id, ids)
         for group in results:
             for match in group["matches"]:
                 found = stats.get(match.get("generation_id"))
@@ -230,7 +226,7 @@ class SearchGalleryTool(BaseTool):
         allowed: Optional[set] = None
         narrowing: Dict[str, Any] = {}
         if context.notes is not None and (open_only or tag):
-            ids = context.notes.generation_ids_with_notes(context.user_id, open_only, tag)
+            ids = await asyncio.to_thread(context.notes.generation_ids_with_notes, context.user_id, open_only, tag)
             allowed = set(ids)
             narrowing = {"has_open_notes": open_only, "note_tag": tag}
 
@@ -251,7 +247,7 @@ class SearchGalleryTool(BaseTool):
             results = await self._text_results(context, queries, limit, narrowing)
 
         if context.notes is not None:
-            self._apply_notes(context, results)
+            await self._apply_notes(context, results)
 
         payload: Dict[str, Any] = {"search_mode": "text" if note else "visual", "results": results}
         if note:

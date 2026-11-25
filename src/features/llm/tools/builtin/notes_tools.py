@@ -1,4 +1,4 @@
-import json
+import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -163,7 +163,8 @@ class ListNotesTool(NoteTool):
         if status is not None and status not in STATUSES:
             raise ArgumentError(f"'status' must be one of {', '.join(STATUSES)}.")
         limit = bounded_int(kwargs, "limit", LIST_DEFAULT, 1, LIST_MAX)
-        page = context.notes.inbox(
+        page = await asyncio.to_thread(
+            context.notes.inbox,
             context.user_id,
             source=source,
             status=status,
@@ -221,7 +222,7 @@ class GetNoteTool(NoteTool):
 
     async def run(self, context: ToolContext, **kwargs) -> ToolResult:
         note_id = text_argument(kwargs, "note_id")
-        detail = context.notes.get(context.user_id, note_id)
+        detail = await asyncio.to_thread(context.notes.get, context.user_id, note_id)
         target = detail["target"]
         output = detail.get("output") or {}
         time = detail["time"]
@@ -250,7 +251,9 @@ class GetNoteTool(NoteTool):
                 {k: message[k] for k in ("id", "author", "kind", "text", "origin_label", "follow_up_generation_id", "created_at")}
                 for message in detail["thread"]
             ],
-            "linked_generations": context.notes.generation_states(context.user_id, detail["linked_generation_ids"]),
+            "linked_generations": await asyncio.to_thread(
+                context.notes.generation_states, context.user_id, detail["linked_generation_ids"]
+            ),
             "details_url": self._absolute(context, note_link_for(detail)),
         }
         generation_id = target.get("generation_id")
@@ -305,14 +308,12 @@ class ReplyToNoteTool(NoteTool):
 
     async def run(self, context: ToolContext, **kwargs) -> ToolResult:
         note_id = text_argument(kwargs, "note_id")
-        message = context.notes.add_message(
-            context.user_id, note_id, kwargs.get("text"), kwargs.get("follow_up_generation_id"), actor_of(context)
+        message = await asyncio.to_thread(
+            context.notes.add_message,
+            context.user_id, note_id, kwargs.get("text"), kwargs.get("follow_up_generation_id"), actor_of(context),
         )
-        return payload({
-            "note_id": note_id,
-            "message_id": message["id"],
-            "status": context.notes.status_of(context.user_id, note_id),
-        })
+        status = await asyncio.to_thread(context.notes.status_of, context.user_id, note_id)
+        return payload({"note_id": note_id, "message_id": message["id"], "status": status})
 
 
 class ResolveNoteTool(NoteTool):
@@ -340,8 +341,9 @@ class ResolveNoteTool(NoteTool):
 
     async def run(self, context: ToolContext, **kwargs) -> ToolResult:
         note_id = text_argument(kwargs, "note_id")
-        result = context.notes.resolve(
-            context.user_id, note_id, kwargs.get("text"), kwargs.get("follow_up_generation_id"), actor_of(context)
+        result = await asyncio.to_thread(
+            context.notes.resolve,
+            context.user_id, note_id, kwargs.get("text"), kwargs.get("follow_up_generation_id"), actor_of(context),
         )
         return payload({"note_id": result["note_id"], "status": result["status"]})
 
@@ -387,9 +389,11 @@ class AddNoteTool(NoteTool):
             body["time"] = validation.time_from_seconds(kwargs["time"])
         actor = actor_of(context)
         if output_id:
-            created = context.notes.create_for_output(context.user_id, output_id, body, actor)
+            created = await asyncio.to_thread(context.notes.create_for_output, context.user_id, output_id, body, actor)
         else:
-            created = context.notes.create_for_library_item(context.user_id, item_id, body, actor)
+            created = await asyncio.to_thread(
+                context.notes.create_for_library_item, context.user_id, item_id, body, actor
+            )
         return payload({"note_id": created["id"], "status": created["status"]})
 
 

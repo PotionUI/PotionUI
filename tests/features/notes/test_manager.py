@@ -363,6 +363,23 @@ class TestThread(ManagerTestBase):
         assert self.manager.mark_read_many("u2", [self.note]) == {"updated": 0}
         assert self.manager.get("u1", self.note)["unread_count"] == 0
 
+    def test_a_second_read_changes_nothing(self):
+        self.manager.add_message("u1", self.note, "x", actor=MCP)
+        self.manager.mark_read("u1", self.note)
+
+        assert self.manager.mark_read_many("u1", [self.note]) == {"updated": 0}
+
+    def test_resolving_an_already_resolved_note_still_keeps_the_closing_words_and_link(self):
+        self.add_generation("g9")
+        self.manager.resolve("u1", self.note, actor=MCP)
+
+        self.manager.resolve("u1", self.note, "one more thing", "g9", MCP)
+
+        detail = self.manager.get("u1", self.note)
+        assert detail["status"] == "resolved"
+        assert [(m["kind"], m["text"]) for m in detail["thread"]] == [("resolve", ""), ("message", "one more thing")]
+        assert detail["linked_generation_ids"] == ["g9"]
+
     def test_mark_read_many_validates_its_input(self):
         with pytest.raises(NoteInvalid):
             self.manager.mark_read_many("u1", "x")
@@ -379,12 +396,15 @@ class TestObservers(ManagerTestBase):
         note = self.manager.create_for_output("u1", "f1", {"text": "x"})["id"]
         self.manager.add_message("u1", note, "hi")
         self.manager.patch("u1", note, {"text": "y"})
-        self.manager.resolve("u1", note)
+        self.manager.add_message("u1", note, "from claude", actor=MCP)
         self.manager.mark_read("u1", note)
+        self.manager.resolve("u1", note)
+        self.manager.resolve("u1", note, "late words")
         self.manager.delete("u1", note)
 
         assert events == [
-            ("created", False), ("message", True), ("updated", False), ("resolved", True), ("read", False), ("deleted", False),
+            ("created", False), ("message", True), ("updated", False), ("message", True), ("read", False),
+            ("resolved", True), ("message", True), ("deleted", False),
         ]
 
 

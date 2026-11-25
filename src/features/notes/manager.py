@@ -143,6 +143,10 @@ class NoteManager:
             numbers[note.id] = seen[target]
         return numbers
 
+    def _merged_numbers(self, notes: Sequence[Note]) -> Dict[str, int]:
+        ordered = sorted(notes, key=lambda note: (note.created_at, note.id))
+        return {note.id: index for index, note in enumerate(ordered, start=1)}
+
     def _find(self, owner: str, note_id: str) -> Note:
         note = self.repository.get(owner, note_id)
         if note is None:
@@ -232,7 +236,7 @@ class NoteManager:
             "source": {"generation_id": source.generation_id, "output_id": source.id} if source else None,
             "counts": _counts(notes, unread).to_dict(),
             "notes": self.presenter.notes(
-                owner, visible, self._numbers(notes), library_item_id=item_id, unread=unread
+                owner, visible, self._merged_numbers(notes), library_item_id=item_id, unread=unread
             ),
         }
 
@@ -386,12 +390,24 @@ class NoteManager:
         note, message = self._change_status(owner, note, STATUS_RESOLVED, actor, cleaned, follow_up)
         if message is not None:
             self._emit("resolved", note, actor, message)
+        elif (cleaned or follow_up) and not self._repeats_last_message(note.id, actor, cleaned, follow_up):
+            now = self.clock()
+            message = self._status_message(note, KIND_MESSAGE, actor, cleaned, follow_up, now)
+            note = self.repository.update(owner, note_id, {"last_activity_at": now}, now=now)
+            self._emit("message", note, actor, message)
         return {"note_id": note.id, "status": note.status}
+
+    def _repeats_last_message(self, note_id: str, actor: Actor, text: str, follow_up: Optional[str]) -> bool:
+        thread = self.repository.list_messages(note_id)
+        if not thread:
+            return False
+        last = thread[-1]
+        return (last.author, last.text, last.follow_up_generation_id) == (actor.author, text, follow_up)
 
     def mark_read(self, owner: str, note_id: str, actor: Actor = UI_ACTOR) -> Dict[str, Any]:
         note = self._find(owner, note_id)
-        self.repository.mark_read(owner, [note_id], self.clock())
-        self._emit("read", note, actor)
+        if self.repository.mark_read(owner, [note_id], self.clock()):
+            self._emit("read", note, actor)
         return {"note_id": note_id, "unread_count": 0}
 
     def mark_read_many(self, owner: str, note_ids: Any, actor: Actor = UI_ACTOR) -> Dict[str, int]:
@@ -400,13 +416,10 @@ class NoteManager:
         if len(note_ids) > READ_BATCH_LIMIT:
             raise NoteInvalid("note_ids", f"at most {READ_BATCH_LIMIT} ids")
         unique = list(dict.fromkeys(note_ids))
-        updated = self.repository.mark_read(owner, unique, self.clock())
-        if updated:
-            for note_id in unique:
-                note = self.repository.get(owner, note_id)
-                if note is not None:
-                    self._emit("read", note, actor)
-        return {"updated": updated}
+        changed = self.repository.mark_read(owner, unique, self.clock())
+        for note in self.repository.get_many(owner, changed):
+            self._emit("read", note, actor)
+        return {"updated": len(changed)}
 
     def summaries_for_outputs(self, owner: str, output_ids: Sequence[str]) -> Dict[str, List[Dict[str, Any]]]:
         grouped: Dict[str, List[Dict[str, Any]]] = {output_id: [] for output_id in output_ids}

@@ -303,11 +303,7 @@ class GenerationHistoryQuery:
             item['has_unread_reply'] = False
         if self.note_counts is None or not owner or not gen_dicts:
             return
-        try:
-            counts = self.note_counts(owner, [item['id'] for item in gen_dicts])
-        except Exception:
-            logger.exception("could not read note counts for history")
-            return
+        counts = self.note_counts(owner, [item['id'] for item in gen_dicts])
         for item in gen_dicts:
             found = counts.get(item['id'])
             if found is not None:
@@ -601,11 +597,7 @@ class GenerationHistoryQuery:
     def _note_facets(self, user_id: str) -> Dict[str, Any]:
         if self.note_facets is None:
             return {'open_generations': 0}
-        try:
-            return self.note_facets(user_id)
-        except Exception:
-            logger.exception("could not read note facets for history")
-            return {'open_generations': 0}
+        return self.note_facets(user_id)
 
     def _batch_files(self, batch_id: str, user_id: str) -> List[Dict[str, Any]]:
         files: List[Dict[str, Any]] = []

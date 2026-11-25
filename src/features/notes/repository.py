@@ -13,7 +13,7 @@ from src.features.notes.records import (
 )
 from src.features.notes.sql import note_conditions
 from src.platform.database import get_cursor
-from src.platform.database.rows import as_utc, now_utc
+from src.platform.database.rows import dt_iso_micro, now_utc
 
 CHUNK = 400
 
@@ -29,12 +29,6 @@ _UPDATABLE = {
 }
 
 
-def stamp(value: Optional[datetime]) -> Optional[str]:
-    if value is None:
-        return None
-    return as_utc(value).isoformat(timespec="microseconds")
-
-
 def _chunks(values: Sequence[Any]) -> Iterable[Sequence[Any]]:
     for start in range(0, len(values), CHUNK):
         yield values[start:start + CHUNK]
@@ -46,7 +40,7 @@ def _encode(column: str, value: Any) -> Any:
     if column == "pin":
         return json.dumps(value) if value is not None else None
     if column in ("resolved_at", "seen_at", "last_activity_at"):
-        return stamp(value) if isinstance(value, datetime) else value
+        return dt_iso_micro(value) if isinstance(value, datetime) else value
     return value
 
 
@@ -60,10 +54,10 @@ class NoteRepository:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     note.id, note.owner_user_id, note.output_id, note.generation_id, note.library_item_id,
-                    note.status, note.resolved_by, note.resolved_by_label, stamp(note.resolved_at),
+                    note.status, note.resolved_by, note.resolved_by_label, dt_iso_micro(note.resolved_at),
                     note.text, _encode("tags", note.tags), _encode("pin", note.pin),
                     note.time_start_ms, note.time_end_ms, note.origin, note.origin_label, note.origin_key_id,
-                    stamp(note.seen_at), stamp(note.created_at), stamp(note.updated_at), stamp(note.last_activity_at),
+                    dt_iso_micro(note.seen_at), dt_iso_micro(note.created_at), dt_iso_micro(note.updated_at), dt_iso_micro(note.last_activity_at),
                 ),
             )
         return note
@@ -83,7 +77,7 @@ class NoteRepository:
         assignments = [f"{column} = ?" for column in fields]
         values = [_encode(column, value) for column, value in fields.items()]
         assignments.append("updated_at = ?")
-        values.append(stamp(now or now_utc()))
+        values.append(dt_iso_micro(now or now_utc()))
         with get_cursor() as cursor:
             cursor.execute(
                 f"UPDATE generation_notes SET {', '.join(assignments)} WHERE id = ? AND owner_user_id = ?",
@@ -209,7 +203,7 @@ class NoteRepository:
                 (
                     message.id, message.note_id, message.author, message.kind, message.text,
                     message.origin_label, message.origin_key_id, message.follow_up_generation_id,
-                    stamp(message.created_at), stamp(message.read_at),
+                    dt_iso_micro(message.created_at), dt_iso_micro(message.read_at),
                 ),
             )
         return message
@@ -227,34 +221,40 @@ class NoteRepository:
             cursor.execute(
                 "UPDATE generation_notes SET last_activity_at = ?, updated_at = ? "
                 "WHERE id = ? AND owner_user_id = ?",
-                (stamp(now), stamp(now), note_id, owner),
+                (dt_iso_micro(now), dt_iso_micro(now), note_id, owner),
             )
 
-    def mark_read(self, owner: str, note_ids: Sequence[str], now: datetime) -> int:
-        updated = 0
+    def mark_read(self, owner: str, note_ids: Sequence[str], now: datetime) -> List[str]:
+        changed: List[str] = []
         for chunk in _chunks(list(note_ids)):
-            marks = ",".join("?" * len(chunk))
+            pending = [note_id for note_id, unread in self.unread_counts(owner, chunk).items() if unread > 0]
+            if not pending:
+                continue
+            marks = ",".join("?" * len(pending))
             with get_cursor() as cursor:
                 cursor.execute(
-                    f"SELECT id FROM generation_notes WHERE owner_user_id = ? AND id IN ({marks})",
-                    (owner, *chunk),
-                )
-                owned = [row["id"] for row in cursor.fetchall()]
-                if not owned:
-                    continue
-                owned_marks = ",".join("?" * len(owned))
-                cursor.execute(
                     f"UPDATE generation_note_messages SET read_at = ? "
-                    f"WHERE author = 'mcp' AND read_at IS NULL AND note_id IN ({owned_marks})",
-                    (stamp(now), *owned),
+                    f"WHERE author = 'mcp' AND read_at IS NULL AND note_id IN ({marks})",
+                    (dt_iso_micro(now), *pending),
                 )
                 cursor.execute(
                     f"UPDATE generation_notes SET seen_at = ? "
-                    f"WHERE seen_at IS NULL AND origin = 'mcp' AND id IN ({owned_marks})",
-                    (stamp(now), *owned),
+                    f"WHERE seen_at IS NULL AND origin = 'mcp' AND id IN ({marks})",
+                    (dt_iso_micro(now), *pending),
                 )
-                updated += len(owned)
-        return updated
+            changed.extend(pending)
+        return changed
+
+    def get_many(self, owner: str, note_ids: Sequence[str]) -> List[Note]:
+        notes: List[Note] = []
+        for chunk in _chunks(list(note_ids)):
+            with get_cursor() as cursor:
+                cursor.execute(
+                    f"SELECT * FROM generation_notes WHERE owner_user_id = ? AND id IN ({','.join('?' * len(chunk))})",
+                    (owner, *chunk),
+                )
+                notes.extend(Note.from_row(row) for row in cursor.fetchall())
+        return notes
 
     def unread_counts(self, owner: str, note_ids: Sequence[str]) -> Dict[str, int]:
         result: Dict[str, int] = {}
@@ -330,7 +330,7 @@ class NoteRepository:
             rows = cursor.fetchall()
         notes = [Note.from_row(row) for row in rows[:limit]]
         more = len(rows) > limit
-        cursor_value = (stamp(notes[-1].last_activity_at), notes[-1].id) if more and notes else None
+        cursor_value = (dt_iso_micro(notes[-1].last_activity_at), notes[-1].id) if more and notes else None
         return notes, cursor_value
 
     def inbox_counts(

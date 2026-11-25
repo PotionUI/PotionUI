@@ -6,15 +6,12 @@ guard, then maps the result onto the API shape. `LibraryController`
 (`routes.py`) calls these directly rather than reaching into the repository
 itself, the way it would for a genuinely bare read.
 """
-import logging
 from typing import Any, Dict, List, Optional
 
 from src.features.library.collaborators import LibraryCollaborators
 from src.features.library.dto import LibraryFacets, LibraryItem, LibraryListResult
 from src.features.library.mappers import made_in_editor_for, upload_to_item
 from src.features.library.operations.guards import get_owned_or_raise, validate_tag_ids
-
-logger = logging.getLogger(__name__)
 
 MAX_LIBRARY_LIST_LIMIT = 200
 
@@ -93,11 +90,7 @@ def attach_note_counts(collaborators: LibraryCollaborators, user_id: str, upload
     note_counts = getattr(collaborators, "note_counts", None)
     if note_counts is None or not uploads:
         return
-    try:
-        counts = note_counts(user_id, [(u.id, u.source_output_id) for u in uploads])
-    except Exception:
-        logger.exception("could not read note counts for the library")
-        return
+    counts = note_counts(user_id, [(u.id, u.source_output_id) for u in uploads])
     for item in items:
         found = counts.get(item.id)
         if found is not None:

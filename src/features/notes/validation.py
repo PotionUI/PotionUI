@@ -12,13 +12,15 @@ TAG_LIST_LIMIT = 40
 NOTES_PER_OUTPUT = 500
 DEFAULT_FPS = 24.0
 PIN_TOLERANCE = 1e-6
+MAX_SECONDS = 1_000_000
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
 def _number(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    number = float(value)
+    return number if math.isfinite(number) else None
 
 
 def clean_text(value: Any, field: str = "text", limit: int = TEXT_LIMIT, allow_empty: bool = False) -> str:
@@ -101,7 +103,7 @@ def clean_tag_list(items: Any) -> List[Dict[str, str]]:
 
 def seconds_to_ms(value: Any, field: str) -> int:
     seconds = _number(value)
-    if seconds is None or seconds < 0:
+    if seconds is None or seconds < 0 or seconds > MAX_SECONDS:
         raise NoteInvalid(field, "must be a number of seconds, zero or more")
     return int(math.floor(seconds * 10 + 0.5)) * 100
 
@@ -141,8 +143,8 @@ def clean_time(
     if start is None:
         raise NoteInvalid("time", "start_ms is required")
     for name, number in (("start_ms", start), ("end_ms", end if end is not None else start)):
-        if isinstance(number, bool) or not isinstance(number, (int, float)) or number < 0:
-            raise NoteInvalid("time", f"{name} must be a number of milliseconds, zero or more")
+        if _number(number) is None or number < 0 or number > MAX_SECONDS * 1000:
+            raise NoteInvalid("time", f"{name} must be a finite number of milliseconds, zero or more")
     end = start if end is None else end
     if end < start:
         raise NoteInvalid("time", "end_ms must not be before start_ms")

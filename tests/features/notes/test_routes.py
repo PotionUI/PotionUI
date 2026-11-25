@@ -108,6 +108,7 @@ class TestNoteRoutes(RoutesBase):
 
     def test_read_many(self):
         note_id = self.post_note().json()["data"]["id"]
+        self.manager.add_message("u1", note_id, "from claude", actor=MCP)
 
         data = self.client.post("/api/notes/read", json={"note_ids": [note_id, "nope"]}).json()["data"]
 
@@ -152,6 +153,20 @@ class TestNoteRoutes(RoutesBase):
         assert (bad_tag.status_code, self.error(bad_tag)) == (422, "note_tag_unknown")
         assert self.error(time_on_image) == "note_invalid"
         assert self.error(bad_follow_up) == "note_invalid"
+
+    def test_non_finite_numbers_answer_422(self):
+        for body in (
+            '{"text": "x", "pin": {"kind": "point", "x": NaN, "y": 0.5}}',
+            '{"text": "x", "pin": {"kind": "box", "x": 0.1, "y": 0.1, "w": Infinity, "h": 0.2}}',
+        ):
+            response = self.client.post("/api/outputs/f1/notes", content=body, headers={"content-type": "application/json"})
+
+            assert (response.status_code, self.error(response)) == (422, "note_invalid")
+        video = self.client.post(
+            "/api/outputs/v1/notes", content='{"text": "x", "time": {"start_ms": Infinity}}',
+            headers={"content-type": "application/json"},
+        )
+        assert (video.status_code, self.error(video)) == (422, "note_invalid")
 
     def test_the_per_output_limit_answers_409(self):
         for _ in range(500):
@@ -202,3 +217,67 @@ class TestOwnership(RoutesBase):
         keys = [t["key"] for t in self.client.get("/api/notes/tags").json()["data"]]
 
         assert "mine" not in keys and "faces" in keys
+
+
+class TestSharedThreadOverHttp(RoutesBase):
+    def setUp(self):
+        super().setUp()
+        self.add_upload("up1", source_generation_id="g1", source_output_id="f1")
+
+    def test_a_note_on_the_copy_shows_on_the_output_and_the_reverse(self):
+        on_copy = self.client.post("/api/library/items/up1/notes", json={"text": "from the library"}).json()["data"]
+        on_output = self.post_note(text="from history").json()["data"]
+
+        output_listing = self.client.get("/api/outputs/f1/notes").json()["data"]
+        library_listing = self.client.get("/api/library/items/up1/notes").json()["data"]
+        generation_listing = self.client.get("/api/generations/g1/notes").json()["data"]
+
+        assert [n["id"] for n in output_listing["notes"]] == [on_copy["id"], on_output["id"]]
+        assert [n["id"] for n in library_listing["notes"]] == [on_copy["id"], on_output["id"]]
+        assert [n["id"] for n in generation_listing["outputs"][0]["notes"]] == [on_copy["id"], on_output["id"]]
+
+    def test_the_merged_library_list_is_numbered_as_a_whole(self):
+        self.client.post("/api/library/items/up1/notes", json={"text": "a"})
+        self.post_note(text="b")
+        self.client.post("/api/library/items/up1/notes", json={"text": "c"})
+
+        notes = self.client.get("/api/library/items/up1/notes").json()["data"]["notes"]
+
+        assert [(n["text"], n["number"]) for n in notes] == [("a", 1), ("b", 2), ("c", 3)]
+
+    def test_a_legacy_item_numbers_its_own_notes_only(self):
+        self.add_upload("legacy", source_generation_id="g1")
+        self.post_note(text="on the output")
+        self.client.post("/api/library/items/legacy/notes", json={"text": "own"})
+
+        notes = self.client.get("/api/library/items/legacy/notes").json()["data"]["notes"]
+
+        assert [(n["text"], n["number"]) for n in notes] == [("own", 1)]
+
+    def test_history_and_library_counts_agree_on_the_shared_note(self):
+        from src.features.generation.history_filter import HistoryFilter
+        from src.features.generation.history_query import GenerationHistoryQuery
+        from src.features.generation.repository import GenerationRepository
+        from src.features.library import operations
+        from src.features.library.collaborators import LibraryCollaborators
+        from src.features.library.repository import LibraryRepository
+        from src.features.media.upload_repository import UploadRepository
+        from types import SimpleNamespace
+
+        self.client.post("/api/library/items/up1/notes", json={"text": "shared"})
+        history = GenerationHistoryQuery(
+            GenerationRepository(), note_counts=self.repository.counts_for_generations
+        ).get_history(HistoryFilter(user_id="u1"), limit=50)["generations"]
+        library = operations.list_items(
+            LibraryCollaborators(
+                repository=LibraryRepository(), upload_repository=UploadRepository(),
+                tag_repository=SimpleNamespace(get_upload_tags_bulk=lambda ids: {}, get_upload_tags=lambda i: []),
+                file_repository=None, file_resolver=None, file_store=None, storage_driver=None,
+                note_counts=self.repository.counts_for_library,
+            ),
+            "u1",
+        ).items
+
+        generation = next(g for g in history if g["id"] == "g1")
+        item = next(i for i in library if i.id == "up1")
+        assert (generation["notes_open"], generation["notes_total"]) == (item.notes_open, item.notes_total) == (1, 1)

@@ -396,7 +396,7 @@ class GetGenerationResultsTool(GenerationLoopTool):
             entries.append({k: v for k, v in entry.items() if v is not None})
 
         if context.notes is not None and entries:
-            self._attach_notes(context, entries)
+            await self._attach_notes(context, entries)
 
         parameters = detail.get("parameters") or {}
         seeds = parameters.get(PARAM_SEED)
@@ -428,12 +428,10 @@ class GetGenerationResultsTool(GenerationLoopTool):
 
 
     @staticmethod
-    def _attach_notes(context: ToolContext, entries: List[Dict[str, Any]]) -> None:
-        try:
-            grouped = context.notes.summaries_for_outputs(context.user_id, [entry["file_id"] for entry in entries])
-        except Exception:
-            logger.warning("could not read the notes of a generation's outputs", exc_info=True)
-            return
+    async def _attach_notes(context: ToolContext, entries: List[Dict[str, Any]]) -> None:
+        grouped = await asyncio.to_thread(
+            context.notes.summaries_for_outputs, context.user_id, [entry["file_id"] for entry in entries]
+        )
         for entry in entries:
             notes = grouped.get(entry["file_id"], [])
             entry["open_notes"] = sum(1 for note in notes if note["status"] == "open")

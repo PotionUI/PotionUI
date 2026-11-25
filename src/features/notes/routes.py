@@ -1,3 +1,4 @@
+import asyncio
 from typing import TYPE_CHECKING, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -57,8 +58,8 @@ class NoteController(BaseController):
         except NoteLimitReached as e:
             raise _failure(409, "note_limit", str(e), limit=e.limit)
 
-    def _ok(self, call) -> APIResponse:
-        return self.success_response(data=self._guarded(call))
+    async def _ok(self, call) -> APIResponse:
+        return self.success_response(data=await asyncio.to_thread(self._guarded, call))
 
 
 def build_router(container: "AppContainer") -> APIRouter:
@@ -73,7 +74,7 @@ def build_router(container: "AppContainer") -> APIRouter:
         tag: Optional[str] = None,
         current_user=Depends(get_current_active_user),
     ):
-        return controller._ok(lambda: manager.for_generation(current_user.id, generation_id, status, tag))
+        return await controller._ok(lambda: manager.for_generation(current_user.id, generation_id, status, tag))
 
     @router.get("/api/outputs/{output_id}/notes", response_model=APIResponse, summary="List the notes on one output")
     async def output_notes(
@@ -82,11 +83,11 @@ def build_router(container: "AppContainer") -> APIRouter:
         tag: Optional[str] = None,
         current_user=Depends(get_current_active_user),
     ):
-        return controller._ok(lambda: manager.for_output(current_user.id, output_id, status, tag))
+        return await controller._ok(lambda: manager.for_output(current_user.id, output_id, status, tag))
 
     @router.post("/api/outputs/{output_id}/notes", response_model=APIResponse, summary="Add a note to an output")
     async def create_output_note(output_id: str, request: CreateNoteRequest, current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.create_for_output(current_user.id, output_id, request.payload()))
+        return await controller._ok(lambda: manager.create_for_output(current_user.id, output_id, request.payload()))
 
     @router.get("/api/library/items/{item_id}/notes", response_model=APIResponse, summary="List the notes on a library item")
     async def library_notes(
@@ -95,11 +96,11 @@ def build_router(container: "AppContainer") -> APIRouter:
         tag: Optional[str] = None,
         current_user=Depends(get_current_active_user),
     ):
-        return controller._ok(lambda: manager.for_library_item(current_user.id, item_id, status, tag))
+        return await controller._ok(lambda: manager.for_library_item(current_user.id, item_id, status, tag))
 
     @router.post("/api/library/items/{item_id}/notes", response_model=APIResponse, summary="Add a note to a library item")
     async def create_library_note(item_id: str, request: CreateNoteRequest, current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.create_for_library_item(current_user.id, item_id, request.payload()))
+        return await controller._ok(lambda: manager.create_for_library_item(current_user.id, item_id, request.payload()))
 
     @router.get("/api/notes", response_model=APIResponse, summary="List notes, newest activity first")
     async def inbox(
@@ -114,45 +115,45 @@ def build_router(container: "AppContainer") -> APIRouter:
         cursor: Optional[str] = None,
         current_user=Depends(get_current_active_user),
     ):
-        return controller._ok(lambda: manager.inbox(
+        return await controller._ok(lambda: manager.inbox(
             current_user.id, source, status, preset, mode, tag, generation_id, has_unread, limit, cursor
         ))
 
     @router.get("/api/notes/tags", response_model=APIResponse, summary="List the note tags")
     async def list_tags(current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.tags(current_user.id))
+        return await controller._ok(lambda: manager.tags(current_user.id))
 
     @router.put("/api/notes/tags", response_model=APIResponse, summary="Replace the note tags")
     async def replace_tags(request: List[NoteTagItem], current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.replace_tags(current_user.id, [item.model_dump() for item in request]))
+        return await controller._ok(lambda: manager.replace_tags(current_user.id, [item.model_dump() for item in request]))
 
     @router.post("/api/notes/read", response_model=APIResponse, summary="Mark several notes read")
     async def read_many(request: ReadManyRequest, current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.mark_read_many(current_user.id, request.note_ids))
+        return await controller._ok(lambda: manager.mark_read_many(current_user.id, request.note_ids))
 
     @router.get("/api/notes/{note_id}", response_model=APIResponse, summary="Get one note with its thread")
     async def get_note(note_id: str, current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.get(current_user.id, note_id))
+        return await controller._ok(lambda: manager.get(current_user.id, note_id))
 
     @router.patch("/api/notes/{note_id}", response_model=APIResponse, summary="Edit a note, or resolve or reopen it")
     async def patch_note(note_id: str, request: PatchNoteRequest, current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.patch(current_user.id, note_id, request.payload()))
+        return await controller._ok(lambda: manager.patch(current_user.id, note_id, request.payload()))
 
     @router.delete("/api/notes/{note_id}", response_model=APIResponse, summary="Delete a note")
     async def delete_note(note_id: str, current_user=Depends(get_current_active_user)):
         def run():
             manager.delete(current_user.id, note_id)
             return {"deleted": True}
-        return controller._ok(run)
+        return await controller._ok(run)
 
     @router.post("/api/notes/{note_id}/messages", response_model=APIResponse, summary="Reply in a note's thread")
     async def add_message(note_id: str, request: MessageRequest, current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.add_message(
+        return await controller._ok(lambda: manager.add_message(
             current_user.id, note_id, request.text, request.follow_up_generation_id
         ))
 
     @router.post("/api/notes/{note_id}/read", response_model=APIResponse, summary="Mark a note's thread read")
     async def read_note(note_id: str, current_user=Depends(get_current_active_user)):
-        return controller._ok(lambda: manager.mark_read(current_user.id, note_id))
+        return await controller._ok(lambda: manager.mark_read(current_user.id, note_id))
 
     return router

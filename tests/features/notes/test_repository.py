@@ -96,14 +96,14 @@ class TestRepository(NotesTestBase):
         self.make_message("n1", author="mcp")
 
         assert self.repository.unread_counts("u1", ["n1"]) == {"n1": 2}
-        assert self.repository.mark_read("u1", ["n1"], at(9)) == 1
+        assert self.repository.mark_read("u1", ["n1"], at(9)) == ["n1"]
         assert self.repository.unread_counts("u1", ["n1"]) == {"n1": 0}
         assert self.repository.get("u1", "n1").seen_at == at(9)
 
     def test_marking_read_never_touches_another_owners_note(self):
         self.make_note("n1", owner="u2", output_id="f1", generation_id="g1", origin="mcp")
 
-        assert self.repository.mark_read("u1", ["n1"], at(1)) == 0
+        assert self.repository.mark_read("u1", ["n1"], at(1)) == []
         assert self.repository.unread_counts("u2", ["n1"]) == {"n1": 1}
 
     def test_user_replies_are_never_unread(self):

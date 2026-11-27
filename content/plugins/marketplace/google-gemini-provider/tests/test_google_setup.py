@@ -109,8 +109,8 @@ def test_the_generation_tabs_hold_an_image_section_and_a_models_section():
         assert tabs[0]["children"].endswith(f"/cloud/tabs/{models_block}")
     for mode in ("txt2video", "img2video"):
         sections = yaml.safe_load((PRESETS / f"VideoGeneration/standard/modes/{mode}/tabs/generation.yml").read_text(encoding="utf-8"))["fields"]
-        assert [(section["type"], section["label"]) for section in sections] == [("section", "Video"), ("section", "Models")]
-        assert sections[1]["children"].endswith(f"/cloud/models/{mode}.yml")
+        assert [(section["type"], section["label"]) for section in sections] == [("section", "Models"), ("section", "Video")]
+        assert sections[0]["children"].endswith(f"/cloud/models/{mode}.yml")
 
 
 def test_every_built_in_model_with_a_retirement_date_gives_that_date_in_its_readme_row_and_description():

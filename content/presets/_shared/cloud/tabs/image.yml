@@ -1,9 +1,9 @@
 fields:
   - type: "section"
-    label: "Image"
-    children: "{{ paths._shared }}/cloud/tabs/_image_params.yml"
-
-  - type: "section"
     label: "Models"
     formula: "models"
     children: "{{ paths._shared }}/cloud/models/txt2img.yml"
+
+  - type: "section"
+    label: "Image"
+    children: "{{ paths._shared }}/cloud/tabs/_image_params.yml"

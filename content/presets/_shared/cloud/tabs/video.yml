@@ -1,9 +1,9 @@
 fields:
   - type: "section"
-    label: "Video"
-    children: "{{ paths._shared }}/cloud/tabs/_video_params.yml"
-
-  - type: "section"
     label: "Models"
     formula: "models"
     children: "{{ paths._shared }}/cloud/models/txt2video.yml"
+
+  - type: "section"
+    label: "Video"
+    children: "{{ paths._shared }}/cloud/tabs/_video_params.yml"

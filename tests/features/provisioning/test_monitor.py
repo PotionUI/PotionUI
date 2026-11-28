@@ -411,6 +411,87 @@ async def test_without_a_load_source_nothing_is_stopped():
     assert c.provisioner.stopped == []
 
 
+class _Transfers:
+    def __init__(self, active=False):
+        self.active = active
+
+    def __call__(self, backend_id):
+        return self.active
+
+
+async def test_a_transfer_in_progress_keeps_the_compute_from_being_idle_stopped():
+    c = Collaborators()
+    await _running_row(c)
+    clock = _Clock()
+    transfers = _Transfers(active=True)
+    monitor = _monitor(
+        c, settings=_KeyedSettings(10), load_source=_Load(), transfer_source=transfers, clock=clock
+    )
+
+    await monitor.tick()
+    clock.advance(10_000)
+    await monitor.tick()
+
+    assert c.provisioner.stopped == []
+
+
+async def test_the_idle_clock_restarts_when_the_transfer_ends():
+    c = Collaborators()
+    row = await _running_row(c)
+    clock = _Clock()
+    transfers = _Transfers(active=True)
+    monitor = _monitor(
+        c, settings=_KeyedSettings(10), load_source=_Load(), transfer_source=transfers, clock=clock
+    )
+
+    await monitor.tick()
+    clock.advance(500)
+    await monitor.tick()
+    transfers.active = False
+    await monitor.tick()
+    clock.advance(9)
+    await monitor.tick()
+    assert c.provisioner.stopped == []
+
+    clock.advance(1)
+    await monitor.tick()
+
+    assert len(c.provisioner.stopped) == 1
+    assert c.repository.get_by_id(row.id).status == "stopped"
+
+
+async def test_a_failing_transfer_source_is_never_treated_as_idle():
+    c = Collaborators()
+    await _running_row(c)
+    clock = _Clock()
+
+    def broken(backend_id):
+        raise RuntimeError("tracker unavailable")
+
+    monitor = _monitor(
+        c, settings=_KeyedSettings(1), load_source=_Load(), transfer_source=broken, clock=clock
+    )
+
+    await monitor.tick()
+    clock.advance(100)
+    await monitor.tick()
+
+    assert c.provisioner.stopped == []
+
+
+async def test_without_a_transfer_source_idle_stop_behaves_as_before():
+    c = Collaborators()
+    await _running_row(c)
+    clock = _Clock()
+    monitor = _idle_monitor(c, 10, _Load(), clock)
+
+    await monitor.tick()
+    clock.advance(10)
+    await monitor.tick()
+
+    assert len(c.provisioner.stopped) == 1
+
+
 class _FailingStopProvisioner(FakeProvisioner):
     async def stop(self, handle):
         if handle == self.failing_handle:

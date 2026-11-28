@@ -150,6 +150,7 @@ class DownloadWorker:
         self._adopt_lock = asyncio.Lock()
         self.workers: List[asyncio.Task] = []
         self.active_downloads: Dict[str, asyncio.Task] = {}
+        self._remote_destinations: Dict[str, str] = {}
         self.paused_downloads: set = set()
         self.cancelled_downloads: set = set()
         self._streamed_digests: Dict[str, str] = {}
@@ -436,6 +437,8 @@ class DownloadWorker:
             # Perform download - straight to a worker's depot when a
             # destination backend is set, otherwise onto this host's disk.
             is_remote = bool(download.destination_backend_id)
+            if is_remote:
+                self._remote_destinations[download_id] = download.destination_backend_id
             success = await self._fetch_remote(download) if is_remote else await self._download_file(download)
 
             if success:
@@ -572,9 +575,13 @@ class DownloadWorker:
 
         finally:
             self._streamed_digests.pop(download_id, None)
+            self._remote_destinations.pop(download_id, None)
             # Remove from active downloads
             if download_id in self.active_downloads:
                 del self.active_downloads[download_id]
+
+    def is_transferring_to(self, backend_id: str) -> bool:
+        return backend_id in tuple(self._remote_destinations.values())
 
     # ========== Provider resolution ==========
 

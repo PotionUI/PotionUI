@@ -199,6 +199,7 @@ from src.features.llm.tools.governance import ToolGovernanceRepository, ToolGove
 from src.features.auth.repository import ExternalIdentityRepository
 from src.features.phrasebook import operations as phrasebook_operations
 from src.features.provisioning.monitor import ComputeStatusMonitor
+from src.features.remote_execution.transfers import RemotePushTracker
 from src.features.provisioning.operations import ComputeProvisioningJobs
 from src.features.provisioning.registry import ComputeProvisionerRegistry
 from src.features.provisioning.repository import ProvisionedComputeRepository
@@ -427,6 +428,7 @@ class AppContainer:
     # Compute provisioning
     provisioned_compute_repository: "ProvisionedComputeRepository"
     compute_status_monitor: "ComputeStatusMonitor"
+    remote_push_tracker: "RemotePushTracker"
     indexing_progress_broadcaster: "IndexingProgressBroadcaster"
     provisioning_controller: "ProvisioningController"
 
@@ -1073,6 +1075,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     compute_provisioning_jobs = ComputeProvisioningJobs(
         compute_provisioner_registry, provisioned_compute_repository, backend_registry, admin_connection_hub
     )
+    remote_push_tracker = RemotePushTracker()
     compute_status_monitor = ComputeStatusMonitor(
         compute_provisioner_registry,
         provisioned_compute_repository,
@@ -1081,6 +1084,10 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         compute_provisioning_jobs,
         settings=settings,
         load_source=lambda backend_id: generation_orchestrator.backend_load_snapshot(backend_id),
+        transfer_source=lambda backend_id: (
+            remote_push_tracker.is_pushing_to(backend_id)
+            or (download_queue.worker is not None and download_queue.worker.is_transferring_to(backend_id))
+        ),
     )
     provisioning_controller = ProvisioningController(
         compute_provisioner_registry,

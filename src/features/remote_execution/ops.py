@@ -26,6 +26,7 @@ from src.features.remote_execution.model_bundle_builder import (
     build_bundle_manifest,
     resolve_bundle_entry,
 )
+from src.features.remote_execution.transfers import RemotePushTracker
 from src.features.remote_execution.transport import WorkerTransport
 from src.platform.filesystem.model_types import type_to_directory
 from src.platform.worker_protocol import ModelBundleEntryV1
@@ -122,6 +123,7 @@ async def push_models(
     model_ids: List[str], *,
     model_repository: ModelRepository, transport: WorkerTransport, model_locator: ModelLocator,
     digests: Optional[Any] = None,
+    push_tracker: Optional[RemotePushTracker] = None, backend_id: Optional[str] = None,
 ) -> List[dict]:
     """Ensure a digest for each requested model (hashing on demand) and push
     it onto the worker's depot as a fire-and-forget upload - the worker's own
@@ -154,7 +156,11 @@ async def push_models(
 
     before_ids: Set[str] = {t["id"] for t in await transport.list_transfers()}
     for _, entry, source_path in to_upload:
-        asyncio.create_task(transport.upload_model(manifest.bundle_id, entry, source_path))
+        upload = transport.upload_model(manifest.bundle_id, entry, source_path)
+        if push_tracker is not None and backend_id is not None:
+            push_tracker.track(backend_id, upload)
+        else:
+            asyncio.create_task(upload)
 
     for model_id, entry, _source_path in to_upload:
         transfer_id = await _await_transfer_registration(transport, entry.relative_path, before_ids)

@@ -80,6 +80,7 @@ class ComputeStatusMonitor:
         interval_seconds: int = DEFAULT_INTERVAL_SECONDS,
         call_timeout_seconds: float = 20.0,
         load_source: Optional[Callable[[str], Mapping[str, Any]]] = None,
+        transfer_source: Optional[Callable[[str], bool]] = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         self._registry = registry
@@ -91,6 +92,7 @@ class ComputeStatusMonitor:
         self.interval_seconds = interval_seconds
         self.call_timeout_seconds = call_timeout_seconds
         self._load_source = load_source
+        self._transfer_source = transfer_source
         self._clock = clock
         self._idle_since: dict = {}
         self._task: Optional[asyncio.Task] = None
@@ -139,7 +141,9 @@ class ComputeStatusMonitor:
             return False
         try:
             load = self._load_source(row.backend_id)
-            return not load.get("queued") and not load.get("running")
+            if load.get("queued") or load.get("running"):
+                return False
+            return not (self._transfer_source is not None and self._transfer_source(row.backend_id))
         except Exception as exc:
             logger.warning("Reading load for backend %s failed: %s", row.backend_id, exc)
             return False

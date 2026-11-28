@@ -39,10 +39,19 @@ on rented compute instead of the box PotionUI itself is installed on.
 - **Pod-based MVP only.** This provisions a RunPod GPU Pod, not a Serverless
   endpoint. Serverless (queue-based, scale-to-zero) is a real alternative for
   bursty workloads and is a later phase, not this one.
-- **No model sync.** The network volume is created and mounted at `/models`,
-  but nothing in this pass populates it - an admin (or a follow-up plugin
-  feature) has to get model files onto it themselves before a generation on
-  that pod can find them.
+- **Models are fetched by core, not this plugin.** The network volume is
+  mounted at `/models`. When `remote.auto_fetch_models` is on (the default), a
+  generation that needs a model the pod does not have makes the pod download it
+  from its original source, or pushes the local file, before the job starts
+  (`docs/remote-native.md`). With the setting off, an admin has to put model
+  files onto the volume or push them from Admin -> Backends -> Models.
+- **Idle pods stop only if you ask.** `provisioning.idle_stop_minutes` is `0`
+  (never) by default; set it to stop a pod that has had no work, and no model
+  transfer, for that long. The volume is kept either way.
+- **Several pods are fine.** Each pod is its own backend with its own unique
+  name. "Rent another" (`POST /api/admin/provisioning/{id}/clone`) attaches the
+  first pod's network volume to the new pod, so they share models; it needs the
+  volume to have been created by this plugin.
 - **Provisioning-form GPU catalog is live, `list_gpu_types()` is static.** The
   Infrastructure tab reads GPU types, VRAM and per-data-center stock for pods on
   Secure Cloud from `GET https://api.runpod.io/v2/catalog/gpus` (cached for 60

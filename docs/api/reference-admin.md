@@ -1060,6 +1060,20 @@ JSON body, `ProviderFieldsRequest`:
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
+### POST /api/admin/provisioning/rent
+
+**Rent Compute On A New Backend (starts a background bring-up)**
+
+Key permission: `admin`.
+
+JSON body, `RentComputeRequest`:
+
+- `provider_id` (string, required)
+- `name` (string, optional)
+- `values` (object, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
 ### GET /api/admin/provisioning/{row_id}
 
 **Refresh Provisioned Compute Status**
@@ -1069,6 +1083,20 @@ Key permission: `admin`.
 Path parameters:
 
 - `row_id` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/admin/provisioning/{row_id}/clone
+
+**Rent Another Like This (starts a background bring-up)**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `row_id` (string, required)
+
+JSON body (optional): CloneComputeRequest.
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 

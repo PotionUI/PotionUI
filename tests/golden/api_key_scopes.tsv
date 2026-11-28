@@ -63,7 +63,9 @@ POST	/api/admin/provisioning	-	admin	admin_dependency
 GET	/api/admin/provisioning/by-backend/{backend_id}	admin	-	admin_dependency
 GET	/api/admin/provisioning/providers	admin	-	admin_dependency
 POST	/api/admin/provisioning/providers/{provider_id}/fields	-	admin	admin_dependency
+POST	/api/admin/provisioning/rent	-	admin	admin_dependency
 GET	/api/admin/provisioning/{row_id}	admin	-	admin_dependency
+POST	/api/admin/provisioning/{row_id}/clone	-	admin	admin_dependency
 POST	/api/admin/provisioning/{row_id}/start	-	admin	admin_dependency
 POST	/api/admin/provisioning/{row_id}/stop	-	admin	admin_dependency
 POST	/api/admin/provisioning/{row_id}/terminate	-	admin	admin_dependency

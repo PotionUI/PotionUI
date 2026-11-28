@@ -571,3 +571,38 @@ providers:
 State vocabulary: `provisioning | starting | running | stopped | missing |
 unreachable | failed | unknown` — see the "Contributing a compute provisioner"
 section of `docs/plugin-api.md` for what a provisioner returns and when.
+
+## Renting more than one GPU
+
+Rented compute is not limited to one pod. Each pod belongs to its own
+`native.remote` backend, so you can have as many as you like at once; the only
+rule is that every pod's name must differ from every other backend's and pod's
+name. A name already in use is refused with `409`.
+
+- **Rent GPU in one step.** `POST /api/admin/provisioning/rent` takes a
+  provider id, the provider's form values and an optional name. It creates the
+  backend, links it to the rented compute and starts the bring-up in the
+  background, so there is no separate "add a backend, then provision it" stage.
+  With no name the provider's label is used, numbered ("RunPod 2") when taken.
+  The backend is created disabled and is enabled once the worker answers.
+- **Rent another on the same storage.** `POST /api/admin/provisioning/{row_id}/clone`
+  rents a second pod with the same options as an existing one. The provider may
+  adjust them: the RunPod provider attaches the first pod's existing network
+  volume instead of creating a new one, so both pods see the same models. Only
+  compute that still exists at the provider can be copied, otherwise the call
+  answers `409`. An optional name is accepted; otherwise one is derived
+  ("RunPod 2", "RunPod 3").
+- **Pod status and controls on the Backends list.** Each rented pod's state
+  (`running`, `stopped`, `starting`, ...) and its Start, Stop and Terminate
+  actions are shown against its backend on Admin -> Backends, with the same live
+  `compute_status` updates as the Infrastructure tab.
+- **Idle auto-stop.** The system setting `provisioning.idle_stop_minutes` stops a
+  running pod once its backend has had no queued or running generation for that
+  many minutes. It is `0` (off) by default. The stop is the normal Stop action,
+  so the backend is disabled and the volume is kept. A model transfer to the pod
+  counts as work: a pod that is receiving models is never stopped as idle.
+- **Remote GPUs fetch their own models.** The system setting
+  `remote.auto_fetch_models` (on by default) lets a generation get the models a
+  worker is missing onto it, instead of failing; see "A worker gets the models a
+  generation needs by itself" above. Turn it off to keep model sync purely
+  admin-driven.

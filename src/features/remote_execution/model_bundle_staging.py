@@ -45,8 +45,7 @@ async def find_unstaged_entries(
 ) -> tuple[ModelBundleEntryV1, ...]:
     """Every entry the worker's depot does not already have present, without
     pushing anything - the read-only counterpart to `stage_model_bundle`, used
-    to gate dispatch (model sync is admin configuration, never a side effect
-    of a generation)."""
+    to gate dispatch."""
     if not model_bundle.entries:
         return ()
     inventory = await transport.model_inventory(model_bundle)

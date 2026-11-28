@@ -9,14 +9,16 @@ drive `tick()` directly.
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Callable, Mapping, Optional
 
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning.contracts import (
     STATE_FAILED,
     STATE_MISSING,
     STATE_PROVISIONING,
+    STATE_RUNNING,
     STATE_STOPPED,
     STATE_UNKNOWN,
     ComputeProvisionerError,
@@ -26,6 +28,7 @@ from src.features.provisioning.operations import (
     ComputeProvisioningJobs,
     broadcast_compute_status,
     disable_backend,
+    stop_compute,
 )
 from src.features.provisioning.registry import ComputeProvisionerRegistry
 from src.features.provisioning.repository import ProvisionedComputeRepository
@@ -35,6 +38,7 @@ logger = logging.getLogger(__name__)
 INTERVAL_SETTING_KEY = "provisioning.status_interval_seconds"
 DEFAULT_INTERVAL_SECONDS = 15
 MIN_INTERVAL_SECONDS = 5
+IDLE_STOP_SETTING_KEY = "provisioning.idle_stop_minutes"
 
 #: States in which a linked backend must not stay enabled: the worker is
 #: gone or paused, so routing a generation to it can only fail. The same
@@ -54,6 +58,15 @@ def resolve_interval(settings) -> int:
     return max(MIN_INTERVAL_SECONDS, value)
 
 
+def resolve_idle_stop_minutes(settings) -> int:
+    if settings is None:
+        return 0
+    try:
+        return max(0, int(settings.get_setting(IDLE_STOP_SETTING_KEY, 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 class ComputeStatusMonitor:
     def __init__(
         self,
@@ -66,6 +79,8 @@ class ComputeStatusMonitor:
         settings=None,
         interval_seconds: int = DEFAULT_INTERVAL_SECONDS,
         call_timeout_seconds: float = 20.0,
+        load_source: Optional[Callable[[str], Mapping[str, Any]]] = None,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self._registry = registry
         self._repository = repository
@@ -75,6 +90,9 @@ class ComputeStatusMonitor:
         self._settings = settings
         self.interval_seconds = interval_seconds
         self.call_timeout_seconds = call_timeout_seconds
+        self._load_source = load_source
+        self._clock = clock
+        self._idle_since: dict = {}
         self._task: Optional[asyncio.Task] = None
 
     def start(self) -> None:
@@ -106,13 +124,53 @@ class ComputeStatusMonitor:
             await asyncio.sleep(self.interval_seconds)
 
     async def tick(self) -> None:
-        for row in self._repository.list_all():
+        rows = self._repository.list_all()
+        for row in rows:
             try:
                 await self._reconcile(row)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 logger.error("Reconciling provisioned compute %s failed: %s", row.id, exc, exc_info=True)
+        await self._stop_idle({row.id for row in rows})
+
+    def _is_idle(self, row) -> bool:
+        if row.status != STATE_RUNNING or not row.backend_id:
+            return False
+        try:
+            load = self._load_source(row.backend_id)
+            return not load.get("queued") and not load.get("running")
+        except Exception as exc:
+            logger.warning("Reading load for backend %s failed: %s", row.backend_id, exc)
+            return False
+
+    async def _stop_idle(self, live_ids) -> None:
+        minutes = resolve_idle_stop_minutes(self._settings)
+        if minutes <= 0 or self._load_source is None:
+            self._idle_since.clear()
+            return
+        for row_id in [known for known in self._idle_since if known not in live_ids]:
+            del self._idle_since[row_id]
+        now = self._clock()
+        for row_id in live_ids:
+            row = self._repository.get_by_id(row_id)
+            if row is None or not self._is_idle(row):
+                self._idle_since.pop(row_id, None)
+                continue
+            since = self._idle_since.setdefault(row_id, now)
+            if now - since < minutes * 60:
+                continue
+            try:
+                await stop_compute(
+                    self._registry, self._repository, self._backend_registry, self._hub, row_id
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error("Idle-stopping provisioned compute %s failed: %s", row_id, exc, exc_info=True)
+                continue
+            self._idle_since.pop(row_id, None)
+            logger.info("Provisioned compute %s idle for %s min - stopped", row_id, minutes)
 
     async def _reconcile(self, row) -> None:
         if row.status in BRING_UP_STATES and self._jobs is not None and self._jobs.is_running(row.id):

@@ -278,3 +278,167 @@ def test_resolve_interval_reads_the_setting_and_clamps_to_the_floor():
     assert resolve_interval(_FakeSettings("45")) == 45
     assert resolve_interval(_FakeSettings(1)) == MIN_INTERVAL_SECONDS
     assert resolve_interval(_FakeSettings("garbage")) == DEFAULT_INTERVAL_SECONDS
+
+
+class _KeyedSettings:
+    def __init__(self, minutes):
+        self.minutes = minutes
+
+    def get_setting(self, key, default=None):
+        if key == "provisioning.idle_stop_minutes":
+            return self.minutes
+        return default
+
+
+class _Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, minutes):
+        self.now += minutes * 60
+
+
+class _Load:
+    def __init__(self, queued=0, running=0):
+        self.queued = queued
+        self.running = running
+
+    def __call__(self, backend_id):
+        return {"queued": self.queued, "running": self.running}
+
+
+def _idle_monitor(c, minutes, load, clock):
+    return _monitor(c, settings=_KeyedSettings(minutes), load_source=load, clock=clock)
+
+
+async def test_idle_stop_is_off_when_the_setting_is_zero():
+    c = Collaborators()
+    row = await _running_row(c)
+    clock = _Clock()
+    monitor = _idle_monitor(c, 0, _Load(), clock)
+
+    await monitor.tick()
+    clock.advance(10_000)
+    await monitor.tick()
+
+    assert c.provisioner.stopped == []
+    assert c.repository.get_by_id(row.id).status == "running"
+
+
+async def test_idle_for_less_than_the_limit_is_not_stopped():
+    c = Collaborators()
+    await _running_row(c)
+    clock = _Clock()
+    monitor = _idle_monitor(c, 10, _Load(), clock)
+
+    await monitor.tick()
+    clock.advance(9)
+    await monitor.tick()
+
+    assert c.provisioner.stopped == []
+
+
+async def test_idle_past_the_limit_stops_the_compute_exactly_once():
+    c = Collaborators()
+    row = await _running_row(c)
+    clock = _Clock()
+    monitor = _idle_monitor(c, 10, _Load(), clock)
+
+    await monitor.tick()
+    clock.advance(10)
+    await monitor.tick()
+    c.provisioner.status_state = "stopped"
+    clock.advance(10)
+    await monitor.tick()
+    await monitor.tick()
+
+    assert len(c.provisioner.stopped) == 1
+    assert c.repository.get_by_id(row.id).status == "stopped"
+    assert c.backend().enabled is False
+
+
+@pytest.mark.parametrize("busy", [{"queued": 1}, {"running": 1}])
+async def test_work_appearing_resets_the_idle_clock(busy):
+    c = Collaborators()
+    await _running_row(c)
+    clock = _Clock()
+    load = _Load()
+    monitor = _idle_monitor(c, 10, load, clock)
+
+    await monitor.tick()
+    clock.advance(9)
+    load.queued, load.running = busy.get("queued", 0), busy.get("running", 0)
+    await monitor.tick()
+    load.queued = load.running = 0
+    await monitor.tick()
+    clock.advance(9)
+    await monitor.tick()
+    assert c.provisioner.stopped == []
+
+    clock.advance(10)
+    await monitor.tick()
+    assert len(c.provisioner.stopped) == 1
+
+
+async def test_non_running_rows_are_never_idle_stopped():
+    c = Collaborators()
+    row = await _running_row(c)
+    c.provisioner.status_state = "unreachable"
+    clock = _Clock()
+    monitor = _idle_monitor(c, 1, _Load(), clock)
+
+    await monitor.tick()
+    clock.advance(100)
+    await monitor.tick()
+
+    assert c.repository.get_by_id(row.id).status == "unreachable"
+    assert c.provisioner.stopped == []
+
+
+async def test_without_a_load_source_nothing_is_stopped():
+    c = Collaborators()
+    await _running_row(c)
+    clock = _Clock()
+    monitor = _monitor(c, settings=_KeyedSettings(1), clock=clock)
+
+    await monitor.tick()
+    clock.advance(100)
+    await monitor.tick()
+
+    assert c.provisioner.stopped == []
+
+
+class _FailingStopProvisioner(FakeProvisioner):
+    async def stop(self, handle):
+        if handle == self.failing_handle:
+            raise ComputeProvisionerError("stop refused")
+        await super().stop(handle)
+
+
+async def test_a_stop_failure_does_not_block_other_rows_and_retries_later():
+    provisioner = _FailingStopProvisioner()
+    c = Collaborators(provisioner)
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1")
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-2", name="Second")
+    first = await c.provision_and_wait()
+    second = await c.provision_and_wait(backend_id="remote-2")
+    provisioner.failing_handle = first.handle
+    assert first.handle != second.handle
+    clock = _Clock()
+    monitor = _idle_monitor(c, 5, _Load(), clock)
+
+    await monitor.tick()
+    clock.advance(5)
+    await monitor.tick()
+
+    assert provisioner.stopped == [second.handle]
+    assert c.repository.get_by_id(first.id).status == "running"
+    assert c.repository.get_by_id(second.id).status == "stopped"
+
+    provisioner.failing_handle = None
+    await monitor.tick()
+
+    assert provisioner.stopped == [second.handle, first.handle]

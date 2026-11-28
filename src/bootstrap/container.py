@@ -1080,6 +1080,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         admin_connection_hub,
         compute_provisioning_jobs,
         settings=settings,
+        load_source=lambda backend_id: generation_orchestrator.backend_load_snapshot(backend_id),
     )
     provisioning_controller = ProvisioningController(
         compute_provisioner_registry,

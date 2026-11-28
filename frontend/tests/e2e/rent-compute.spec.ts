@@ -180,6 +180,20 @@ function rowOf(page: Page, name: string) {
 	return page.getByRole('row').filter({ hasText: name });
 }
 
+async function openComputeMenu(page: Page, name: string) {
+	const trigger = rowOf(page, name).getByRole('button', { name: 'Compute actions' });
+	await trigger.click();
+	const menu = page.getByRole('menu', { name: 'Compute actions' });
+	await expect(menu).toBeVisible();
+	return menu;
+}
+
+async function chooseComputeAction(page: Page, name: string, item: string) {
+	const menu = await openComputeMenu(page, name);
+	await menu.getByRole('menuitem', { name: item }).click();
+	await expect(menu).toHaveCount(0);
+}
+
 async function openBackends(page: Page) {
 	await loginAsOwner(page);
 	await page.goto('/admin?tab=backends');
@@ -196,11 +210,25 @@ test.describe('rent compute', () => {
 		await expect(rowOf(page, 'Plain Worker').getByText('running')).toHaveCount(0);
 		await expect(rowOf(page, 'Plain Worker').getByText('stopped')).toHaveCount(0);
 
-		await expect(rowOf(page, 'Pod Alpha').getByRole('button', { name: 'Stop compute' })).toBeVisible();
-		await expect(rowOf(page, 'Pod Beta').getByRole('button', { name: 'Start compute' })).toBeVisible();
-		await expect(rowOf(page, 'Plain Worker').getByRole('button', { name: 'Terminate compute' })).toHaveCount(0);
+		await expect(rowOf(page, 'Plain Worker').getByRole('button', { name: 'Compute actions' })).toHaveCount(0);
+		await expect(rowOf(page, 'Local GPU').getByRole('button', { name: 'Compute actions' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Terminate compute' })).toHaveCount(0);
 
 		await screenshot(page, JOURNEY, 'backends-list-with-pods');
+
+		const alphaTrigger = rowOf(page, 'Pod Alpha').getByRole('button', { name: 'Compute actions' });
+		const alphaMenu = await openComputeMenu(page, 'Pod Alpha');
+		await expect(alphaMenu.getByRole('menuitem')).toHaveText(['Stop compute', 'Rent another GPU', 'Terminate compute']);
+		await expect(alphaMenu.getByRole('menuitem', { name: 'Stop compute' })).toBeEnabled();
+		await screenshot(page, JOURNEY, 'compute-menu-open');
+		await page.keyboard.press('Escape');
+		await expect(alphaMenu).toHaveCount(0);
+		await expect(alphaTrigger).toBeFocused();
+
+		const betaMenu = await openComputeMenu(page, 'Pod Beta');
+		await expect(betaMenu.getByRole('menuitem')).toHaveText(['Start compute', 'Rent another GPU', 'Terminate compute']);
+		await page.keyboard.press('Escape');
+		await expect(betaMenu).toHaveCount(0);
 
 		const before = mocks.listRequests;
 		await page.waitForTimeout(2500);
@@ -275,7 +303,7 @@ test.describe('rent compute', () => {
 		const mocks = await mockCompute(page);
 		await openBackends(page);
 
-		await rowOf(page, 'Pod Alpha').getByRole('button', { name: 'Rent another GPU' }).click();
+		await chooseComputeAction(page, 'Pod Alpha', 'Rent another GPU');
 		const dialog = page.getByRole('alertdialog');
 		await expect(dialog.getByText(/billed separately/)).toBeVisible();
 		await expect(dialog.getByText(/uses the same storage/)).toBeVisible();
@@ -293,21 +321,75 @@ test.describe('rent compute', () => {
 		const mocks = await mockCompute(page);
 		await openBackends(page);
 
-		await rowOf(page, 'Pod Alpha').getByRole('button', { name: 'Stop compute' }).click();
+		await chooseComputeAction(page, 'Pod Alpha', 'Stop compute');
 		await expect(page.getByRole('alertdialog').getByText(/Stop "Pod Alpha"/)).toBeVisible();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm' }).click();
 		expect(mocks.calls.some((c) => c.path === '/row-a/stop')).toBe(true);
 		await expect(rowOf(page, 'Pod Alpha').getByText('stopped', { exact: true })).toBeVisible();
-		await expect(rowOf(page, 'Pod Alpha').getByRole('button', { name: 'Start compute' })).toBeVisible();
+		const stoppedMenu = await openComputeMenu(page, 'Pod Alpha');
+		await expect(stoppedMenu.getByRole('menuitem', { name: 'Start compute' })).toBeVisible();
+		await page.keyboard.press('Escape');
 
-		await rowOf(page, 'Pod Beta').getByRole('button', { name: 'Terminate compute' }).click();
+		await chooseComputeAction(page, 'Pod Beta', 'Terminate compute');
 		await expect(page.getByRole('alertdialog').getByText(/Terminate "Pod Beta"/)).toBeVisible();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm' }).click();
 		expect(mocks.calls.some((c) => c.path === '/row-b/terminate')).toBe(true);
 		await expect(rowOf(page, 'Pod Beta').getByText('stopped')).toHaveCount(0);
-		await expect(rowOf(page, 'Pod Beta').getByRole('button', { name: 'Start compute' })).toHaveCount(0);
-		await expect(rowOf(page, 'Pod Beta').getByRole('button', { name: 'Terminate compute' })).toHaveCount(0);
+		await expect(rowOf(page, 'Pod Beta').getByRole('button', { name: 'Compute actions' })).toHaveCount(0);
 	});
+
+	for (const viewport of [
+		{ width: 1280, height: 720 },
+		{ width: 1600, height: 900 }
+	]) {
+		test(`every row action stays inside the pane at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+			await page.setViewportSize(viewport);
+			await mockCompute(page);
+			await openBackends(page);
+
+			for (const name of ['Pod Alpha', 'Plain Worker']) {
+				const actions = rowOf(page, name).getByTestId('backend-row-actions');
+				const controls = actions.getByRole('button');
+				const count = await controls.count();
+				expect(count, `${name} has row controls`).toBeGreaterThanOrEqual(3);
+				for (let i = 0; i < count; i++) {
+					const box = await controls.nth(i).boundingBox();
+					expect(box, `${name} control ${i} is rendered`).not.toBeNull();
+					expect(box!.x, `${name} control ${i} starts inside the viewport`).toBeGreaterThanOrEqual(0);
+					expect(box!.x + box!.width, `${name} control ${i} ends inside the viewport`).toBeLessThanOrEqual(viewport.width);
+				}
+				await expect(controls.last()).toBeInViewport({ ratio: 1 });
+			}
+
+			const overflow = await page.evaluate(() => {
+				const row = document.querySelector('[role="row"]');
+				const offenders: string[] = [];
+				let node: HTMLElement | null = row as HTMLElement | null;
+				let scrollers = 0;
+				while (node && node !== document.documentElement) {
+					const overflowX = getComputedStyle(node).overflowX;
+					if (overflowX !== 'visible' || node === row) {
+						scrollers++;
+						if (node.scrollWidth > node.clientWidth) offenders.push(`${node.tagName}.${node.className}: ${node.scrollWidth} > ${node.clientWidth}`);
+					}
+					node = node.parentElement;
+				}
+				return { offenders, scrollers, pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+			});
+			expect(overflow.scrollers).toBeGreaterThan(1);
+			expect(overflow.offenders, 'no pane or row scrolls sideways').toEqual([]);
+			expect(overflow.pageOverflow).toBe(false);
+
+			await screenshot(page, JOURNEY, `backends-list-${viewport.width}-after`);
+
+			const menu = await openComputeMenu(page, 'Pod Alpha');
+			const menuBox = await menu.boundingBox();
+			expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+			expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(viewport.width);
+			await expect(menu.getByRole('menuitem', { name: 'Terminate compute' })).toBeVisible();
+			await screenshot(page, JOURNEY, `backends-list-${viewport.width}-menu-open-after`);
+		});
+	}
 
 	test('Generation settings send the auto-fetch switch and idle-stop minutes and reject bad minutes', async ({ page }) => {
 		await loginAsOwner(page);

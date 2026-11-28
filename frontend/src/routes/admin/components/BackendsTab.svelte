@@ -800,14 +800,14 @@
 	}
 
 	const columns: DataTableColumn<Backend>[] = $derived.by(() => [
-		{ key: 'name', label: 'Name', width: 'minmax(160px,2fr)', cell: nameCell },
-		{ key: 'engine', label: 'Engine', width: '110px', accessor: (b) => formatEngineName(b.engine) },
-		{ key: 'driver', label: 'Driver', width: '160px', accessor: (b) => formatDriverLabel(b.driver) },
-		{ key: 'hostPort', label: 'Host:port', width: '150px', mono: true, priority: 1, accessor: hostPortLabel },
-		{ key: 'health', label: 'Health', width: '110px', cell: healthCell },
-		{ key: 'enabled', label: 'Enabled', width: '100px', priority: 1, cell: enabledCell },
-		{ key: 'compute', label: 'Compute', width: '130px', priority: 1, cell: computeCell },
-		{ key: 'actions', label: '', width: '188px', align: 'right', cell: rowActions }
+		{ key: 'name', label: 'Name', width: 'minmax(130px,2fr)', cell: nameCell },
+		{ key: 'engine', label: 'Engine', width: '88px', accessor: (b) => formatEngineName(b.engine) },
+		{ key: 'driver', label: 'Driver', width: '140px', accessor: (b) => formatDriverLabel(b.driver) },
+		{ key: 'hostPort', label: 'Host:port', width: '88px', mono: true, priority: 1, accessor: hostPortLabel },
+		{ key: 'health', label: 'Health', width: '74px', cell: healthCell },
+		{ key: 'enabled', label: 'Enabled', width: '76px', priority: 1, cell: enabledCell },
+		{ key: 'compute', label: 'Compute', width: '104px', priority: 1, cell: computeCell },
+		{ key: 'actions', label: '', width: '140px', align: 'right', cell: rowActions }
 	]);
 </script>
 

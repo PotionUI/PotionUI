@@ -58,6 +58,7 @@ class Candidate:
     backend: Any
     reasons: List[str] = field(default_factory=list)
     dropped: bool = False
+    needs_models: bool = False
 
     @property
     def backend_id(self) -> str:

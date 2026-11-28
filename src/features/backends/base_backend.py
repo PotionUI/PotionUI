@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Any, List, Literal, Optional, Callable, TYPE_CHECKING
+from typing import ClassVar, Dict, Any, List, Literal, Optional, Callable, Sequence, TYPE_CHECKING
 from src.pipelines.outputs import GenerationOutput
 from src.features.backends.model_listing import BackendModel, ModelListingNotSupported
 from src.platform.runtime.gpu import DeviceIdentity
@@ -199,6 +199,9 @@ class BaseBackend(ABC):
 
     def resolve_model(self, model_id: str, ref: str) -> str:
         return self.resolve_ref(ref)
+
+    def can_obtain_models(self, model_ids: Sequence[str]) -> bool:
+        return False
 
     def supports_model_listing(self) -> bool:
         """

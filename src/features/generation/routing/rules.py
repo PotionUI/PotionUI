@@ -70,7 +70,11 @@ class ModelAvailability:
     async def apply(
         self, candidates: List[Candidate], request: RoutingRequest, ctx: RoutingContext
     ) -> List[Candidate]:
-        from src.features.models.availability import has_authoritative_listing, require_candidate_backends
+        from src.features.models.availability import (
+            NoBackendHoldsAllModelsError,
+            has_authoritative_listing,
+            require_candidate_backends,
+        )
         from src.features.models.availability_repository import model_availability_repo
         from src.features.models.form_refs import collect_model_ids
 
@@ -96,9 +100,30 @@ class ModelAvailability:
         # user-facing explanation of which model blocks and where it lives -
         # it propagates through `route()` unchanged rather than being
         # flattened into a generic drop reason.
-        allowed = set(require_candidate_backends(request.engine, model_ids, ctx.backend_registry))
+        no_holder = None
+        try:
+            allowed = set(require_candidate_backends(request.engine, model_ids, ctx.backend_registry))
+        except NoBackendHoldsAllModelsError as exc:
+            allowed = set()
+            no_holder = exc
+
+        fetchers = set()
         for c in live:
-            if c.backend_id not in allowed:
+            if c.backend_id in allowed:
+                continue
+            if c.backend.can_obtain_models(model_ids) is True:
+                fetchers.add(c.backend_id)
+
+        if no_holder is not None and not fetchers:
+            raise no_holder
+
+        for c in live:
+            if c.backend_id in allowed:
+                continue
+            if c.backend_id in fetchers:
+                c.needs_models = True
+                c.annotate("fetches the selected models first")
+            else:
                 c.drop("does not hold every selected model")
         return candidates
 

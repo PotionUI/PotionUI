@@ -150,6 +150,10 @@ def _by_identity(file_path: str, repo: ModelRepository) -> Optional[Model]:
     return repo.get_by_identity(model_type, parts[1], include_providers=False)
 
 
+def depot_relative_path(role: str, filename: str) -> str:
+    return f"{type_to_directory().get(role, role)}/{filename}"
+
+
 def resolve_bundle_entry(
     model: Model, repo: ModelRepository, locator: ModelLocator, digests: Optional[Any] = None
 ) -> ModelBundleEntryV1:
@@ -175,11 +179,10 @@ def resolve_bundle_entry(
         model.sha256, model.file_size = _ensure_digest_and_size(model, repo, locator, digests)
 
     role = model.model_type or "unknown"
-    directory = type_to_directory().get(role, role)
     return ModelBundleEntryV1(
         logical_id=f"{role}/{model.filename}",
         role=role,
-        relative_path=f"{directory}/{model.filename}",
+        relative_path=depot_relative_path(role, model.filename),
         digest=ContentDigest(algorithm=_DIGEST_ALGORITHM, hex=model.sha256),
         size_bytes=model.file_size,
     )

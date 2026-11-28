@@ -31,11 +31,13 @@ from src.features.generation.package_assembly import (
     build_processed_pipeline,
 )
 from src.features.generation.pipeline_builder import BuiltPipeline
+from src.features.models.availability_repository import model_availability_repo
 from src.features.remote_execution.model_bundle_builder import (
     ModelBundleResolutionError,
     build_model_bundle,
 )
 from src.features.remote_execution.model_bundle_staging import find_unstaged_entries
+from src.features.remote_execution.model_stager import ModelWaitCancelled
 from src.features.remote_execution.output_codec import decode_output, resolve_import_destination
 from src.features.remote_execution.policy import RemoteExecutionPolicy
 from src.features.remote_execution.records import (
@@ -105,6 +107,8 @@ class RemoteNativeBackend(BaseBackend):
         self._plugin_registry = None
         self._model_locator = None
         self._model_digests = None
+        self._model_stager = None
+        self._model_waits: Dict[str, asyncio.Event] = {}
         self._fingerprints: Dict[str, str] = {}
         self._owner = f"native-remote-backend:{backend_config.id}:{os.getpid()}"
         # Test-only seam: an httpx.AsyncBaseTransport (e.g. httpx.ASGITransport
@@ -120,6 +124,15 @@ class RemoteNativeBackend(BaseBackend):
 
     def bind_model_digests(self, *, digests) -> None:
         self._model_digests = digests
+
+    def bind_model_stager(self, *, stager) -> None:
+        self._model_stager = stager
+
+    def can_obtain_models(self, model_ids) -> bool:
+        if self._model_stager is None:
+            return False
+        missing = [m for m in model_ids if model_availability_repo.get(m, self.backend_id) is None]
+        return bool(missing) and self._model_stager.can_obtain(missing)
 
     def bind_remote_context(self, *, pipe_catalog, plugin_registry) -> None:
         """Give this backend the `PipeCatalog`/`PluginRegistry` it needs to
@@ -295,6 +308,10 @@ class RemoteNativeBackend(BaseBackend):
     async def cancel_generation(self, generation_id: str) -> bool:
         if generation_id not in self._active:
             return False
+        waiting = self._model_waits.get(generation_id)
+        if waiting is not None:
+            waiting.set()
+            return True
         try:
             result = await self._transport().cancel(generation_id)
         except WorkerTransportError as exc:
@@ -350,6 +367,7 @@ class RemoteNativeBackend(BaseBackend):
             )
 
         self._active.add(generation_id)
+        self._model_waits[generation_id] = asyncio.Event()
         asyncio.create_task(
             self._run(generation_id, pipeline_data.get('preset_id'), pipes, emit)
         )
@@ -372,6 +390,7 @@ class RemoteNativeBackend(BaseBackend):
             emit_from_worker(ErrorGenerationOutput(error=str(exc), error_code=getattr(exc, "error_code", None)))
         finally:
             self._active.discard(generation_id)
+            self._model_waits.pop(generation_id, None)
             emit(None)
 
     async def _dispatch(
@@ -482,16 +501,22 @@ class RemoteNativeBackend(BaseBackend):
             ))
             return
 
-        # Model sync is admin configuration, never a silent side effect of a
-        # user's generation - a generation that references a file the worker
-        # doesn't have fails fast, naming what's missing, instead of pushing
-        # it. See Admin -> Backends -> <name> -> Models.
         missing = await find_unstaged_entries(model_bundle, transport)
+        failures: List[str] = []
+        waiting = self._model_waits.get(generation_id)
+        if missing and waiting is not None and self._model_stager is not None and self._model_stager.enabled():
+            try:
+                failures = await self._model_stager.ensure(self.backend_id, missing, transport, emit, waiting)
+            except ModelWaitCancelled:
+                self._repository.apply_state(row.id, RemoteExecutionState.CANCELLED)
+                return
+            missing = await find_unstaged_entries(model_bundle, transport)
         if missing:
             backend_name = self.config.name or self.config.id
             filenames = ", ".join(Path(entry.relative_path).name for entry in missing)
+            reason = f" {'; '.join(failures)}." if failures else ""
             error_message = (
-                f"Models not present on worker '{backend_name}': {filenames}. "
+                f"Models not present on worker '{backend_name}': {filenames}.{reason} "
                 f"Sync them in Admin → Backends → {backend_name} → Models."
             )
             self._repository.apply_state(
@@ -500,6 +525,11 @@ class RemoteNativeBackend(BaseBackend):
             )
             emit(ErrorGenerationOutput(error=error_message))
             return
+
+        if waiting is not None and waiting.is_set():
+            self._repository.apply_state(row.id, RemoteExecutionState.CANCELLED)
+            return
+        self._model_waits.pop(generation_id, None)
 
         claimed = self._repository.claim_specific(row.id, self._owner, self._policy.lease_seconds)
         if claimed is None:

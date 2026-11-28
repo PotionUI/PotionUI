@@ -199,6 +199,7 @@ from src.features.llm.tools.governance import ToolGovernanceRepository, ToolGove
 from src.features.auth.repository import ExternalIdentityRepository
 from src.features.phrasebook import operations as phrasebook_operations
 from src.features.provisioning.monitor import ComputeStatusMonitor
+from src.features.remote_execution.model_stager import RemoteModelStager
 from src.features.remote_execution.transfers import RemotePushTracker
 from src.features.provisioning.operations import ComputeProvisioningJobs
 from src.features.provisioning.registry import ComputeProvisionerRegistry
@@ -1472,6 +1473,20 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     )
 
     backend_registry.bind_model_digests(model_index_manager.digests)
+
+    async def _reindex_remote_backend(backend_id: str) -> None:
+        backend = backend_registry.get_backend(backend_id)
+        if backend is not None:
+            await backend_model_indexer.index_backend(backend)
+
+    backend_registry.bind_model_stager(RemoteModelStager(
+        settings=settings,
+        model_repository=model_repository,
+        model_locator=model_locator,
+        downloads=download_queue,
+        push_tracker=remote_push_tracker,
+        index_backend=_reindex_remote_backend,
+    ))
 
     from src.features.models.progress_broadcast import IndexingProgressBroadcaster, indexing_is_active
     from src.platform.websocket.admin_connection_hub import admin_connection_hub as _indexing_hub

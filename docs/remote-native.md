@@ -396,25 +396,41 @@ than a single file digest) fails the dispatch immediately with an actionable
 re-index it, rather than hashing a multi-gigabyte checkpoint on the hot
 dispatch path or silently shipping a bundle nothing can verify.
 
-**Model sync is admin configuration, never a dispatch side effect.** Before
-`POST /v1/executions`, `RemoteNativeBackend._dispatch` only *checks* worker
-inventory - `model_bundle_staging.find_unstaged_entries` posts the bundle
-manifest to `POST /v1/models/inventory` and returns whatever the worker
-reports missing or mismatched. If anything comes back, dispatch fails
-immediately (`error_code="models_not_staged"`, no submit) naming the missing
-filenames and pointing at Admin -> Backends -> `<name>` -> Models; nothing is
-pushed. Pushing bytes onto a worker's depot happens only through that admin
-surface (`src/features/remote_execution/ops.py`,
-`POST /api/admin/remote-models/{backend_id}/push`), which reuses the same
-bundle-entry resolution `build_model_bundle` uses (`resolve_bundle_entry` -
-`ModelRepository.get_by_id`, hashing on demand) and streams to
-`POST /v1/models/{bundle_id}/{logical_id}` (`WorkerTransport.upload_model`).
-`stage_model_bundle` (the old inventory-then-push routine) still exists and
-backs the push op's upload loop; it is simply never called from dispatch
-anymore. Separately, the Downloads feature can send a download straight to a
-remote destination backend by handing the worker a resolved URL to pull
-(`POST /v1/models/fetch`, `src/features/downloads/worker.py`) - that path is
-unrelated to this admin sync surface. A pipeline referencing
+**A worker gets the models a generation needs by itself.** Before
+`POST /v1/executions`, `RemoteNativeBackend._dispatch` checks worker inventory
+- `model_bundle_staging.find_unstaged_entries` posts the bundle manifest to
+`POST /v1/models/inventory` and returns whatever the worker reports missing or
+mismatched. When something is missing and the system setting
+`remote.auto_fetch_models` is on (the default), `RemoteModelStager`
+(`src/features/remote_execution/model_stager.py`) gets each missing file onto
+the worker, and the generation shows "Getting models onto the remote GPU" until
+they have all arrived. For every file it first asks the worker to download it
+from its original source: the model's recorded provider URL is handed to the
+Downloads queue with the worker as destination, so the worker pulls it at
+data-centre speed (`POST /v1/models/fetch`, `src/features/downloads/worker.py`)
+and checks it against the local digest. When the model has no recorded source
+(a hand-copied file), or the fetch fails or arrives with a different digest,
+the local file is pushed instead (`stage_model_bundle`, streamed to
+`POST /v1/models/{bundle_id}/{logical_id}`). Several generations needing the
+same file on the same worker share one transfer, and a download already
+running for that file in Downloads is joined rather than repeated. Transfers
+started this way are registered with `RemotePushTracker`, so a rented pod that
+is receiving models is never stopped as idle. Cancelling a generation that is
+waiting for models stops the waiting at once; the transfer carries on for
+other jobs. If a file cannot be obtained either way, the generation fails
+(`error_code="models_not_staged"`, no submit) naming the filenames and
+pointing at Admin -> Backends -> `<name>` -> Models, where the admin can still
+push by hand (`src/features/remote_execution/ops.py`,
+`POST /api/admin/remote-models/{backend_id}/push`). With
+`remote.auto_fetch_models` off, nothing is fetched or pushed at dispatch and a
+missing model fails immediately as before.
+
+Routing follows the same rule: a remote worker that lacks a selected model but
+can obtain it (the setting is on, and the model has a recorded source or a
+local file) stays eligible in `ModelAvailability`, marked as needing models.
+Among otherwise equally loaded backends the ones that already hold everything
+are preferred, so the fetching worker takes the job only when the others are
+busier. A pipeline referencing
 an HF-layout directory model still cannot dispatch (see below) -
 `build_model_bundle`/`resolve_bundle_entry` refuse it before a manifest is
 ever built, and `RemoteNativeBackend` turns that refusal into a failed

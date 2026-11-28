@@ -212,7 +212,11 @@ def resolve_form_model_refs(form_data: Any, backend: Any, locator: ModelLocator)
             except ModelFileUnavailable as exc:
                 raise ModelRefNotAvailableError(_describe_unavailable(model_id, exc)) from exc
         elif indexed:
-            missing.append(model_id)
+            obtainable = _obtainable_ref(model_id, backend)
+            if obtainable is None:
+                missing.append(model_id)
+            else:
+                refs[model_id] = obtainable
         else:
             fallback = _fallback_ref(model_id, locator)
             if fallback is None:
@@ -254,6 +258,20 @@ def resolve_form_model_refs(form_data: Any, backend: Any, locator: ModelLocator)
         f"[FORM_REFS] Resolved {len(refs)} model reference(s) for backend '{backend_id}'"
     )
     return resolved
+
+
+def _obtainable_ref(model_id: str, backend: Any) -> Optional[str]:
+    can_obtain = getattr(backend, "can_obtain_models", None)
+    if can_obtain is None or can_obtain([model_id]) is not True:
+        return None
+
+    from src.features.models.repository import model_repo
+    from src.features.remote_execution.model_bundle_builder import depot_relative_path
+
+    model = model_repo.get_by_id(model_id, include_providers=False, include_tags=False)
+    if model is None:
+        return None
+    return backend.resolve_model(model_id, depot_relative_path(model.model_type or "unknown", model.filename))
 
 
 def _describe_conflict(model_id: str, row) -> str:

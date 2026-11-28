@@ -321,3 +321,33 @@ def test_a_model_without_a_type_is_refused_by_name(repo, typed_models):
 
     assert "'mystery.safetensors' needs a type" in str(raised.value)
     repo.get.assert_not_called()
+
+
+@patch.object(fr, "model_availability_repo")
+def test_indexed_backend_that_can_obtain_a_missing_model_gets_its_depot_relative_ref(repo):
+    repo.any_indexed.return_value = True
+    repo.get.return_value = None
+    backend = _backend("remote")
+    backend.can_obtain_models = Mock(return_value=True)
+
+    with patch("src.features.models.repository.model_repo") as mr:
+        mr.undefined_filenames.return_value = {}
+        mr.get_by_id.return_value = type("M", (), {"filename": "dit.safetensors", "model_type": "checkpoint"})()
+        resolved = fr.resolve_form_model_refs({"checkpoint": fr.make_model_ref("m1")}, backend, Mock())
+
+    assert resolved["checkpoint"] == "checkpoints/dit.safetensors"
+    backend.can_obtain_models.assert_called_once_with(["m1"])
+
+
+@patch.object(fr, "model_availability_repo")
+def test_indexed_backend_that_cannot_obtain_a_missing_model_still_raises(repo):
+    repo.any_indexed.return_value = True
+    repo.get.return_value = None
+    backend = _backend("remote")
+    backend.can_obtain_models = Mock(return_value=False)
+
+    with patch("src.features.models.repository.model_repo") as mr:
+        mr.undefined_filenames.return_value = {}
+        mr.get_by_id.return_value = type("M", (), {"filename": "dit.safetensors", "model_type": "checkpoint"})()
+        with pytest.raises(fr.ModelRefNotAvailableError):
+            fr.resolve_form_model_refs({"checkpoint": fr.make_model_ref("m1")}, backend, Mock())

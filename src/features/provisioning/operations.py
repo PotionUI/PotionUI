@@ -308,6 +308,7 @@ class ComputeProvisioningJobs:
 
         backend.base_url = result.base_url
         backend.worker_token = result.worker_token
+        backend.tls_certificate = result.tls_certificate
         backend.enabled = True
         await self._backend_registry.update_backend(row.backend_id, backend)
 
@@ -410,7 +411,7 @@ async def provision_compute(
     return row
 
 
-_CLONE_IDENTITY_FIELDS = frozenset({"id", "name", "base_url", "worker_token", "enabled"})
+_CLONE_IDENTITY_FIELDS = frozenset({"id", "name", "base_url", "worker_token", "tls_certificate", "enabled"})
 _TRAILING_NUMBER = re.compile(r"^(.*\S)\s+\d+$")
 
 
@@ -657,6 +658,7 @@ async def terminate_compute(
         if backend is not None:
             backend.base_url = ""
             backend.worker_token = ""
+            backend.tls_certificate = None
             backend.enabled = False
             await backend_registry.update_backend(row.backend_id, backend)
 

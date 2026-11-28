@@ -110,6 +110,7 @@ class ProvisionResult:
     worker_token: str
     ready: bool
     resource_ref: Optional[str] = None
+    tls_certificate: Optional[str] = None
 
 
 @dataclass(frozen=True)

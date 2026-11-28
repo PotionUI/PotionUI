@@ -195,6 +195,7 @@ class RemoteNativeBackend(BaseBackend):
             connect_timeout=self.config.connect_timeout_seconds,
             request_timeout=self.config.request_timeout_seconds,
             transport=self._transport_override,
+            tls_certificate=self.config.tls_certificate,
         )
 
     # -- health / info ------------------------------------------------------

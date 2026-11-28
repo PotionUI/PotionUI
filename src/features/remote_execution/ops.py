@@ -1,11 +1,11 @@
 """Admin operations for pushing the host's model files onto a `native.remote`
 worker's depot - Admin -> Backends -> <name> -> Models.
 
-Model sync is admin configuration, never a silent side effect of a user's
-generation: `RemoteNativeBackend._dispatch` only ever *checks* worker
-inventory (`model_bundle_staging.find_unstaged_entries`) and fails fast when
-something is missing; pushing bytes onto a worker's depot happens only
-through the operations here, admin-triggered.
+Model sync is admin-triggered through the operations here. A generation only
+*checks* worker inventory (`model_bundle_staging.find_unstaged_entries`); when
+something is missing it fails fast, unless the `remote.auto_fetch_models`
+setting is on, in which case `RemoteModelStager` gets the models onto the
+worker first.
 """
 
 from __future__ import annotations
@@ -65,6 +65,7 @@ def transport_for(
         connect_timeout=config.connect_timeout_seconds,
         request_timeout=config.request_timeout_seconds,
         transport=transport_override,
+        tls_certificate=config.tls_certificate,
     )
 
 

@@ -111,6 +111,7 @@ class RemoteExecutionReconciler:
         transport = WorkerTransport(
             config.base_url, config.worker_token,
             connect_timeout=self._event_pull_timeout, request_timeout=self._event_pull_timeout,
+            tls_certificate=config.tls_certificate,
         )
         applied = 0
         async for event in transport.stream_events(row.id, after=row.event_cursor):

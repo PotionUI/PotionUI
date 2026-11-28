@@ -33,6 +33,7 @@ from src.features.provisioning.contracts import (
     ProvisionResult,
 )
 from src.features.provisioning.hooks import COMPUTE_HOOKS
+from src.platform.security.worker_tls import WorkerTls, generate_worker_tls, worker_ssl_context
 
 __all__ = [
     "COMPUTE_STATES",
@@ -59,4 +60,7 @@ __all__ = [
     "ProvisionRequest",
     "ProvisionResult",
     "COMPUTE_HOOKS",
+    "WorkerTls",
+    "generate_worker_tls",
+    "worker_ssl_context",
 ]

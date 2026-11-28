@@ -12,6 +12,8 @@ choosing ``POTIONUI_WORKER_HOST``.
 
 import logging
 import os
+import tempfile
+from pathlib import Path
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -37,11 +39,13 @@ if __name__ == "__main__":
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
-    uvicorn.run(
-        app,
-        host=_config.host,
-        port=_config.port,
-        reload=False,
-        workers=1,
-        log_level="info",
-    )
+    with tempfile.TemporaryDirectory(prefix="potionui-worker-tls-") as tls_directory:
+        uvicorn.run(
+            app,
+            host=_config.host,
+            port=_config.port,
+            reload=False,
+            workers=1,
+            log_level="info",
+            **_config.tls_server_options(Path(tls_directory)),
+        )

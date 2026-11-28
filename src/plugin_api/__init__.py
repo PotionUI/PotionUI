@@ -119,6 +119,9 @@ from src.plugin_api.compute import (
     ComputeStatus,
     ProvisionRequest,
     ProvisionResult,
+    WorkerTls,
+    generate_worker_tls,
+    worker_ssl_context,
 )
 
 # Contributing a pipe, and the outputs it emits while it runs.
@@ -470,6 +473,9 @@ __all__ = [
     "ComputeStatus",
     "ProvisionRequest",
     "ProvisionResult",
+    "WorkerTls",
+    "generate_worker_tls",
+    "worker_ssl_context",
     # Pipes
     "AudioGenerationOutput",
     "BasePipe",

@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ssl
 from pathlib import Path
 from typing import AsyncIterator, Callable, List, Optional
 
 import httpx
 
 from src.platform.http.tls import client_ssl_context
+from src.platform.security.worker_tls import worker_ssl_context
 from src.platform.worker_protocol import (
     ArtifactRefV1,
     ExecutionPackageV1,
@@ -85,6 +87,10 @@ def _gateway_answered_for_a_down_worker(resp: httpx.Response) -> bool:
     return "json" not in content_type.split(";", 1)[0].strip().lower()
 
 
+class WorkerTlsConfigError(WorkerProtocolError):
+    pass
+
+
 class ArtifactVerificationError(WorkerTransportError):
     """A downloaded artifact's bytes don't match its `ArtifactRefV1`."""
 
@@ -104,6 +110,19 @@ class SubmitResponse:
         self.detail = detail
 
 
+def _pinned_verify(base_url: str, tls_certificate: Optional[str]) -> Optional[ssl.SSLContext]:
+    if not tls_certificate:
+        return None
+    if not base_url.lower().startswith("https://"):
+        raise WorkerTlsConfigError(
+            "This worker is pinned to a TLS certificate but its URL is not https://; "
+            "refusing to send the worker token over a connection that is not encrypted"
+        )
+    try:
+        return worker_ssl_context(tls_certificate)
+    except ssl.SSLError as exc:
+        raise WorkerTlsConfigError("The pinned worker TLS certificate is not a valid PEM certificate") from exc
+
 class WorkerTransport:
     """One configured worker, reached with a bearer token."""
 
@@ -115,8 +134,10 @@ class WorkerTransport:
         connect_timeout: float = 10.0,
         request_timeout: float = 60.0,
         transport: Optional[httpx.AsyncBaseTransport] = None,
+        tls_certificate: Optional[str] = None,
     ):
         self._base_url = base_url.rstrip("/")
+        self._verify = _pinned_verify(self._base_url, tls_certificate)
         self._headers = {"Authorization": f"Bearer {token}"}
         self._timeout = httpx.Timeout(request_timeout, connect=connect_timeout)
         self._connect_timeout = connect_timeout
@@ -130,7 +151,7 @@ class WorkerTransport:
         return f"{self._base_url}{path}"
 
     def _client(self, *, timeout: httpx.Timeout) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=timeout, transport=self._transport, verify=client_ssl_context())
+        return httpx.AsyncClient(timeout=timeout, transport=self._transport, verify=self._verify if self._verify is not None else client_ssl_context())
 
     async def handshake(self) -> WorkerInfoV1:
         try:

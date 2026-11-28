@@ -23,6 +23,7 @@ from src.features.backends.backend_config import NATIVE_REMOTE_DRIVER
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning.contracts import (
     STATE_FAILED,
+    STATE_MISSING,
     STATE_PROVISIONING,
     STATE_RUNNING,
     STATE_STARTING,
@@ -86,6 +87,10 @@ class BackendAlreadyProvisionedError(ValueError):
     live `ProvisionedCompute` row (anything but `failed`) - re-provisioning
     must go through that row (stop/terminate it first), not create a second
     link onto the same backend."""
+
+
+class ComputeNameInUseError(ValueError):
+    pass
 
 
 class ComputeNotStartableError(ValueError):
@@ -366,13 +371,23 @@ async def provision_compute(
                 "stop or terminate it before provisioning again"
             )
 
+    resolved_profile_name = profile_name or backend.name
+    for other in repository.list_all():
+        if other.backend_id == backend_id or other.profile_name != resolved_profile_name:
+            continue
+        if other.status == STATE_MISSING or (other.status == STATE_FAILED and not other.handle):
+            continue
+        raise ComputeNameInUseError(
+            f"Another backend already uses the name '{resolved_profile_name}' for its rented compute - "
+            "pick a different name"
+        )
+
     descriptors = await provisioner.describe_fields(values)
     _validate_values(descriptors, values)
 
     if existing is not None:
         repository.delete(existing.id)
 
-    resolved_profile_name = profile_name or backend.name
     row = repository.create(
         provider_id=provider_id,
         handle="",

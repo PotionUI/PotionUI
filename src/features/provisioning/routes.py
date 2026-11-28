@@ -19,6 +19,7 @@ from src.features.provisioning.dto import ProviderFieldsRequest, ProvisionComput
 from src.features.provisioning.operations import (
     BackendAlreadyProvisionedError,
     BackendNotFoundError,
+    ComputeNameInUseError,
     ComputeNotStartableError,
     ComputeProvisioningJobs,
     InvalidProvisionValuesError,
@@ -123,6 +124,8 @@ class ProvisioningController(BaseController):
             return self.error_api_response(error="not_a_remote_backend", message=str(e))
         except BackendAlreadyProvisionedError as e:
             return self.error_api_response(error="backend_already_provisioned", message=str(e))
+        except ComputeNameInUseError as e:
+            return self.error_api_response(error="compute_name_in_use", message=str(e))
         except InvalidProvisionValuesError as e:
             return self.error_api_response(error="invalid_values", message=str(e))
         except ComputeProvisionerError as e:

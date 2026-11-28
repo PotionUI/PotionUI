@@ -35,6 +35,7 @@ from src.features.provisioning.contracts import (
 from src.features.provisioning.operations import (
     BackendAlreadyProvisionedError,
     BackendNotFoundError,
+    ComputeNameInUseError,
     ComputeNotStartableError,
     ComputeProvisioningJobs,
     InvalidProvisionValuesError,
@@ -431,6 +432,80 @@ async def test_provision_compute_profile_name_defaults_to_backend_name():
 
     assert row.profile_name == "RunPod A100"
     assert c.provisioner.provisioned[0].profile_name == "RunPod A100"
+
+
+async def test_provision_compute_rejects_a_name_another_backend_already_uses():
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1", name="Pod")
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-2", name="Pod")
+    await c.provision_and_wait(backend_id="remote-1")
+
+    with pytest.raises(ComputeNameInUseError) as excinfo:
+        await c.provision(backend_id="remote-2")
+
+    assert "pick a different name" in str(excinfo.value)
+    assert c.repository.get_by_backend_id("remote-2") is None
+    assert len(c.provisioner.provisioned) == 1
+
+
+async def test_provision_compute_rejects_an_explicit_name_another_backend_uses():
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1", name="One")
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-2", name="Two")
+    await c.provision_and_wait(backend_id="remote-1")
+
+    with pytest.raises(ComputeNameInUseError):
+        await c.provision(backend_id="remote-2", profile_name="One")
+
+
+async def test_provision_compute_allows_distinct_names_on_two_backends():
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1", name="One")
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-2", name="Two")
+
+    first = await c.provision_and_wait(backend_id="remote-1")
+    second = await c.provision_and_wait(backend_id="remote-2")
+
+    assert {first.profile_name, second.profile_name} == {"One", "Two"}
+    assert first.status == second.status == "running"
+
+
+async def test_provision_compute_same_backend_failed_row_keeps_its_name():
+    c = Collaborators(_FailingProvisioner())
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1", name="Pod")
+    await c.provision_and_wait(backend_id="remote-1")
+
+    c.registry._provisioners["fake"] = FakeProvisioner()
+    row = await c.provision_and_wait(backend_id="remote-1")
+
+    assert row.status == "running"
+    assert row.profile_name == "Pod"
+
+
+@pytest.mark.parametrize("state", ["missing", "failed"])
+async def test_provision_compute_name_is_released_when_the_other_compute_is_gone(state):
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1", name="Pod")
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-2", name="Pod")
+    first = await c.provision_and_wait(backend_id="remote-1")
+    c.repository.update_handle(first.id, "" if state == "failed" else first.handle)
+    c.repository.update_status(first.id, state)
+
+    row = await c.provision_and_wait(backend_id="remote-2")
+
+    assert row.status == "running"
+    assert row.profile_name == "Pod"
+
+
+async def test_provision_compute_name_stays_held_by_a_failed_row_that_kept_a_handle():
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1", name="Pod")
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-2", name="Pod")
+    first = await c.provision_and_wait(backend_id="remote-1")
+    c.repository.update_status(first.id, "failed")
+
+    with pytest.raises(ComputeNameInUseError):
+        await c.provision(backend_id="remote-2")
 
 
 async def test_provision_compute_unknown_provider_raises():

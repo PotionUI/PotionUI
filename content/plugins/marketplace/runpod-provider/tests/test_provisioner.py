@@ -870,3 +870,73 @@ async def test_terminate_removes_the_pod_record(provisioner, resources, repo):
     await provisioner.terminate("prof-1")
 
     assert resources.get("prof-1", "pod") is None
+
+
+async def test_values_for_another_attaches_the_volume_recorded_for_the_source(provisioner, resources):
+    resources.record("prof-1", "network_volume", "vol-source", meta={"data_center_id": "EU-NL-1"})
+
+    values = await provisioner.values_for_another(
+        "prof-1",
+        {
+            "gpu_type_id": "NVIDIA GeForce RTX 4090",
+            "network_volume": NETWORK_VOLUME_CREATE,
+            "volume_size_gb": 100,
+            "data_center_id": "",
+        },
+    )
+
+    assert values == {
+        "gpu_type_id": "NVIDIA GeForce RTX 4090",
+        "network_volume": "vol-source",
+        "data_center_id": "EU-NL-1",
+    }
+
+
+async def test_values_for_another_treats_a_missing_volume_choice_as_create_new(provisioner, resources):
+    resources.record("prof-1", "network_volume", "vol-source", meta={"data_center_id": "EU-NL-1"})
+
+    values = await provisioner.values_for_another("prof-1", {"gpu_type_id": "NVIDIA GeForce RTX 4090"})
+
+    assert values["network_volume"] == "vol-source"
+
+
+async def test_values_for_another_keeps_an_explicit_volume_id(provisioner, resources):
+    resources.record("prof-1", "network_volume", "vol-recorded", meta={"data_center_id": "EU-NL-1"})
+    submitted = {"gpu_type_id": "NVIDIA GeForce RTX 4090", "network_volume": "vol-chosen", "data_center_id": "US-TX-3"}
+
+    assert await provisioner.values_for_another("prof-1", submitted) == submitted
+
+
+async def test_values_for_another_keeps_no_persistent_storage(provisioner, resources):
+    resources.record("prof-1", "network_volume", "vol-recorded", meta={"data_center_id": "EU-NL-1"})
+    submitted = {"gpu_type_id": "NVIDIA GeForce RTX 4090", "network_volume": NETWORK_VOLUME_NONE}
+
+    assert await provisioner.values_for_another("prof-1", submitted) == submitted
+
+
+async def test_values_for_another_refuses_when_no_volume_was_recorded(provisioner):
+    with pytest.raises(ComputeProvisionerError, match="prof-1"):
+        await provisioner.values_for_another(
+            "prof-1", {"gpu_type_id": "NVIDIA GeForce RTX 4090", "network_volume": NETWORK_VOLUME_CREATE}
+        )
+
+
+async def test_the_clone_provisions_onto_the_source_volume_under_its_own_name(provisioner, resources, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-source", name="models", size_gb=100, data_center_id="EU-NL-1")
+    ]
+    resources.record("prof-1", "network_volume", "vol-source", meta={"data_center_id": "EU-NL-1"})
+    values = await provisioner.values_for_another(
+        "prof-1", {"gpu_type_id": "NVIDIA GeForce RTX 4090", "network_volume": NETWORK_VOLUME_CREATE}
+    )
+
+    descriptors = await provisioner.describe_fields(values)
+    assert {d.key for d in descriptors} == {"gpu_type_id", "network_volume", "data_center_id"}
+    await provisioner.provision(ProvisionRequest(profile_name="prof-2", values=values), _noop_report)
+
+    client = FakeRunPodClient.instances[-1]
+    assert client.create_network_volume_calls == []
+    assert client.create_pod_calls[-1]["network_volume_id"] == "vol-source"
+    assert client.create_pod_calls[-1]["data_center_ids"] == ["EU-NL-1"]
+    assert resources.get("prof-2", "network_volume").runpod_id == "vol-source"

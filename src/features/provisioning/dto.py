@@ -25,6 +25,10 @@ class ProvisionComputeRequest(BaseModel):
     values: Dict[str, Any] = Field(default_factory=dict)
 
 
+class CloneComputeRequest(BaseModel):
+    name: Optional[str] = None
+
+
 class ProviderFieldsRequest(BaseModel):
     """Body for `POST providers/{id}/fields`. `values` is whatever the form
     has been filled in with so far (possibly partial, possibly empty) - a

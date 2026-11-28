@@ -26,10 +26,12 @@ class ProvisionedCompute:
     progress: List[Dict[str, Any]] = field(default_factory=list)  # Bring-up timeline: {stage, message, percent, at}
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    submitted_values: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_row(cls, row) -> "ProvisionedCompute":
         raw_progress = row_get(row, "progress")
+        raw_values = row_get(row, "submitted_values")
         return cls(
             id=row["id"],
             provider_id=row["provider_id"],
@@ -46,6 +48,7 @@ class ProvisionedCompute:
             progress=json.loads(raw_progress) if raw_progress else [],
             created_at=dt_column(row_get(row, "created_at")),
             updated_at=dt_column(row_get(row, "updated_at")),
+            submitted_values=json.loads(raw_values) if raw_values else {},
         )
 
     def to_dict(self) -> dict:

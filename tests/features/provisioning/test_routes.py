@@ -73,6 +73,7 @@ GATED = [
     ("post", "/api/admin/provisioning/row-1/stop", None),
     ("post", "/api/admin/provisioning/row-1/start", None),
     ("post", "/api/admin/provisioning/row-1/terminate", None),
+    ("post", "/api/admin/provisioning/row-1/clone", None),
 ]
 
 
@@ -334,3 +335,112 @@ def _seed_remote_backend_sync(backend_registry, **kwargs):
     import asyncio
 
     asyncio.run(_seed_remote_backend(backend_registry, **kwargs))
+
+
+def _running_source_client(provisioner=None):
+    app, provisioner, repository, backend_registry = _make_client(provisioner=provisioner)
+    app.dependency_overrides[get_current_active_user] = lambda: _user(AccountType.ADMIN)
+    _seed_remote_backend_sync(backend_registry, backend_id="remote-1", name="RunPod A100")
+    return app, provisioner, repository, backend_registry
+
+
+def _provision_source(client, backend_registry):
+    row_id = client.post(
+        "/api/admin/provisioning",
+        json={"provider_id": "fake", "backend_id": "remote-1", "values": {"gpu_type_id": "fake-gpu"}},
+    ).json()["data"]["id"]
+    _wait_until_enabled(backend_registry, "remote-1")
+    return row_id
+
+
+def test_clone_without_a_body_rents_a_new_backend_with_a_derived_name():
+    app, provisioner, repository, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+
+        response = client.post(f"/api/admin/provisioning/{source_id}/clone")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["success"] is True
+        data = body["data"]
+        assert data["id"] != source_id
+        assert data["status"] == "provisioning"
+        assert data["backend_id"] != "remote-1"
+        assert data["profile_name"] == "RunPod A100 2"
+        clone_backend = backend_registry.backend_config_store.get_backend(data["backend_id"])
+        assert clone_backend.name == "RunPod A100 2"
+        _wait_until_enabled(backend_registry, data["backend_id"])
+        assert provisioner.provisioned[-1].values == {"gpu_type_id": "fake-gpu"}
+
+
+def test_clone_with_a_name_uses_it():
+    app, _, _, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+
+        data = client.post(f"/api/admin/provisioning/{source_id}/clone", json={"name": "Second pod"}).json()["data"]
+
+        assert data["profile_name"] == "Second pod"
+        _wait_until_enabled(backend_registry, data["backend_id"])
+
+
+def test_clone_unknown_row_reports_not_found():
+    app, *_ = _running_source_client()
+
+    with TestClient(app) as client:
+        body = client.post("/api/admin/provisioning/nope/clone").json()
+
+    assert body["success"] is False
+    assert body["error"] == "not_found"
+
+
+def test_clone_with_a_name_already_in_use_is_reported_and_leaves_no_backend():
+    app, _, _, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+        before = len(backend_registry.backend_config_store.get_backends())
+
+        body = client.post(f"/api/admin/provisioning/{source_id}/clone", json={"name": "RunPod A100"}).json()
+
+        assert body["success"] is False
+        assert body["error"] == "compute_name_in_use"
+        assert len(backend_registry.backend_config_store.get_backends()) == before
+
+
+def test_clone_of_compute_that_does_not_exist_is_a_409():
+    app, _, repository, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+        repository.get_by_id(source_id).status = "missing"
+
+        response = client.post(f"/api/admin/provisioning/{source_id}/clone")
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["error"] == "not_cloneable"
+
+
+def test_clone_provider_failure_is_reported_and_leaves_no_backend():
+    class _RejectsCloneProvisioner(FakeProvisioner):
+        async def describe_fields(self, values=None):
+            if values and values.get("rent_again"):
+                raise ComputeProvisionerError("RunPod API error 401: RunPod API key was rejected")
+            return await super().describe_fields(values)
+
+    app, _, repository, backend_registry = _running_source_client(_RejectsCloneProvisioner())
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+        repository.get_by_id(source_id).submitted_values = {"gpu_type_id": "fake-gpu", "rent_again": True}
+        before = len(backend_registry.backend_config_store.get_backends())
+
+        body = client.post(f"/api/admin/provisioning/{source_id}/clone").json()
+
+        assert body["success"] is False
+        assert body["error"] == "provision_failed"
+        assert "rejected" in body["message"]
+        assert len(backend_registry.backend_config_store.get_backends()) == before

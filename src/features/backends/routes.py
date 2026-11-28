@@ -1,4 +1,3 @@
-import uuid
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Dict, Any, List, Optional
 from fastapi import APIRouter, Depends, Query
@@ -14,6 +13,7 @@ from src.features.backends.dto import (
     BackendUpdateRequest,
     EngineFlagsRequest,
 )
+from src.features.backends import backend_lifecycle
 from src.features.backends.backend_registry import BackendRegistry
 from src.platform.settings.settings import Settings
 from src.platform.plugins.runtime_registries import get_global_plugin_registry
@@ -247,31 +247,7 @@ class BackendController(BaseController):
     )
     async def create_backend(self, backend_data: Dict[str, Any]) -> APIResponse:
         """Create a new backend configuration"""
-        if 'id' not in backend_data or not backend_data['id']:
-            backend_data['id'] = str(uuid.uuid4())
-
-        plugin_registry = get_global_plugin_registry()
-        if plugin_registry and plugin_registry.hook_chain:
-            context, _ = plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.before_create,
-                initial_data={"backend_data": backend_data}
-            )
-            backend_data = context.get("backend_data", backend_data)
-
-        backend_config = self.backend_config_store.validate_backend_config(backend_data)
-
-        if backend_config.enabled and not backend_config.is_configured():
-            backend_config.enabled = False
-
-        self.backend_config_store.add_backend(backend_config)
-
-        await self.backend_registry.refresh_backends()
-
-        if plugin_registry and plugin_registry.hook_chain:
-            plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.after_create,
-                initial_data={"backend_config": backend_config.model_dump()}
-            )
+        backend_config = await backend_lifecycle.create_backend(self.backend_registry, backend_data)
 
         self.logger.info(f"Created backend: {backend_config.id}")
         return self.success_response(
@@ -339,22 +315,7 @@ class BackendController(BaseController):
     )
     async def delete_backend(self, backend_id: str) -> APIResponse:
         """Delete a backend configuration"""
-        plugin_registry = get_global_plugin_registry()
-        if plugin_registry and plugin_registry.hook_chain:
-            plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.before_delete,
-                initial_data={"backend_id": backend_id}
-            )
-
-        self.backend_config_store.remove_backend(backend_id)
-
-        await self.backend_registry.refresh_backends()
-
-        if plugin_registry and plugin_registry.hook_chain:
-            plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.after_delete,
-                initial_data={"backend_id": backend_id}
-            )
+        await backend_lifecycle.delete_backend(self.backend_registry, backend_id)
 
         self.logger.info(f"Deleted backend: {backend_id}")
         return self.success_response(message=f"Backend '{backend_id}' deleted successfully")

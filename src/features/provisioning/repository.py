@@ -27,6 +27,7 @@ class ProvisionedComputeRepository:
         region: Optional[str] = None,
         created_by: Optional[str] = None,
         status_detail: Optional[str] = None,
+        submitted_values: Optional[Dict[str, Any]] = None,
     ) -> ProvisionedCompute:
         row_id = generate_ulid()
         with get_cursor() as cursor:
@@ -34,12 +35,13 @@ class ProvisionedComputeRepository:
                 """
                 INSERT INTO provisioned_compute (
                     id, provider_id, handle, profile_name, status, backend_id,
-                    resource_ref, gpu_type_id, region, created_by, status_detail, progress
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]')
+                    resource_ref, gpu_type_id, region, created_by, status_detail, progress, submitted_values
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)
                 """,
                 (
                     row_id, provider_id, handle, profile_name, status, backend_id,
                     resource_ref, gpu_type_id, region, created_by, status_detail,
+                    json.dumps(submitted_values) if submitted_values else None,
                 ),
             )
         return self.get_by_id(row_id)

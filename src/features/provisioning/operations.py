@@ -16,9 +16,11 @@ provisioner's `start()`, with the row in `starting`.
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from src.features.backends import backend_lifecycle
 from src.features.backends.backend_config import NATIVE_REMOTE_DRIVER
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning.contracts import (
@@ -90,6 +92,10 @@ class BackendAlreadyProvisionedError(ValueError):
 
 
 class ComputeNameInUseError(ValueError):
+    pass
+
+
+class ComputeNotCloneableError(ValueError):
     pass
 
 
@@ -398,9 +404,88 @@ async def provision_compute(
         gpu_type_id=values.get("gpu_type_id"),
         region=values.get("region"),
         created_by=created_by,
+        submitted_values=dict(values),
     )
     jobs.start(row.id, provisioner, ProvisionRequest(profile_name=resolved_profile_name, values=values))
     return row
+
+
+_CLONE_IDENTITY_FIELDS = frozenset({"id", "name", "base_url", "worker_token", "enabled"})
+_TRAILING_NUMBER = re.compile(r"^(.*\S)\s+\d+$")
+
+
+def _taken_names(repository: ProvisionedComputeRepository, backend_registry: BackendRegistry) -> set:
+    names = {backend.name for backend in backend_registry.backend_config_store.get_backends()}
+    for row in repository.list_all():
+        if row.status == STATE_MISSING or (row.status == STATE_FAILED and not row.handle):
+            continue
+        names.add(row.profile_name)
+    return names
+
+
+def _derive_clone_name(source_name: str, taken: set) -> str:
+    match = _TRAILING_NUMBER.match(source_name)
+    base = match.group(1) if match else source_name
+    number = 2
+    while f"{base} {number}" in taken:
+        number += 1
+    return f"{base} {number}"
+
+
+async def clone_compute(
+    registry: ComputeProvisionerRegistry,
+    repository: ProvisionedComputeRepository,
+    backend_registry: BackendRegistry,
+    jobs: ComputeProvisioningJobs,
+    row_id: str,
+    *,
+    name: Optional[str] = None,
+    created_by: Optional[str] = None,
+) -> ProvisionedCompute:
+    source = _get_row(repository, row_id)
+    if not source.handle or source.status == STATE_MISSING:
+        raise ComputeNotCloneableError(
+            f"Provisioned compute '{row_id}' is '{source.status}' and has no compute to copy - "
+            "only compute that exists at the provider can be rented again"
+        )
+    provisioner = _get_provisioner(registry, source.provider_id)
+
+    values = dict(source.submitted_values)
+    if not values:
+        if not source.gpu_type_id:
+            raise ComputeNotCloneableError(
+                "This compute was rented before the app remembered its options - "
+                "rent it once from the form instead"
+            )
+        values = {"gpu_type_id": source.gpu_type_id}
+    values = await provisioner.values_for_another(source.handle, values)
+
+    source_backend = _get_target_backend(backend_registry, source.backend_id or "")
+    taken = _taken_names(repository, backend_registry)
+    if name:
+        if name in taken:
+            raise ComputeNameInUseError(f"The name '{name}' is already in use - pick a different name")
+        clone_name = name
+    else:
+        clone_name = _derive_clone_name(source_backend.name, taken)
+
+    backend_data = source_backend.model_dump(exclude=_CLONE_IDENTITY_FIELDS)
+    backend_data["name"] = clone_name
+    created = await backend_lifecycle.create_backend(backend_registry, backend_data)
+    try:
+        return await provision_compute(
+            registry,
+            repository,
+            backend_registry,
+            jobs,
+            provider_id=source.provider_id,
+            backend_id=created.id,
+            values=values,
+            created_by=created_by,
+        )
+    except (Exception, asyncio.CancelledError):
+        await backend_lifecycle.delete_backend(backend_registry, created.id)
+        raise
 
 
 async def refresh_status(

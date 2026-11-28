@@ -391,6 +391,22 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             ],
         )
 
+    async def values_for_another(self, handle: str, values: Dict[str, Any]) -> Dict[str, Any]:
+        if (values.get("network_volume") or NETWORK_VOLUME_CREATE) != NETWORK_VOLUME_CREATE:
+            return values
+        record = self._resources.get(handle, "network_volume")
+        if record is None:
+            raise ComputeProvisionerError(
+                f"No network volume is recorded for '{handle}', so a second pod cannot share it. "
+                "Rent from the form and choose the volume to attach."
+            )
+        cloned = {key: value for key, value in values.items() if key != "volume_size_gb"}
+        cloned["network_volume"] = record.runpod_id
+        data_center_id = record.meta.get("data_center_id")
+        if data_center_id:
+            cloned["data_center_id"] = data_center_id
+        return cloned
+
     async def provision(self, request: ProvisionRequest, report: ProgressReporter) -> ProvisionResult:
         settings = self._require_api_key()
 

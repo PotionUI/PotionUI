@@ -20,6 +20,28 @@ class ProvisionedComputeRepositoryTestBase(PersistenceTestBase):
 
 
 class TestCreateAndRead(ProvisionedComputeRepositoryTestBase):
+    def test_submitted_values_round_trip(self):
+        values = {"gpu_type_id": "fake-gpu", "network_volume": "vol-1", "volume_size_gb": 50}
+        row = self.repo.create(
+            provider_id="fake", handle="prof-1", profile_name="prof-1", status="running",
+            submitted_values=values,
+        )
+
+        self.assertEqual(self.repo.get_by_id(row.id).submitted_values, values)
+        self.assertEqual(self.repo.list_all()[0].submitted_values, values)
+
+    def test_a_row_without_submitted_values_reads_as_an_empty_dict(self):
+        row = self.repo.create(provider_id="fake", handle="prof-1", profile_name="prof-1", status="running")
+
+        self.assertEqual(self.repo.get_by_id(row.id).submitted_values, {})
+
+    def test_a_row_written_before_the_column_existed_reads_as_an_empty_dict(self):
+        row = self.repo.create(provider_id="fake", handle="prof-1", profile_name="prof-1", status="running")
+        with self.db.get_cursor() as cursor:
+            cursor.execute("UPDATE provisioned_compute SET submitted_values = NULL WHERE id = ?", (row.id,))
+
+        self.assertEqual(self.repo.get_by_id(row.id).submitted_values, {})
+
     def test_create_then_get_by_id_round_trips(self):
         row = self.repo.create(
             provider_id="fake", handle="prof-1", profile_name="prof-1",

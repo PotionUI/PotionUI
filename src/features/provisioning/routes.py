@@ -4,7 +4,7 @@ Every route is admin-only - provisioning infrastructure and spending a
 provider's credits is not a regular-user action.
 """
 
-from typing import TYPE_CHECKING, Any, Dict
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from fastapi import APIRouter, Depends
 
@@ -15,11 +15,12 @@ from src.platform.security.user import User
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning import operations
 from src.features.provisioning.contracts import ComputeProvisionerError
-from src.features.provisioning.dto import ProviderFieldsRequest, ProvisionComputeRequest
+from src.features.provisioning.dto import CloneComputeRequest, ProviderFieldsRequest, ProvisionComputeRequest
 from src.features.provisioning.operations import (
     BackendAlreadyProvisionedError,
     BackendNotFoundError,
     ComputeNameInUseError,
+    ComputeNotCloneableError,
     ComputeNotStartableError,
     ComputeProvisioningJobs,
     InvalidProvisionValuesError,
@@ -140,6 +141,37 @@ class ProvisioningController(BaseController):
             self.handle_exception(e, error_code="provision_failed")
         return self.success_response(data=row.to_dict())
 
+    async def clone(self, row_id: str, request: CloneComputeRequest, user: User) -> APIResponse:
+        try:
+            row = await operations.clone_compute(
+                self.registry,
+                self.repository,
+                self.backend_registry,
+                self.jobs,
+                row_id,
+                name=request.name,
+                created_by=user.id,
+            )
+        except ProvisionedComputeNotFoundError as e:
+            return self.error_api_response(error="not_found", message=str(e))
+        except UnknownProviderError as e:
+            return self.error_api_response(error="unknown_provider", message=str(e))
+        except BackendNotFoundError as e:
+            return self.error_api_response(error="backend_not_found", message=str(e))
+        except NotARemoteBackendError as e:
+            return self.error_api_response(error="not_a_remote_backend", message=str(e))
+        except ComputeNotCloneableError as e:
+            return self.error_response(error="not_cloneable", message=str(e), status_code=409)
+        except ComputeNameInUseError as e:
+            return self.error_api_response(error="compute_name_in_use", message=str(e))
+        except InvalidProvisionValuesError as e:
+            return self.error_api_response(error="invalid_values", message=str(e))
+        except ComputeProvisionerError as e:
+            return self.error_api_response(error="provision_failed", message=str(e))
+        except Exception as e:
+            self.handle_exception(e, error_code="provision_failed")
+        return self.success_response(data=row.to_dict())
+
     async def refresh_status(self, row_id: str) -> APIResponse:
         try:
             row = await operations.refresh_status(self.registry, self.repository, self.hub, row_id)
@@ -217,6 +249,14 @@ def build_admin_router(container: "AppContainer") -> APIRouter:
         current_user: User = Depends(get_current_admin_user),
     ) -> APIResponse:
         return await controller.provision(request, current_user)
+
+    @router.post("/{row_id}/clone", response_model=APIResponse, summary="Rent Another Like This (starts a background bring-up)")
+    async def clone(
+        row_id: str,
+        request: Optional[CloneComputeRequest] = None,
+        current_user: User = Depends(get_current_admin_user),
+    ) -> APIResponse:
+        return await controller.clone(row_id, request or CloneComputeRequest(), current_user)
 
     @router.get("/{row_id}", response_model=APIResponse, summary="Refresh Provisioned Compute Status")
     async def refresh_status(row_id: str) -> APIResponse:

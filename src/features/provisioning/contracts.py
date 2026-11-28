@@ -178,6 +178,9 @@ class ComputeProvisioner(ABC):
         (e.g. narrowing `gpu_type_id`'s choices once `data_center` is
         picked). A provisioner with no dependent fields ignores it."""
 
+    async def values_for_another(self, handle: str, values: Dict[str, Any]) -> Dict[str, Any]:
+        return values
+
     @abstractmethod
     async def provision(self, request: ProvisionRequest, report: ProgressReporter) -> ProvisionResult:
         """Create (or reuse) the underlying compute and start the Remote Native

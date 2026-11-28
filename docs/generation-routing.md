@@ -33,7 +33,7 @@ flowchart TD
         direction TB
         Seed["1 · EnabledForEngine\nseed: every enabled backend of the engine"]
         Drv["2 · PresetDriver\ndrop backends whose driver is not the preset's"]
-        Avail["3 · ModelAvailability\ndrop backends missing a selected model"]
+        Avail["3 · ModelAvailability\ndrop backends missing a selected model\nunless they can fetch it"]
         Req["4 · RequirementsEligibility\ndrop backends with a hard-missing requirement"]
         Health["5 · HealthEligibility\ndrop backends whose last health probe failed"]
         Pref["6 · Preference\nannotate the default / highest-priority survivor"]
@@ -42,7 +42,7 @@ flowchart TD
 
     Pref --> AnyLeft{"any candidate\nstill kept?"}
     AnyLeft -- "no" --> Fail(["raise NoEligibleBackendError\n(names each drop reason)"])
-    AnyLeft -- "yes" --> Pick["least loaded survivor\n(queued + running per slot; ties: default, then priority)"]
+    AnyLeft -- "yes" --> Pick["least loaded survivor\n(queued + running per slot; ties: already holds the models, then default, then priority)"]
     Pick --> Decision(["RoutingDecision\nchosen + candidates + rule_trace"])
 
     style Fail fill:#4a1f1f,stroke:#a33,color:#fff
@@ -91,7 +91,7 @@ sequenceDiagram
 |---|---|---|---|---|---|
 | `EnabledForEngine` | no (seeds) | no | Every other rule needs a starting candidate list | Always, first | *(none — it only seeds)* |
 | `PresetDriver` | yes | no | A preset that declares `driver:` (every `engine: cloud` preset does) must run on a backend of that driver, never on another provider's backend of the same engine | The preset declares a `driver:` | `"preset requires driver cloud.openrouter; this backend uses cloud.fal"` |
-| `ModelAvailability` | yes | no | A selected checkpoint/LoRA may only be downloaded to one backend | The form references `model:<id>` values AND at least one backend of the engine has been indexed, or is authoritative about its models (cloud backends are) | `"does not hold every selected model"` |
+| `ModelAvailability` | yes | no | A selected checkpoint/LoRA may only be downloaded to one backend. A remote GPU that lacks a model but can obtain it by itself (automatic model fetching is on, and each missing model has a recorded source with a recorded hash and size, or a local file) is kept and marked as fetching first | The form references `model:<id>` values AND at least one backend of the engine has been indexed, or is authoritative about its models (cloud backends are) | `"does not hold every selected model"` (dropped) / `"fetches the selected models first"` (kept) |
 | `RequirementsEligibility` | yes | yes | A backend can lack something the preset needs (a ComfyUI custom node, a model file) — see [Preset Authoring Guide](presets.md) "Requirements" | The preset declares `requirements:` AND a requirements cache is wired | `"missing requirement(s): FaceDetailer node"` (dropped) / `"requirements not yet checked"` (kept, refresh scheduled) / `"requirements satisfied"` |
 | `HealthEligibility` | yes | yes | A backend whose worker or server is down would only fail the job. Probes run in the background for backends that do not run on this host's GPU, at most once per 30 seconds | The router has a health tracker bound (the application always binds one) | `"unhealthy: connection refused"` (dropped) / `"unhealthy (...); the job waits for it to recover"` (kept: every survivor was down, so the job waits instead of failing) |
 | `Preference` | no | yes | Annotates the engine's default backend, or the highest priority one | At least one candidate survived | `"default backend for this engine"` / `"highest priority (5) among eligible backends"` |
@@ -99,12 +99,12 @@ sequenceDiagram
 ### The final pick
 
 Among the survivors the router picks the **least loaded** backend: `(queued + running + in-flight
-submissions) / max_concurrent_runs`, compared exactly. Ties go to the engine's default backend, then
-to the higher `priority`. The pick and its one-slot reservation happen together with no `await`
+submissions) / max_concurrent_runs`, compared exactly. Ties go first to a backend that already holds every selected model (one that has to fetch models
+ranks after it), then to the engine's default backend, then to the higher `priority`. The pick and its one-slot reservation happen together with no `await`
 between them, so two jobs arriving at once never both count the same free slot; the orchestrator
 gives the reservation back as soon as the job is queued (or its submit failed). A router with no load
 source bound (standalone tooling, most tests) falls back to
-`BackendRegistry.select_backend_for_generation` (default, else highest priority). The chosen
+`BackendRegistry.select_backend_for_generation` (default, else highest priority), limited to backends that already hold the models when any do. The chosen
 candidate's reasons then include `"least loaded of N eligible backend(s): 2 queued or running on 1
 slot(s)"`.
 

@@ -54,6 +54,7 @@ scaled down to what a worker actually needs.
 | `POTIONUI_WORKER_PROVIDER` | no | `manual` | Opaque provider name (core never enumerates legal values). |
 | `POTIONUI_WORKER_HOST` | no | `127.0.0.1` | Bind address. Never defaults to `0.0.0.0`. |
 | `POTIONUI_WORKER_PORT` | no | `7690` | Bind port. |
+| `POTIONUI_WORKER_TLS_CERT` / `POTIONUI_WORKER_TLS_KEY` | no | unset | PEM certificate and private key. Both set: the worker serves HTTPS. Neither set: plain HTTP, as before. Only one set, or a pair that does not match: the process refuses to start. A literal `\n` in the value is read as a newline, so a PEM fits on one line of an environment form. A rented pod gets a fresh pair per rental from the provider plugin, and the app pins that certificate on the backend (`tls_certificate`) instead of trusting the system store. |
 | `POTIONUI_WORKER_DEVICE` / `_DTYPE` / `_VRAM_GB` | no | probed | Override what the worker injects into every pipe's config - see "Device injection" below. |
 | `POTIONUI_BUILD_ID` | no | none | Fed into `compute_build_fingerprint`; absent degrades to a protocol-version-only fingerprint. |
 | `POTIONUI_WORKER_MODEL_DIR` | no | `/models` | Model depot root. Models are looked up at `<root>/<type directory>/<filename>` - the same one-folder-per-type layout as the host's models folder (`src/platform/filesystem/model_types.py`). Files placed there by hand are found as long as the filename matches; a `.digest` sidecar is written on first inventory. |
@@ -436,8 +437,8 @@ push by hand (`src/features/remote_execution/ops.py`,
 missing model fails immediately as before.
 
 Routing follows the same rule: a remote worker that lacks a selected model but
-can obtain it (the setting is on, and the model has a recorded source or a
-local file) stays eligible in `ModelAvailability`, marked as needing models.
+can obtain it (the setting is on, and each missing model has a recorded source
+with a recorded hash and size, or a local file) stays eligible in `ModelAvailability`, marked as needing models.
 Among otherwise equally loaded backends the ones that already hold everything
 are preferred, so the fetching worker takes the job only when the others are
 busier. A pipeline referencing

@@ -64,7 +64,7 @@ import from those — the names are identical, so it is purely a matter of taste
 | **Presets** — finding a preset, starting a generation | `.presets` | `PresetCollaborators`, `preset_operations`, `FilePresetRepository`, `GenerationRequest`, `PromptPair`, `PresetMedia`, `GalleryItem`, `lint_preset_dir`, `PRESET_MEDIA_MAX_BYTES` and `PRESET_COVER_VIDEO_MAX_BYTES` (the byte budgets the preset linter warns above for any preset media file and for a video cover), `downscale_and_save_webp`, `preset_template(preset_id)` (a deep copy of a loaded preset as its loader built it, a `PresetTemplate` whose fields follow the loader and are not yet a stable contract, or `None`), `resolve_preset_path(preset_id, reference)` (a path the preset names, with its `{{ paths.preset }}` and `{{ paths._shared }}` variables filled and resolved; `None` unless it stays inside the preset's folder or the shared presets folder), `preset_install_state(preset_id)` (a `PresetInstallState`: whether the preset is `installed` and `assigned` to anyone), `describe_preset` (a loaded preset's name, `vars` and modes, each with its default form and every form's fields as `type` + `required` + `multi`, and its `engine`, `category` and `requires`; `None` when no preset with that id is loaded, installed or not), `list_presets(user)` (a `PresetDescription` of each installed preset the user may run, the only one of these preset reads scoped to a user: `describe_preset`, `preset_template`, `resolve_preset_path` and `preset_install_state` take no user; see [Reading presets](#reading-presets)), `PresetDescription`, `ModeDescription`, `FieldDescription`, `bind_director_media(request, role, media, segment_id=None, promote=False, *, at=None, capabilities=None, field=None)` (puts a resolved image, from `resolve_media_ref` or `extract_frame`, into the request's Video Director document, keeping the rest of it. A single-shot document takes it as its `first` or `last` frame; with `promote=True` a first frame turns a text-only shot into a start-image shot and a last frame turns a start-image shot into a first-and-last shot. A `director` document takes `first` or `last` on `segment_id`, or a `keyframe` at `at` seconds from the start of that segment, as the preset's director mode allows: see [`media`](video-director.md#media) in docs/video-director.md. Role `reference` adds one media or a list of them (images, videos, audio tracks) to the reference pool of the preset mode, the form field `field` or the first of its `reference_fields`, and with `segment_id` cites them in that segment's prompt: see [`references`](video-director.md#references-segment). `capabilities` defaults to the preset's `vars.video_director` for the request's mode, read from the running application: a `director` document or a `reference` bound before the application has started, such as in a plugin's own unit tests, raises the container's `RuntimeError` unless `capabilities` is given. Raises `DirectorBindingError` with a `code`), `RequirementBackendInfo` (the resolved backend a `RequirementContext` carries: `id`, `engine`, `driver`, `config`) |
 | **Forms** — the field types core ships | `.forms` | `core_field_type_names()` (the names of every core non-container field type, e.g. to validate a `field_type` a form-building tool is handed) |
 | **Generation** — submitting, previewing, following and reading generations | `.generation` | `submit_generation`, `preview_memory`, `cancel_generation`, `generation_state`, `generation_record`, `generation_failure` (administrators only), `generation_active`, `list_generation_files`, `resolve_media_ref`, `get_session`, `get_session_snapshot`, `GenerationRequest`, `MediaRefError`, `SessionNotFoundError`, `IdempotencyKeyConflict`, and the errors `submit_generation` and `preview_memory` let through, to catch by type: `FormBindingError` (a `ValueError`: the form does not bind), `FormNotFoundException` (no form of that name), `NoBackendForEngineError` and `NoEligibleBackendError` (both `RuntimeError`: no backend can run the request) |
-| **Compute** — renting GPU compute for a Remote Native worker | `.compute` | `ComputeProvisioner`, `ComputeProvisionerError`, `ComputeStatus`, `ProvisionRequest`, `ProvisionResult`, `ProvisionProgress`, `ProgressReporter`, `ComputeFieldDescriptorV1`, `ComputeFieldOptionV1`, `COMPUTE_STATES`, `STATE_*`, `STAGE_*`, `COMPUTE_HOOKS` |
+| **Compute** — renting GPU compute for a Remote Native worker | `.compute` | `ComputeProvisioner`, `ComputeProvisionerError`, `ComputeStatus`, `ProvisionRequest`, `ProvisionResult`, `ProvisionProgress`, `ProgressReporter`, `ComputeFieldDescriptorV1`, `ComputeFieldOptionV1`, `WorkerTls`, `generate_worker_tls`, `worker_ssl_context`, `COMPUTE_STATES`, `STATE_*`, `STAGE_*`, `COMPUTE_HOOKS` |
 | **Storage** — keeping data | `.storage` | `db`, `generate_ulid`, `plugin_settings`, `Settings`, `SettingRepository`, `PluginRepository` |
 | **Testing** — running your plugin's tests against a scratch database | `.testing` | `scratch_database(path, *, core_schema=True)` (a new database in the file `path`, created on the spot: `FileExistsError` when the file already exists, `ValueError` for the application's own database file even before it exists; it carries the tables of every core migration, or no table at all with `core_schema=False`, and it is not the application's database until `use_database` makes it so), `use_database(database)` (a `with` block during which `db` and every repository behind this API read and write `database`; the database in place before comes back when the block ends, even when it raises). Both are loaded the first time a test asks for them, never by importing `src.plugin_api`. See [Testing your plugin against a scratch database](#testing-your-plugin-against-a-scratch-database) |
 | **Media** | `.media` | `convert_image_to_base64`, `BackgroundMattingModel`, `probe_video` (a `VideoProbe` from ffprobe, or `None`), `transcode_video(src, dest, TranscodeSpec(...), max_bytes=None)` (ffmpeg re-encode to webm VP9 or mp4 H.264: constant frame rate, even dimensions, no audio unless `keep_audio`; steps down a quality ladder to fit `max_bytes`; raises `VideoTranscodeError`, or `FfmpegUnavailableError` before writing anything when ffmpeg is missing), `find_ffmpeg`, `TranscodeSpec`, `VideoProbe`, `StreamingMp4Writer(out_path, width, height, fps)` (pipes RGB uint8 frames to ffmpeg into a video-only MP4; `write`, `close`, `abort`, or a `with` block; raises `FFmpegNotFoundError` when ffmpeg is missing), `has_audio_stream(path)`, `mux_audio_from_source(video_only, source, out_path)` (video of one file plus audio of another, stream-copied or AAC; returns `False` and leaves no partial file when there is no audio or ffmpeg fails), the frame schedule of frame interpolation, the one `interpolator/rife` uses: `source_per_output(src_fps, factor=2, target_fps=0.0)` (source frames per output frame, an exact `Fraction`: `1/factor`, or `src_fps/target_fps` with both rates as fractions), `output_fps(src_fps, factor=2, target_fps=0.0)`, `output_count(n_source, ratio)` (output frames for `n_source` source frames, the duration kept) and `slot(index, ratio)` (a `Slot`: output frame `index` lies between source frames `left` and `left + 1` at `t` in [0, 1), `t` snapped to 0 within 1e-3), so two interpolators given the same clip place the same frames, NTSC rates on long clips included; `extract_frame(user, ref, at="last", purpose="user_upload")` and `save_user_media(user, path, purpose="user_upload")` (async; one frame of a video the user may see, or a file the plugin wrote, stored as the user's upload and returned as a `StoredMedia`; see [Working with the user's media](#working-with-the-users-media)), `delete_user_media(user, ref)` (async; deletes one of the user's helper files, `purpose="derived_artifact"`), `media_local_path(user, ref)` (the path on this server of the file of a media the user may see, or `None` when the storage keeps it elsewhere), `copy_media_file(user, ref, target)` (streams that file into a file of the plugin), `upload_formats()` (the file extensions the Library takes, by `media_type`), `StoredMedia`, and the media reference names of `.generation`: `resolve_media_ref`, `MediaRefError`, `HistoryMediaRef`, `LibraryMediaRef`, `ResolvedMedia`; and the image models of the application, for images the plugin holds: `image_embedder()` and `embed_images(images)` (SigLIP vectors, L2-normalized), `face_detector()` and `detect_faces(images, min_score=0.5)` (YuNet face boxes with five landmarks), `face_embedder()` and `embed_faces(faces)` (AuraFace identity vectors of faces given with their landmarks; see [Image vectors and faces](#image-vectors-and-faces)) |
@@ -3018,6 +3018,55 @@ reports.
 
 Stages are free strings; the admin UI has labels for `preparing`, `creating`,
 `starting`, `waiting_worker` and `ready`, and humanizes anything else.
+
+### Form defaults and stored values
+
+A `ComputeFieldDescriptorV1` may carry a `default`. The rent form starts the field on it
+(a `select` starts on the default option, a `text` or `number` input is filled with it and
+shows it as its placeholder), so a provider can put the field on a sensible choice, such as a
+GPU that is in stock. The form values submitted with a rental are stored with the
+`provisioned_compute` row, and `ProvisionRequest.values` is exactly what was submitted.
+
+### Renting another pod like an existing one
+
+Admin -> Backends can rent a second pod "like" an existing rental. Core copies the source
+backend's settings, takes the stored form values of the source rental (a rental made before
+values were stored falls back to its `gpu_type_id` alone) and provisions under a new name.
+
+Override `values_for_another(handle, values)` on your `ComputeProvisioner` to adjust those values
+before the second `provision()`. It is optional, not abstract, and the default returns `values`
+unchanged. `handle` is the source rental's handle and `values` its stored form values; return
+the values the second rental should be provisioned with, for example the same storage volume
+and data centre so both pods share it. Raise `ComputeProvisionerError` when a copy is not
+possible; its message reaches the operator.
+
+### Serving the worker over HTTPS
+
+By default core talks to the worker over whatever `base_url` you return. A provider whose
+platform does not terminate HTTPS for the pod can have the worker serve TLS itself and have
+core pin the certificate, using three helpers from `src.plugin_api.compute`:
+
+| Name | Does |
+|---|---|
+| `generate_worker_tls()` | Returns a `WorkerTls` holding a new self-signed EC certificate and private key, both PEM strings (`certificate_pem`, `private_key_pem`). Make one per rental |
+| `WorkerTls` | The pair `generate_worker_tls()` returns |
+| `worker_ssl_context(certificate_pem)` | A client `ssl.SSLContext` that trusts only that certificate, with no hostname check, for your own handshake with the worker |
+
+The flow:
+
+1. In `provision()`, call `generate_worker_tls()`.
+2. Start the worker with the pair as the environment variables `POTIONUI_WORKER_TLS_CERT` and
+   `POTIONUI_WORKER_TLS_KEY` (see "Configuration" in [Remote Native](remote-native.md)). The worker
+   then serves HTTPS; set them together, never one alone.
+3. Use an `https://` `base_url` and `worker_ssl_context(certificate_pem)` for your own readiness
+   handshake.
+4. Return `ProvisionResult(..., tls_certificate=tls.certificate_pem)`. Core stores it on the
+   backend and the app trusts only that certificate when it talks to the worker.
+
+Return the same `tls_certificate` from `start()` as well. Core writes `tls_certificate` from
+every result it receives, so a result without one clears the pin, and a provider that does not
+use TLS simply leaves it `None`. The private key stays with the pod: keep it in the pod's
+environment so `start()` does not have to generate a new pair, and never return it.
 
 ### The heartbeat
 

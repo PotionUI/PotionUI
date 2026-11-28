@@ -716,7 +716,7 @@ pod.
 
 **A preset runs on the wrong backend.**
 Selection ignores directory names entirely. Read `engine:` in the preset's `preset.yml`, then check
-which candidate won: the least loaded eligible backend wins, the `is_default` backend breaks ties
+which candidate won: the least loaded eligible backend wins; on equal load a backend that already holds the selected models beats one that would fetch them first, then the `is_default` backend breaks ties
 before priority does. `GET /api/backends/enabled` shows the candidate list in priority order and
 Admin → Backends shows each backend's queued and running counts.
 

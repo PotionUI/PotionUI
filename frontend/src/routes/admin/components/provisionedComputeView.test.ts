@@ -10,6 +10,8 @@ import {
 	canStart,
 	isNearBottom,
 	computeRowActions,
+	canClone,
+	cloneConfirmMessage,
 	confirmTitle,
 	confirmMessage
 } from './provisionedComputeView';
@@ -206,5 +208,29 @@ describe('confirm copy', () => {
 		expect(confirmMessage('terminate', row('provisioning'))).toContain('Cancel provisioning of "Pod A"');
 		expect(confirmMessage('terminate', row('starting'))).toContain('Cancel starting "Pod A"');
 		expect(confirmMessage('terminate', row('running'))).toContain('This cannot be undone.');
+	});
+});
+
+describe('canClone', () => {
+	it('is true for a pod that exists in any settled state', () => {
+		for (const status of ['running', 'stopped', 'unreachable', 'unknown', 'failed']) {
+			expect(canClone({ handle: 'pod-1', status })).toBe(true);
+		}
+	});
+
+	it('is false while bringing up, when missing, or with nothing rented', () => {
+		expect(canClone({ handle: 'pod-1', status: 'provisioning' })).toBe(false);
+		expect(canClone({ handle: 'pod-1', status: 'starting' })).toBe(false);
+		expect(canClone({ handle: 'pod-1', status: 'missing' })).toBe(false);
+		expect(canClone({ handle: '', status: 'failed' })).toBe(false);
+	});
+});
+
+describe('cloneConfirmMessage', () => {
+	it('states the separate billing and shared storage', () => {
+		const message = cloneConfirmMessage({ profile_name: 'Pod A' });
+		expect(message).toContain('"Pod A"');
+		expect(message).toContain('billed separately');
+		expect(message).toContain('same storage');
 	});
 });

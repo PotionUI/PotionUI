@@ -1,0 +1,64 @@
+import { describe, it, expect } from 'vitest';
+import { resolveFieldValues, requiredFieldsFilled, looksLikeAuthFailure } from './computeProvisionForm';
+import type { ComputeField } from '$lib/services/admin-api';
+
+function field(key: string, extra: Partial<ComputeField> = {}): ComputeField {
+	return {
+		key,
+		label: key,
+		type: 'text',
+		required: false,
+		default: null,
+		help_text: null,
+		options: null,
+		depends_on: [],
+		...extra
+	};
+}
+
+describe('resolveFieldValues', () => {
+	it('fills an unset field from its default and flags the change', () => {
+		const { values, changed } = resolveFieldValues([field('gpu', { default: 'a100' })], {});
+		expect(values).toEqual({ gpu: 'a100' });
+		expect(changed).toBe(true);
+	});
+
+	it('falls back to an empty string with no default', () => {
+		expect(resolveFieldValues([field('name')], {}).values).toEqual({ name: '' });
+	});
+
+	it('keeps a value the admin already entered, including 0 and empty', () => {
+		const fields = [field('a', { default: 5 }), field('b', { default: 'x' })];
+		const { values, changed } = resolveFieldValues(fields, { a: 0, b: '' });
+		expect(values).toEqual({ a: 0, b: '' });
+		expect(changed).toBe(false);
+	});
+
+	it('drops values for fields no longer offered', () => {
+		expect(resolveFieldValues([field('a')], { a: '1', gone: 'x' }).values).toEqual({ a: '1' });
+	});
+});
+
+describe('requiredFieldsFilled', () => {
+	it('blocks when a required field is empty or null', () => {
+		expect(requiredFieldsFilled([field('a', { required: true })], { a: '' })).toBe(false);
+		expect(requiredFieldsFilled([field('a', { required: true })], { a: null })).toBe(false);
+	});
+
+	it('passes when required fields hold a value, 0 included', () => {
+		expect(requiredFieldsFilled([field('a', { required: true })], { a: 0 })).toBe(true);
+		expect(requiredFieldsFilled([field('a'), field('b', { required: true })], { a: '', b: 'x' })).toBe(true);
+	});
+
+	it('passes a form with no fields', () => {
+		expect(requiredFieldsFilled([], {})).toBe(true);
+	});
+});
+
+describe('looksLikeAuthFailure', () => {
+	it('recognises credential problems only', () => {
+		expect(looksLikeAuthFailure('Invalid API key')).toBe(true);
+		expect(looksLikeAuthFailure('HTTP 401')).toBe(true);
+		expect(looksLikeAuthFailure('No capacity in this region')).toBe(false);
+	});
+});

@@ -1,6 +1,7 @@
 import { toasts } from '$lib/stores/toast';
 import { getApiErrorMessage } from '$lib/utils/logger';
 import {
+	cloneProvisionedCompute,
 	startProvisionedCompute,
 	stopProvisionedCompute,
 	terminateProvisionedCompute
@@ -45,6 +46,20 @@ export async function startCompute(row: ProvisionedCompute): Promise<Provisioned
 		toasts.error(response.message || 'Failed to start compute');
 	} catch (e: unknown) {
 		toasts.error(getApiErrorMessage(e, 'Failed to start compute'));
+	}
+	return null;
+}
+
+export async function cloneCompute(row: ProvisionedCompute): Promise<ProvisionedCompute | null> {
+	try {
+		const response = await cloneProvisionedCompute(row.id);
+		if (response.success && response.data) {
+			toasts.info(`Bringing up "${response.data.profile_name}"…`);
+			return response.data;
+		}
+		toasts.error(response.message || 'Failed to rent another GPU');
+	} catch (e: unknown) {
+		toasts.error(getApiErrorMessage(e, 'Failed to rent another GPU'));
 	}
 	return null;
 }

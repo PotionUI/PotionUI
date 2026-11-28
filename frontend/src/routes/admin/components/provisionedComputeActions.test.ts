@@ -1,23 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { stop, start, terminate, toast } = vi.hoisted(() => ({
+const { stop, start, terminate, clone, toast } = vi.hoisted(() => ({
 	stop: vi.fn(),
 	start: vi.fn(),
 	terminate: vi.fn(),
+	clone: vi.fn(),
 	toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() }
 }));
 
 vi.mock('$lib/services/admin-api', () => ({
 	stopProvisionedCompute: (...a: unknown[]) => stop(...a),
 	startProvisionedCompute: (...a: unknown[]) => start(...a),
-	terminateProvisionedCompute: (...a: unknown[]) => terminate(...a)
+	terminateProvisionedCompute: (...a: unknown[]) => terminate(...a),
+	cloneProvisionedCompute: (...a: unknown[]) => clone(...a)
 }));
 vi.mock('$lib/stores/toast', () => ({ toasts: toast }));
 vi.mock('$lib/utils/logger', () => ({
 	getApiErrorMessage: (_e: unknown, fallback: string) => fallback
 }));
 
-import { stopCompute, startCompute, terminateCompute } from './provisionedComputeActions';
+import { stopCompute, startCompute, terminateCompute, cloneCompute } from './provisionedComputeActions';
 import type { ProvisionedCompute } from '$lib/services/admin-api';
 
 const row = { id: 'r1', profile_name: 'Pod A', status: 'running' } as ProvisionedCompute;
@@ -73,5 +75,29 @@ describe('terminateCompute', () => {
 		terminate.mockRejectedValue(new Error('x'));
 		expect(await terminateCompute(row)).toBe(false);
 		expect(toast.error).toHaveBeenCalledWith('Failed to terminate compute');
+	});
+});
+
+describe('cloneCompute', () => {
+	it('returns the new provisioning row and toasts info', async () => {
+		clone.mockResolvedValue({
+			success: true,
+			data: { ...row, id: 'r2', profile_name: 'Pod A 2', status: 'provisioning' }
+		});
+		expect((await cloneCompute(row))?.id).toBe('r2');
+		expect(clone).toHaveBeenCalledWith('r1');
+		expect(toast.info).toHaveBeenCalledWith('Bringing up "Pod A 2"…');
+	});
+
+	it('returns null and toasts the server message on failure', async () => {
+		clone.mockResolvedValue({ success: false, message: 'name taken' });
+		expect(await cloneCompute(row)).toBeNull();
+		expect(toast.error).toHaveBeenCalledWith('name taken');
+	});
+
+	it('returns null and toasts the fallback when the request throws', async () => {
+		clone.mockRejectedValue(new Error('boom'));
+		expect(await cloneCompute(row)).toBeNull();
+		expect(toast.error).toHaveBeenCalledWith('Failed to rent another GPU');
 	});
 });

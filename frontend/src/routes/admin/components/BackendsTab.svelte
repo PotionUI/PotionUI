@@ -17,7 +17,8 @@
 		deleteBackend as deleteBackendRequest,
 		setDefaultBackend,
 		testBackend,
-		listProvisionedCompute
+		listProvisionedCompute,
+	getComputeProviders
 	} from '$lib/services/admin-api';
 	import { toasts } from '$lib/stores/toast';
 	import { confirmDialog } from '$lib/stores/confirm';
@@ -36,7 +37,7 @@
 	import LibraryFilterBar from '$lib/components/library/LibraryFilterBar.svelte';
 	import { PaneRow } from '$lib/components/pane';
 	import { adminSectionIcon } from '../adminSections';
-	import type { Backend, BackendHealth, ProvisionedCompute } from '$lib/services/admin-api';
+	import type { Backend, BackendHealth, ComputeProvider, ProvisionedCompute } from '$lib/services/admin-api';
 	import type { IndexingStatus } from '$lib/services/api/models';
 	import {
 		BACKENDS_SORT_OPTIONS,
@@ -69,9 +70,14 @@
 		confirmMessage,
 		confirmTitle,
 		statusVariant,
+		canClone,
+		cloneConfirmMessage,
+		CLONE_CONFIRM_TITLE,
+		RENT_NO_PROVIDERS_HINT,
 		type ComputeActionKind
 	} from './provisionedComputeView';
-	import { startCompute, stopCompute, terminateCompute } from './provisionedComputeActions';
+	import { startCompute, stopCompute, terminateCompute, cloneCompute } from './provisionedComputeActions';
+	import RentComputeDialog from './RentComputeDialog.svelte';
 	import BackendModelsSection from './BackendModelsSection.svelte';
 	import CloudCatalogSection from './CloudCatalogSection.svelte';
 	import { backendDetailTabsFor, backendDetailTabHasFooter, isBackendDetailTab, type BackendDetailTabId } from './backendDetailTabs';
@@ -95,6 +101,10 @@
 	let computeByBackend = $state<Record<string, ProvisionedCompute>>({});
 	let computeBusyId = $state<string | null>(null);
 	let computePending = $state<{ kind: ComputeActionKind; row: ProvisionedCompute } | null>(null);
+	let cloneTarget = $state<ProvisionedCompute | null>(null);
+	let cloneBusy = $state(false);
+	let rentProviders = $state<ComputeProvider[] | null>(null);
+	let showRentDialog = $state(false);
 	let engines = $state<EngineDescriptor[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
@@ -294,6 +304,52 @@
 	});
 
 	onMount(loadCompute);
+	onMount(loadRentProviders);
+
+	async function loadRentProviders() {
+		try {
+			const response = await getComputeProviders();
+			rentProviders = response.success ? (response.data?.providers ?? []) : [];
+		} catch (e: unknown) {
+			rentProviders = [];
+			logger.warn('Failed to load compute providers:', getErrorMessage(e));
+		}
+	}
+
+	let rentTooltip = $derived(
+		rentProviders === null
+			? 'Checking compute providers…'
+			: rentProviders.length === 0
+				? RENT_NO_PROVIDERS_HINT
+				: 'Rent a GPU and add it as a backend'
+	);
+
+	function refreshAfterRent() {
+		loadBackends();
+		loadBackendsHealth();
+	}
+
+	function handleRented(row: ProvisionedCompute) {
+		setCompute(row);
+		showRentDialog = false;
+		refreshAfterRent();
+	}
+
+	async function confirmClone() {
+		const target = cloneTarget;
+		if (!target) return;
+		cloneBusy = true;
+		try {
+			const created = await cloneCompute(target);
+			if (created) {
+				setCompute(created);
+				refreshAfterRent();
+			}
+		} finally {
+			cloneBusy = false;
+			cloneTarget = null;
+		}
+	}
 
 	async function loadCompute() {
 		try {
@@ -811,9 +867,12 @@
 {#snippet rowActions(backend: Backend)}
 	{@const compute = computeByBackend[backend.id]}
 	<BackendRowActions
-		compute={compute ? { ...computeRowActions(compute.status), busy: computeBusyId === compute.id } : null}
+		compute={compute
+			? { ...computeRowActions(compute.status), busy: computeBusyId === compute.id, canClone: canClone(compute) }
+			: null}
 		onComputeStart={() => compute && startRowCompute(compute)}
 		onComputeStop={() => compute && (computePending = { kind: 'stop', row: compute })}
+		onComputeClone={() => compute && (cloneTarget = compute)}
 		onComputeTerminate={() => compute && (computePending = { kind: 'terminate', row: compute })}
 		size="sm"
 		testing={testCalls[backend.id] === true}
@@ -872,6 +931,17 @@
 	{/snippet}
 
 	{#snippet primary()}
+		<Tooltip text={rentTooltip}>
+			<Button
+				variant="secondary"
+				size="sm"
+				icon="cpu"
+				disabled={!rentProviders || rentProviders.length === 0}
+				onclick={() => (showRentDialog = true)}
+			>
+				Rent GPU
+			</Button>
+		</Tooltip>
 		<Button variant="primary" size="sm" icon="plus" onclick={openCreateModal}>Add backend</Button>
 	{/snippet}
 
@@ -1085,6 +1155,7 @@
 											}}
 											onProvisioned={handleInfrastructureProvisioned}
 											onTerminated={handleInfrastructureTerminated}
+											onCloned={refreshAfterRent}
 											onEnableBackend={() => activeBackend && toggleEnabled(activeBackend)}
 										/>
 									{/key}
@@ -1264,6 +1335,21 @@
 	variant="danger"
 	on:confirm={deleteBackend}
 	on:cancel={closeDeleteModal}
+/>
+
+{#if showRentDialog}
+	<RentComputeDialog onRented={handleRented} onCancel={() => (showRentDialog = false)} />
+{/if}
+
+<ConfirmModal
+	isOpen={cloneTarget !== null}
+	title={CLONE_CONFIRM_TITLE}
+	message={cloneTarget ? cloneConfirmMessage(cloneTarget) : ''}
+	confirmLabel="Rent another"
+	variant="warning"
+	busy={cloneBusy}
+	on:confirm={confirmClone}
+	on:cancel={() => (cloneTarget = null)}
 />
 
 <ConfirmModal

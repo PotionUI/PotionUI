@@ -14,6 +14,7 @@
 		compute = null,
 		onComputeStart,
 		onComputeStop,
+		onComputeClone,
 		onComputeTerminate
 	}: {
 		testing?: boolean;
@@ -23,9 +24,10 @@
 		onTest: () => void;
 		onIndex: () => void;
 		onMakeDefault?: () => void;
-		compute?: { primary: 'start' | 'stop' | null; primaryEnabled: boolean; busy: boolean } | null;
+		compute?: { primary: 'start' | 'stop' | null; primaryEnabled: boolean; busy: boolean; canClone?: boolean } | null;
 		onComputeStart?: () => void;
 		onComputeStop?: () => void;
+		onComputeClone?: () => void;
 		onComputeTerminate?: () => void;
 	} = $props();
 </script>
@@ -62,6 +64,11 @@
 					disabled={!compute.primaryEnabled || compute.busy}
 					onclick={onComputeStop}
 				/>
+			</Tooltip>
+		{/if}
+		{#if compute.canClone}
+			<Tooltip text="Rent another GPU">
+				<IconButton icon="copy" label="Rent another GPU" {size} disabled={compute.busy} onclick={onComputeClone} />
 			</Tooltip>
 		{/if}
 		<Tooltip text="Terminate compute">

@@ -128,3 +128,15 @@ export function confirmMessage(kind: ComputeActionKind, row: { status: string; p
 	}
 	return `Terminate "${row.profile_name}"? This tears down the pod and clears this backend's connection, returning it to "Not configured". This cannot be undone.`;
 }
+
+export function canClone(row: { handle: string; status: string }): boolean {
+	return !!row.handle && row.status !== 'missing' && !isBringingUp(row.status);
+}
+
+export const CLONE_CONFIRM_TITLE = 'Rent another GPU';
+
+export function cloneConfirmMessage(row: { profile_name: string }): string {
+	return `Rent a second GPU like "${row.profile_name}"? It is billed separately from the first and uses the same storage.`;
+}
+
+export const RENT_NO_PROVIDERS_HINT = 'Enable a compute provider plugin in Admin → Plugins to rent GPUs.';

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { isAxiosError } from 'axios';
-	import { Alert, Badge, Button, Input, Spinner } from '$lib/components/ui';
+	import { Alert, Badge, Button, Spinner } from '$lib/components/ui';
 	import Icon from '$lib/components/Icon.svelte';
 	import { DetailSection } from '$lib/components/detail';
 	import ConfirmModal from '$lib/components/modals/ConfirmModal.svelte';
@@ -9,13 +9,11 @@
 	import { toasts } from '$lib/stores/toast';
 	import { adminWebSocket } from '$lib/services/adminWebsocket';
 	import {
-		getComputeProviders,
-		getProviderFields,
 		getProvisionedComputeByBackend,
 		provisionCompute,
 		refreshProvisionedComputeStatus
 	} from '$lib/services/admin-api';
-	import type { ComputeField, ComputeProvider, ProvisionedCompute } from '$lib/services/admin-api';
+	import type { ProvisionedCompute } from '$lib/services/admin-api';
 	import {
 		statusVariant,
 		stageLabel,
@@ -27,9 +25,14 @@
 		canStart,
 		isNearBottom,
 		confirmTitle,
-		confirmMessage
+		confirmMessage,
+		canClone,
+		cloneConfirmMessage,
+		CLONE_CONFIRM_TITLE
 	} from './provisionedComputeView';
-	import { startCompute, stopCompute, terminateCompute } from './provisionedComputeActions';
+	import { startCompute, stopCompute, terminateCompute, cloneCompute } from './provisionedComputeActions';
+	import ComputeProvisionFormFields from './ComputeProvisionFormFields.svelte';
+	import { ComputeProvisionForm } from './computeProvisionForm.svelte';
 	import { createVisiblePoll } from '$lib/utils/visiblePoll';
 
 	/**
@@ -62,6 +65,7 @@
 		onStopped,
 		onProvisioned,
 		onTerminated,
+		onCloned = () => {},
 		onEnableBackend
 	}: {
 		backendId: string;
@@ -71,6 +75,7 @@
 		onStopped: () => void;
 		onProvisioned: () => void;
 		onTerminated: () => void;
+		onCloned?: () => void;
 		onEnableBackend: () => Promise<void> | void;
 	} = $props();
 
@@ -83,6 +88,8 @@
 	let pendingAction = $state<'stop' | 'terminate' | null>(null);
 	let acting = $state(false);
 	let starting = $state(false);
+	let cloneConfirmOpen = $state(false);
+	let cloning = $state(false);
 	// Ticks every 5s purely to force the `checkedAgo(row.status_checked_at)`
 	// label to re-render - the label's own computation always reads the clock.
 	let checkedAgoTick = $state(0);
@@ -174,7 +181,7 @@
 		}
 
 		if (!row && backendDriver === NATIVE_REMOTE_DRIVER && !configured) {
-			void loadProviders();
+			void form.loadProviders();
 		}
 
 		checkedAgoPoll.start();
@@ -231,29 +238,11 @@
 	// or a `failed` row being provisioned again ----
 
 	let reprovisioning = $state(false);
-	let providers = $state<ComputeProvider[]>([]);
-	let providersLoading = $state(false);
-	let selectedProviderId = $state('');
-	let providerFields = $state<ComputeField[]>([]);
-	let providerFieldsLoading = $state(false);
-	// `any`, not `unknown` - mirrors BackendForm's own `draft: Record<string, any>`,
-	// so `bind:value` on both text and native number inputs below type-checks
-	// without per-field casts.
-	let provisionValues = $state<Record<string, any>>({});
+	const form = new ComputeProvisionForm();
 	let provisioning = $state(false);
 	let provisionError = $state<string | null>(null);
 
-	let canProvision = $derived(
-		!provisioning &&
-			!providerFieldsLoading &&
-			selectedProviderId !== '' &&
-			providerFields.every((f) => !f.required || provisionValues[f.key] !== '')
-	);
-
-	// The selected provider's own optional referral/signup link (e.g.
-	// RunPod's) - both fields "" when a provider has none, in which case
-	// nothing renders.
-	let selectedProvider = $derived(providers.find((p) => p.provider_id === selectedProviderId) ?? null);
+	let canProvision = $derived(!provisioning && form.canSubmit);
 
 	let showProvisionForm = $derived(
 		(!row && backendDriver === NATIVE_REMOTE_DRIVER && !configured) || reprovisioning
@@ -262,82 +251,19 @@
 	function startReprovision() {
 		reprovisioning = true;
 		provisionError = null;
-		if (providers.length === 0) void loadProviders();
+		if (form.providers.length === 0) void form.loadProviders();
 	}
 
-	async function loadProviders() {
-		providersLoading = true;
+	async function confirmClone() {
+		if (!row || cloning) return;
+		cloning = true;
 		try {
-			const response = await getComputeProviders();
-			if (response.success && response.data) {
-				providers = response.data.providers;
-				if (providers[0]) await onProviderChange(providers[0].provider_id);
-			}
-		} catch (e: unknown) {
-			toasts.error(getApiErrorMessage(e, 'Failed to load compute providers'));
+			const created = await cloneCompute(row);
+			if (created) onCloned();
 		} finally {
-			providersLoading = false;
+			cloning = false;
+			cloneConfirmOpen = false;
 		}
-	}
-
-	async function onProviderChange(providerId: string) {
-		selectedProviderId = providerId;
-		provisionValues = {};
-		providerFields = [];
-		await loadProviderFields();
-	}
-
-	/** Re-fetches this provider's fields against the CURRENT `provisionValues` -
-	 * every dependent field (`depends_on`) resolves its options off whatever has
-	 * been submitted so far. Called on provider change, on every change to a
-	 * field something else depends on, and once more after the very first fetch
-	 * if a field's own default just satisfied a dependency the first fetch
-	 * didn't know about yet (e.g. a configured `data_center_id` default hydrating
-	 * `gpu_type_id`'s options on load) - guarded by `depth` against looping. */
-	async function loadProviderFields(depth = 0) {
-		if (!selectedProviderId) return;
-		providerFieldsLoading = true;
-		provisionError = null;
-		try {
-			const response = await getProviderFields(selectedProviderId, provisionValues);
-			if (response.success && response.data) {
-				const nextFields = response.data.fields;
-				const nextValues: Record<string, any> = {};
-				let changed = false;
-				for (const field of nextFields) {
-					const current = provisionValues[field.key];
-					const resolved = current !== undefined ? current : (field.default ?? '');
-					nextValues[field.key] = resolved;
-					if (resolved !== current) changed = true;
-				}
-				providerFields = nextFields;
-				provisionValues = nextValues;
-				if (changed && depth === 0) {
-					await loadProviderFields(1);
-					return;
-				}
-			} else {
-				provisionError = response.message || 'Failed to load provider fields';
-			}
-		} catch (e: unknown) {
-			provisionError = getApiErrorMessage(e, 'Failed to load provider fields');
-		} finally {
-			providerFieldsLoading = false;
-		}
-	}
-
-	function onSelectFieldChange(field: ComputeField, value: string) {
-		provisionValues[field.key] = value;
-		if (providerFields.some((f) => f.depends_on.includes(field.key))) {
-			void loadProviderFields();
-		}
-	}
-
-	// A provisioner's own error message (see ComputeProvisionerError - surfaced
-	// verbatim by the server, never rewritten here) is shown as-is; this only adds
-	// a follow-up hint for the specific case an admin can actually act on themselves.
-	function looksLikeAuthFailure(message: string): boolean {
-		return /api key|unauthoriz|forbidden|\b401\b|\b403\b|credential/i.test(message);
 	}
 
 	async function submitProvision() {
@@ -346,9 +272,9 @@
 		provisionError = null;
 		try {
 			const response = await provisionCompute({
-				provider_id: selectedProviderId,
+				provider_id: form.selectedProviderId,
 				backend_id: backendId,
-				values: provisionValues
+				values: form.values
 			});
 			if (response.success && response.data) {
 				toasts.info(`Bringing up "${response.data.profile_name}"…`);
@@ -536,6 +462,17 @@
 						Stop
 					</Button>
 				{/if}
+				{#if canClone(row!)}
+					<Button
+						variant="secondary"
+						size="sm"
+						icon="copy"
+						disabled={acting || starting || cloning}
+						onclick={() => (cloneConfirmOpen = true)}
+					>
+						Rent another
+					</Button>
+				{/if}
 				<Button variant="danger" size="sm" icon="trash" disabled={acting || starting} onclick={requestTerminate}>
 					Terminate
 				</Button>
@@ -552,6 +489,17 @@
 		on:confirm={confirmPendingAction}
 		on:cancel={() => (pendingAction = null)}
 	/>
+
+	<ConfirmModal
+		isOpen={cloneConfirmOpen}
+		title={CLONE_CONFIRM_TITLE}
+		message={cloneConfirmMessage(row)}
+		confirmLabel="Rent another"
+		variant="warning"
+		busy={cloning}
+		on:confirm={confirmClone}
+		on:cancel={() => (cloneConfirmOpen = false)}
+	/>
 {:else if showProvisionForm}
 	<DetailSection label="Infrastructure">
 		<div class="space-y-4">
@@ -561,95 +509,14 @@
 				</Alert>
 			{/if}
 
-			{#if provisionError}
-				<Alert variant="danger" density="compact">
-					{provisionError}
-					{#if looksLikeAuthFailure(provisionError)}
-						<p class="mt-1">Check the provider plugin's API key in Admin → Plugins.</p>
-					{/if}
-					{#if providerFields.length === 0 && selectedProviderId}
-						<div class="mt-2">
-							<Button variant="secondary" size="sm" onclick={() => loadProviderFields()}>Retry</Button>
-						</div>
-					{/if}
-				</Alert>
-			{/if}
-
-			{#if providersLoading}
-				<div class="flex items-center justify-center py-6"><Spinner size="md" /></div>
-			{:else if providers.length === 0}
-				<p class="text-sm text-fg-muted">
-					No compute providers are available — enable a provider plugin (Admin → Plugins) to
-					provision a worker here, or connect one by hand below.
-				</p>
-			{:else}
-				<div>
-					<label for="provision-provider" class="label">Provider</label>
-					<select
-						id="provision-provider"
-						class="input"
-						value={selectedProviderId}
-						onchange={(e) => onProviderChange((e.target as HTMLSelectElement).value)}
-					>
-						{#each providers as provider (provider.provider_id)}
-							<option value={provider.provider_id}>{provider.label}</option>
-						{/each}
-					</select>
-					{#if selectedProvider?.signup_url}
-						<p class="text-xs text-fg-subtle mt-1">
-							<a
-								href={selectedProvider.signup_url}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="text-signal hover:underline"
-							>
-								{selectedProvider.signup_note || selectedProvider.signup_url}
-							</a>
-						</p>
-					{/if}
-				</div>
-
-				{#each providerFields as field (field.key)}
-					<div>
-						<label for="provision-field-{field.key}" class="label">
-							{field.label}{#if field.required}<span class="text-danger"> *</span>{/if}
-						</label>
-						{#if field.type === 'select'}
-							<select
-								id="provision-field-{field.key}"
-								class="input disabled:opacity-50"
-								value={provisionValues[field.key] ?? ''}
-								disabled={providerFieldsLoading}
-								onchange={(e) => onSelectFieldChange(field, (e.target as HTMLSelectElement).value)}
-							>
-								{#each field.options ?? [] as option (option.value)}
-									<option value={option.value}>{option.label}{option.detail ? ` — ${option.detail}` : ''}</option>
-								{/each}
-							</select>
-						{:else if field.type === 'number'}
-							<input
-								id="provision-field-{field.key}"
-								type="number"
-								class="input font-mono tabular-nums"
-								bind:value={provisionValues[field.key]}
-								placeholder={field.default != null ? String(field.default) : ''}
-								required={field.required}
-							/>
-						{:else}
-							<Input
-								id="provision-field-{field.key}"
-								bind:value={provisionValues[field.key]}
-								placeholder={field.default != null ? String(field.default) : ''}
-								required={field.required}
-							/>
-						{/if}
-						{#if field.help_text}<p class="text-xs text-fg-subtle mt-1">{field.help_text}</p>{/if}
-					</div>
-				{/each}
-			{/if}
+			<ComputeProvisionFormFields
+				{form}
+				submitError={provisionError}
+				emptyMessage="No compute providers are available — enable a provider plugin (Admin → Plugins) to provision a worker here, or connect one by hand below."
+			/>
 		</div>
 		{#snippet footer()}
-			{#if !providersLoading && providers.length > 0}
+			{#if !form.providersLoading && form.providers.length > 0}
 				<Button variant="primary" size="sm" loading={provisioning} disabled={!canProvision} onclick={submitProvision}>
 					{provisioning ? 'Provisioning…' : 'Provision'}
 				</Button>

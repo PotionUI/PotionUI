@@ -1698,6 +1698,25 @@ export async function provisionCompute(
 	return response.data;
 }
 
+export interface RentComputeRequest {
+	provider_id: string;
+	name?: string;
+	values: Record<string, unknown>;
+}
+
+export async function rentCompute(request: RentComputeRequest): Promise<APIResponse<ProvisionedCompute>> {
+	const response = await api.getClient().post('/api/admin/provisioning/rent', request);
+	return response.data;
+}
+
+export async function cloneProvisionedCompute(
+	rowId: string,
+	name?: string
+): Promise<APIResponse<ProvisionedCompute>> {
+	const response = await api.getClient().post(`/api/admin/provisioning/${rowId}/clone`, name ? { name } : {});
+	return response.data;
+}
+
 /** Reconciles the row's status against the provider (not a cached read) - safe to poll. */
 export async function refreshProvisionedComputeStatus(rowId: string): Promise<APIResponse<ProvisionedCompute>> {
 	const response = await api.getClient().get(`/api/admin/provisioning/${rowId}`);

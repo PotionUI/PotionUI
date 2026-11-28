@@ -2,6 +2,7 @@
 	import { DetailSection } from '$lib/components/detail';
 	import { Input, Switch } from '$lib/components/ui';
 	import { IDLE_STOP_KEY, normalizeIdleStopMinutes, parseIdleStopInput } from './idleStop';
+	import { REMOTE_AUTO_FETCH_KEY, normalizeRemoteAutoFetch } from './remoteAutoFetch';
 	import { FAILURE_ALERT_CATEGORIES, normalizeCategories, toggleCategory } from './failureAlerts';
 
 	let {
@@ -10,6 +11,7 @@
 	}: { settings: Record<string, any>; onSettingChange: (key: string, value: unknown) => void } = $props();
 
 	let idleStopMinutes = $derived(normalizeIdleStopMinutes(settings[IDLE_STOP_KEY]));
+	let remoteAutoFetch = $derived(normalizeRemoteAutoFetch(settings[REMOTE_AUTO_FETCH_KEY]));
 	let alertsEnabled = $derived(Boolean(settings.notify_admins_on_generation_failure));
 	let alertCategories = $derived(normalizeCategories(settings.notify_admins_on_generation_failure_categories));
 </script>
@@ -55,6 +57,22 @@
 					const next = Math.round(Number(event.currentTarget.value));
 					if (Number.isFinite(next) && next >= 1) onSettingChange('compare_confirm_above', Math.min(next, 100));
 				}}
+			/>
+		</div>
+		<div class="py-4 flex items-start justify-between gap-6">
+			<div>
+				<label for="remote-auto-fetch-models" class="block text-sm font-medium text-fg mb-1">
+					Remote GPUs fetch their own models
+				</label>
+				<p class="text-sm text-fg-muted">
+					A remote GPU downloads the models a generation needs instead of waiting for a manual sync.
+				</p>
+			</div>
+			<Switch
+				id="remote-auto-fetch-models"
+				label="Remote GPUs fetch their own models"
+				checked={remoteAutoFetch}
+				onchange={(checked) => onSettingChange(REMOTE_AUTO_FETCH_KEY, checked)}
 			/>
 		</div>
 		<div class="py-4 flex items-start justify-between gap-6">

@@ -1679,6 +1679,11 @@ export async function getProviderFields(
 	return response.data;
 }
 
+export async function listProvisionedCompute(): Promise<APIResponse<{ items: ProvisionedCompute[] }>> {
+	const response = await api.getClient().get('/api/admin/provisioning');
+	return response.data;
+}
+
 /** 200 with the linked row, or a real 404 (no provisioned infrastructure for this backend) — callers
  * distinguish "not provisioned" from an error by catching the 404, not by `response.success`. */
 export async function getProvisionedComputeByBackend(backendId: string): Promise<APIResponse<ProvisionedCompute>> {

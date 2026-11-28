@@ -98,3 +98,33 @@ export function latestPercent(progress: ProvisionProgressEntry[]): number | null
 	}
 	return null;
 }
+
+export type ComputeActionKind = 'stop' | 'terminate';
+
+export interface ComputeRowActions {
+	primary: 'start' | 'stop' | null;
+	primaryEnabled: boolean;
+}
+
+export function computeRowActions(status: string): ComputeRowActions {
+	if (isBringingUp(status) || status === 'failed') return { primary: null, primaryEnabled: false };
+	if (canStart(status)) return { primary: 'start', primaryEnabled: true };
+	return { primary: 'stop', primaryEnabled: status === 'running' };
+}
+
+export function confirmTitle(kind: ComputeActionKind): string {
+	return kind === 'terminate' ? 'Terminate compute' : 'Stop compute';
+}
+
+export function confirmMessage(kind: ComputeActionKind, row: { status: string; profile_name: string }): string {
+	if (kind === 'stop') {
+		return `Stop "${row.profile_name}"? This backend is disabled until it's started again. Models on its volume persist.`;
+	}
+	if (row.status === 'provisioning') {
+		return `Cancel provisioning of "${row.profile_name}"? The half-built pod is torn down and this backend returns to "Not configured".`;
+	}
+	if (row.status === 'starting') {
+		return `Cancel starting "${row.profile_name}"? The pod is torn down and this backend returns to "Not configured".`;
+	}
+	return `Terminate "${row.profile_name}"? This tears down the pod and clears this backend's connection, returning it to "Not configured". This cannot be undone.`;
+}

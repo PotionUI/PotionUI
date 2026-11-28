@@ -8,7 +8,10 @@ import {
 	isBringingUp,
 	bringUpTitle,
 	canStart,
-	isNearBottom
+	isNearBottom,
+	computeRowActions,
+	confirmTitle,
+	confirmMessage
 } from './provisionedComputeView';
 import type { ProvisionProgressEntry } from '$lib/services/admin-api';
 
@@ -168,5 +171,40 @@ describe('latestPercent', () => {
 	it('clamps out-of-range percent to 0-100', () => {
 		expect(latestPercent([entry(150)])).toBe(100);
 		expect(latestPercent([entry(-5)])).toBe(0);
+	});
+});
+
+describe('computeRowActions', () => {
+	it('offers only Terminate while bringing up or failed', () => {
+		for (const status of ['provisioning', 'starting', 'failed']) {
+			expect(computeRowActions(status)).toEqual({ primary: null, primaryEnabled: false });
+		}
+	});
+
+	it('offers Start for startable statuses', () => {
+		for (const status of ['stopped', 'unreachable', 'unknown']) {
+			expect(computeRowActions(status)).toEqual({ primary: 'start', primaryEnabled: true });
+		}
+	});
+
+	it('offers Stop, enabled only while running', () => {
+		expect(computeRowActions('running')).toEqual({ primary: 'stop', primaryEnabled: true });
+		expect(computeRowActions('missing')).toEqual({ primary: 'stop', primaryEnabled: false });
+	});
+});
+
+describe('confirm copy', () => {
+	const row = (status: string) => ({ status, profile_name: 'Pod A' });
+
+	it('titles by kind', () => {
+		expect(confirmTitle('stop')).toBe('Stop compute');
+		expect(confirmTitle('terminate')).toBe('Terminate compute');
+	});
+
+	it('words stop and the three terminate cases distinctly', () => {
+		expect(confirmMessage('stop', row('running'))).toContain('Stop "Pod A"?');
+		expect(confirmMessage('terminate', row('provisioning'))).toContain('Cancel provisioning of "Pod A"');
+		expect(confirmMessage('terminate', row('starting'))).toContain('Cancel starting "Pod A"');
+		expect(confirmMessage('terminate', row('running'))).toContain('This cannot be undone.');
 	});
 });

@@ -16,7 +16,8 @@
 		updateBackend,
 		deleteBackend as deleteBackendRequest,
 		setDefaultBackend,
-		testBackend
+		testBackend,
+		listProvisionedCompute
 	} from '$lib/services/admin-api';
 	import { toasts } from '$lib/stores/toast';
 	import { confirmDialog } from '$lib/stores/confirm';
@@ -35,7 +36,7 @@
 	import LibraryFilterBar from '$lib/components/library/LibraryFilterBar.svelte';
 	import { PaneRow } from '$lib/components/pane';
 	import { adminSectionIcon } from '../adminSections';
-	import type { Backend, BackendHealth } from '$lib/services/admin-api';
+	import type { Backend, BackendHealth, ProvisionedCompute } from '$lib/services/admin-api';
 	import type { IndexingStatus } from '$lib/services/api/models';
 	import {
 		BACKENDS_SORT_OPTIONS,
@@ -63,6 +64,14 @@
 		isNativeLocalBackend
 	} from './backendIndexing';
 	import BackendInfrastructureSection from './BackendInfrastructureSection.svelte';
+	import {
+		computeRowActions,
+		confirmMessage,
+		confirmTitle,
+		statusVariant,
+		type ComputeActionKind
+	} from './provisionedComputeView';
+	import { startCompute, stopCompute, terminateCompute } from './provisionedComputeActions';
 	import BackendModelsSection from './BackendModelsSection.svelte';
 	import CloudCatalogSection from './CloudCatalogSection.svelte';
 	import { backendDetailTabsFor, backendDetailTabHasFooter, isBackendDetailTab, type BackendDetailTabId } from './backendDetailTabs';
@@ -83,6 +92,9 @@
 
 	let backends = $state<Backend[]>([]);
 	let backendsHealth = $state<BackendHealth[]>([]);
+	let computeByBackend = $state<Record<string, ProvisionedCompute>>({});
+	let computeBusyId = $state<string | null>(null);
+	let computePending = $state<{ kind: ComputeActionKind; row: ProvisionedCompute } | null>(null);
 	let engines = $state<EngineDescriptor[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
@@ -281,6 +293,66 @@
 		await loadBackendsHealth();
 	});
 
+	onMount(loadCompute);
+
+	async function loadCompute() {
+		try {
+			const response = await listProvisionedCompute();
+			if (!response.success) return;
+			const next: Record<string, ProvisionedCompute> = {};
+			for (const item of response.data?.items ?? []) {
+				if (item.backend_id) next[item.backend_id] = item;
+			}
+			computeByBackend = next;
+		} catch (e: unknown) {
+			logger.warn('Failed to load provisioned compute:', getErrorMessage(e));
+		}
+	}
+
+	function setCompute(row: ProvisionedCompute) {
+		if (row.backend_id) computeByBackend = { ...computeByBackend, [row.backend_id]: row };
+	}
+
+	function dropCompute(row: ProvisionedCompute) {
+		if (!row.backend_id) return;
+		computeByBackend = Object.fromEntries(
+			Object.entries(computeByBackend).filter(([id]) => id !== row.backend_id)
+		);
+	}
+
+	async function startRowCompute(row: ProvisionedCompute) {
+		computeBusyId = row.id;
+		try {
+			const updated = await startCompute(row);
+			if (updated) setCompute(updated);
+		} finally {
+			computeBusyId = null;
+		}
+	}
+
+	async function confirmComputeAction() {
+		const pending = computePending;
+		if (!pending) return;
+		computeBusyId = pending.row.id;
+		try {
+			if (pending.kind === 'stop') {
+				const updated = await stopCompute(pending.row);
+				if (updated) {
+					setCompute(updated);
+					loadBackends();
+					loadBackendsHealth();
+				}
+			} else if (await terminateCompute(pending.row)) {
+				dropCompute(pending.row);
+				loadBackends();
+				loadBackendsHealth();
+			}
+		} finally {
+			computeBusyId = null;
+			computePending = null;
+		}
+	}
+
 	async function restoreFromUrl() {
 		const addDriver = readAddBackendDriver($page.url.searchParams);
 		if (addDriver && creatableEngines.some((e) => e.driver === addDriver)) {
@@ -297,7 +369,8 @@
 		}
 	}
 
-	const unsubscribeComputeStatus = adminWebSocket.onComputeStatus(() => {
+	const unsubscribeComputeStatus = adminWebSocket.onComputeStatus(({ row }) => {
+		if (row.backend_id) computeByBackend = { ...computeByBackend, [row.backend_id]: row };
 		loadBackends();
 		loadBackendsHealth();
 	});
@@ -402,6 +475,7 @@
 	}
 
 	async function handleInfrastructureTerminated() {
+		loadCompute();
 		await loadBackends();
 		await loadBackendsHealth();
 		if (selectedBackendId) {
@@ -676,7 +750,8 @@
 		{ key: 'hostPort', label: 'Host:port', width: '150px', mono: true, priority: 1, accessor: hostPortLabel },
 		{ key: 'health', label: 'Health', width: '110px', cell: healthCell },
 		{ key: 'enabled', label: 'Enabled', width: '100px', priority: 1, cell: enabledCell },
-		{ key: 'actions', label: '', width: '112px', align: 'right', cell: rowActions }
+		{ key: 'compute', label: 'Compute', width: '130px', priority: 1, cell: computeCell },
+		{ key: 'actions', label: '', width: '188px', align: 'right', cell: rowActions }
 	]);
 </script>
 
@@ -713,6 +788,15 @@
 	<StatusCell tone={backend.enabled ? 'success' : 'muted'} label={backend.enabled ? 'Enabled' : 'Disabled'} />
 {/snippet}
 
+{#snippet computeCell(backend: Backend)}
+	{@const compute = computeByBackend[backend.id]}
+	{#if compute}
+		<Badge variant={statusVariant(compute.status)} size="sm" dot class="uppercase">{compute.status}</Badge>
+	{:else}
+		<span class="text-fg-subtle">—</span>
+	{/if}
+{/snippet}
+
 {#snippet rowCard(backend: Backend)}
 	<div class="truncate text-sm font-semibold text-fg">{backend.name}</div>
 	<div class="mt-1 flex items-center gap-2">
@@ -725,7 +809,12 @@
 {/snippet}
 
 {#snippet rowActions(backend: Backend)}
+	{@const compute = computeByBackend[backend.id]}
 	<BackendRowActions
+		compute={compute ? { ...computeRowActions(compute.status), busy: computeBusyId === compute.id } : null}
+		onComputeStart={() => compute && startRowCompute(compute)}
+		onComputeStop={() => compute && (computePending = { kind: 'stop', row: compute })}
+		onComputeTerminate={() => compute && (computePending = { kind: 'terminate', row: compute })}
 		size="sm"
 		testing={testCalls[backend.id] === true}
 		indexing={indexBusyFor(backend)}
@@ -1175,4 +1264,14 @@
 	variant="danger"
 	on:confirm={deleteBackend}
 	on:cancel={closeDeleteModal}
+/>
+
+<ConfirmModal
+	isOpen={computePending !== null}
+	title={computePending ? confirmTitle(computePending.kind) : ''}
+	message={computePending ? confirmMessage(computePending.kind, computePending.row) : ''}
+	variant={computePending?.kind === 'terminate' ? 'danger' : 'warning'}
+	busy={computeBusyId !== null}
+	on:confirm={confirmComputeAction}
+	on:cancel={() => (computePending = null)}
 />

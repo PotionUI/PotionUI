@@ -13,10 +13,7 @@
 		getProviderFields,
 		getProvisionedComputeByBackend,
 		provisionCompute,
-		refreshProvisionedComputeStatus,
-		startProvisionedCompute,
-		stopProvisionedCompute,
-		terminateProvisionedCompute
+		refreshProvisionedComputeStatus
 	} from '$lib/services/admin-api';
 	import type { ComputeField, ComputeProvider, ProvisionedCompute } from '$lib/services/admin-api';
 	import {
@@ -28,8 +25,11 @@
 		isBringingUp,
 		bringUpTitle,
 		canStart,
-		isNearBottom
+		isNearBottom,
+		confirmTitle,
+		confirmMessage
 	} from './provisionedComputeView';
+	import { startCompute, stopCompute, terminateCompute } from './provisionedComputeActions';
 	import { createVisiblePoll } from '$lib/utils/visiblePoll';
 
 	/**
@@ -200,46 +200,28 @@
 		acting = true;
 		try {
 			if (kind === 'stop') {
-				const response = await stopProvisionedCompute(row.id);
-				if (response.success && response.data) {
-					row = response.data;
-					toasts.success(`"${row.profile_name}" stopped`);
+				const updated = await stopCompute(row);
+				if (updated) {
+					row = updated;
 					onStopped();
-				} else {
-					toasts.error(response.message || 'Failed to stop compute');
 				}
-			} else {
-				const response = await terminateProvisionedCompute(row.id);
-				if (response.success) {
-					toasts.success(`"${row.profile_name}" terminated`);
-					statusPoll.stop();
-					row = null;
-					onTerminated();
-				} else {
-					toasts.error(response.message || 'Failed to terminate compute');
-				}
+			} else if (await terminateCompute(row)) {
+				statusPoll.stop();
+				row = null;
+				onTerminated();
 			}
-		} catch (e: unknown) {
-			toasts.error(getApiErrorMessage(e, kind === 'stop' ? 'Failed to stop compute' : 'Failed to terminate compute'));
 		} finally {
 			acting = false;
 			pendingAction = null;
 		}
 	}
 
-	async function startCompute() {
+	async function startRow() {
 		if (!row || starting) return;
 		starting = true;
 		try {
-			const response = await startProvisionedCompute(row.id);
-			if (response.success && response.data) {
-				row = response.data;
-				toasts.info(`Starting "${row.profile_name}"…`);
-			} else {
-				toasts.error(response.message || 'Failed to start compute');
-			}
-		} catch (e: unknown) {
-			toasts.error(getApiErrorMessage(e, 'Failed to start compute'));
+			const updated = await startCompute(row);
+			if (updated) row = updated;
 		} finally {
 			starting = false;
 		}
@@ -539,7 +521,7 @@
 						icon="play"
 						loading={starting}
 						disabled={acting || starting}
-						onclick={startCompute}
+						onclick={startRow}
 					>
 						Start
 					</Button>
@@ -563,14 +545,8 @@
 
 	<ConfirmModal
 		isOpen={pendingAction !== null}
-		title={pendingAction === 'terminate' ? 'Terminate compute' : 'Stop compute'}
-		message={pendingAction === 'terminate'
-			? row.status === 'provisioning'
-				? `Cancel provisioning of "${row.profile_name}"? The half-built pod is torn down and this backend returns to "Not configured".`
-				: row.status === 'starting'
-					? `Cancel starting "${row.profile_name}"? The pod is torn down and this backend returns to "Not configured".`
-					: `Terminate "${row.profile_name}"? This tears down the pod and clears this backend's connection, returning it to "Not configured". This cannot be undone.`
-			: `Stop "${row.profile_name}"? This backend is disabled until it's started again. Models on its volume persist.`}
+		title={confirmTitle(pendingAction ?? 'stop')}
+		message={confirmMessage(pendingAction ?? 'stop', row)}
 		variant={pendingAction === 'terminate' ? 'danger' : 'warning'}
 		busy={acting}
 		on:confirm={confirmPendingAction}

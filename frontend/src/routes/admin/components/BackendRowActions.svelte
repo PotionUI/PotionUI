@@ -10,7 +10,11 @@
 		size = 'md',
 		onTest,
 		onIndex,
-		onMakeDefault
+		onMakeDefault,
+		compute = null,
+		onComputeStart,
+		onComputeStop,
+		onComputeTerminate
 	}: {
 		testing?: boolean;
 		indexing?: boolean;
@@ -19,6 +23,10 @@
 		onTest: () => void;
 		onIndex: () => void;
 		onMakeDefault?: () => void;
+		compute?: { primary: 'start' | 'stop' | null; primaryEnabled: boolean; busy: boolean } | null;
+		onComputeStart?: () => void;
+		onComputeStop?: () => void;
+		onComputeTerminate?: () => void;
 	} = $props();
 </script>
 
@@ -38,6 +46,26 @@
 	{#if showMakeDefault && onMakeDefault}
 		<Tooltip text="Make default">
 			<IconButton icon="star" label="Make default" {size} onclick={onMakeDefault} />
+		</Tooltip>
+	{/if}
+	{#if compute}
+		{#if compute.primary === 'start'}
+			<Tooltip text="Start compute">
+				<IconButton icon="play" label="Start compute" {size} loading={compute.busy} onclick={onComputeStart} />
+			</Tooltip>
+		{:else if compute.primary === 'stop'}
+			<Tooltip text="Stop compute">
+				<IconButton
+					icon="pause"
+					label="Stop compute"
+					{size}
+					disabled={!compute.primaryEnabled || compute.busy}
+					onclick={onComputeStop}
+				/>
+			</Tooltip>
+		{/if}
+		<Tooltip text="Terminate compute">
+			<IconButton icon="trash" label="Terminate compute" {size} disabled={compute.busy} onclick={onComputeTerminate} />
 		</Tooltip>
 	{/if}
 </div>

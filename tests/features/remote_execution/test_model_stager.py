@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Dict, List
+from unittest import mock
 
 from src.features.downloads.models import DownloadStatus
 from src.features.models.locator import ModelFileUnavailable
@@ -12,14 +14,17 @@ from src.features.models.availability_records import ModelAvailability
 from src.features.models.availability_repository import model_availability_repo
 from src.features.models.records import ModelInfo
 from src.features.models.repository import ModelRepository
+from src.features.remote_execution import model_stager as model_stager_module
 from src.features.remote_execution.model_stager import (
     AUTO_FETCH_SETTING_KEY,
     GETTING_MODELS_STATE,
+    ModelWaitCancelled,
     RemoteModelStager,
 )
 from src.features.remote_execution.records import RemoteExecutionState
 from src.features.remote_execution.transfers import RemotePushTracker
 from src.pipelines.outputs import ErrorGenerationOutput, ProgressGenerationOutput
+from src.platform.worker_protocol import ContentDigest, ModelBundleEntryV1
 from tests.features.remote_execution.test_native_remote_backend import (
     ModelAwarePipe,
     NativeRemoteBackendTestCase,
@@ -343,3 +348,355 @@ class TestCanObtain(StagerTestCase):
 
         self.assertTrue(backend.can_obtain_models([held, missing]))
         self.assertFalse(backend.can_obtain_models([held]))
+
+
+REL = "checkpoints/dit.safetensors"
+ENTRY = ModelBundleEntryV1(
+    logical_id="checkpoint/dit.safetensors", role="checkpoint", relative_path=REL,
+    digest=ContentDigest(algorithm="sha256", hex=hashlib.sha256(CONTENT).hexdigest()), size_bytes=len(CONTENT),
+)
+
+
+class World:
+    def __init__(self, volumes: Dict[str, set]):
+        self.volumes = volumes
+        self.pushed: List[str] = []
+        self.push_error = None
+        self.push_adds_file = True
+
+    async def find_unstaged(self, manifest, transport):
+        return [] if REL in self.volumes[transport] else list(manifest.entries)
+
+    async def stage(self, manifest, transport, emit, **_):
+        self.pushed.append(transport)
+        if self.push_error is not None:
+            raise RuntimeError(self.push_error)
+        if self.push_adds_file:
+            self.volumes[transport].add(REL)
+
+
+class ScriptedDownloads:
+    def __init__(self, world: World, destinations: Dict[str, str]):
+        self.world = world
+        self.destinations = destinations
+        self.queued: List[dict] = []
+        self.states: Dict[str, SimpleNamespace] = {}
+        self.on_poll = None
+        self.cancel_calls: List[str] = []
+        self.running_now = 0
+        self.max_running = 0
+        self.repo = SimpleNamespace(get_all=self._get_all)
+        self.rows: List[SimpleNamespace] = []
+
+    def _get_all(self, status=None, **_):
+        return [row for row in self.rows if row.status == status]
+
+    async def queue_model_download(self, **kwargs):
+        self.queued.append(kwargs)
+        download_id = f"dl-{len(self.queued)}"
+        self.running_now += 1
+        self.max_running = max(self.max_running, self.running_now)
+        self.states[download_id] = SimpleNamespace(
+            status=DownloadStatus.DOWNLOADING, error_message=None, downloaded_bytes=0, progress=0.0,
+            backend=kwargs["destination_backend_id"],
+        )
+        return SimpleNamespace(id=download_id)
+
+    def get_download(self, download_id: str):
+        if self.on_poll is not None:
+            self.on_poll(download_id)
+        return self.states[download_id]
+
+    def finish(self, download_id: str, status=DownloadStatus.COMPLETED, error=None):
+        state = self.states[download_id]
+        state.status = status
+        state.error_message = error
+        if download_id.startswith("dl-"):
+            self.running_now -= 1
+        if status == DownloadStatus.COMPLETED:
+            self.world.volumes[state.backend].add(REL)
+
+    def cancel_download(self, download_id: str):
+        self.cancel_calls.append(download_id)
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    async def sleep(self, seconds: float):
+        self.now += seconds
+        await asyncio.sleep(0)
+
+
+class FakeModelRows:
+    def __init__(self, *, url="https://example.invalid/dit", sha256="ab" * 32, file_size=10, local=True):
+        self.model = SimpleNamespace(
+            id="m1", is_directory=False, model_type="checkpoint", sha256=sha256, file_size=file_size,
+            providers=[SimpleNamespace(download_url=url)] if url else [],
+        )
+        self.local = local
+
+    def get_by_identity(self, role, filename, include_providers=False):
+        return self.model
+
+    def get_by_id(self, model_id, **_):
+        return self.model
+
+    def path_for_model(self, model_id):
+        if not self.local:
+            raise ModelFileUnavailable("no local copy")
+        return Path("/unused")
+
+
+class DirectStagerCase(unittest.IsolatedAsyncioTestCase):
+    def build(self, volumes, *, stall_seconds=900.0, poll=1.0, rows=None, destinations=None):
+        self.world = World(volumes)
+        self.downloads = ScriptedDownloads(self.world, destinations or {})
+        self.clock = FakeClock()
+        self.tracker = RemotePushTracker()
+        self.rows = rows or FakeModelRows()
+        self.reindexed: List[str] = []
+
+        async def reindex(backend_id):
+            self.reindexed.append(backend_id)
+
+        self.stager = RemoteModelStager(
+            settings=FakeSettings(True), model_repository=self.rows, model_locator=self.rows,
+            downloads=self.downloads, push_tracker=self.tracker, index_backend=reindex,
+            poll_interval_seconds=poll, stall_seconds=stall_seconds, clock=self.clock, sleep=self.clock.sleep,
+        )
+        patches = [
+            mock.patch.object(model_stager_module, "find_unstaged_entries", self.world.find_unstaged),
+            mock.patch.object(model_stager_module, "stage_model_bundle", self.world.stage),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ensure(self, backend_id, cancelled=None):
+        cancelled = cancelled or asyncio.Event()
+        task = asyncio.ensure_future(self.stager.ensure(backend_id, [ENTRY], backend_id, lambda _o: None, cancelled))
+        self.addCleanup(task.cancel)
+        return task
+
+    async def settle(self, turns=30):
+        for _ in range(turns):
+            await asyncio.sleep(0)
+
+    async def until_queued(self, count):
+        for _ in range(200):
+            if len(self.downloads.queued) >= count:
+                return
+            await asyncio.sleep(0)
+        self.fail(f"only {len(self.downloads.queued)} downloads were queued")
+
+
+class TestOneTransferPerFile(DirectStagerCase):
+    async def test_a_second_backend_waits_and_a_shared_volume_means_one_transfer_in_total(self):
+        volume = set()
+        self.build({"b1": volume, "b2": volume})
+        first = self.ensure("b1")
+        await self.until_queued(1)
+        second = self.ensure("b2")
+        await self.settle()
+
+        self.assertEqual(len(self.downloads.queued), 1)
+        self.assertTrue(self.tracker.is_pushing_to("b2"))
+
+        self.downloads.finish("dl-1")
+        self.assertEqual(await asyncio.wait_for(first, 5), [])
+        self.assertEqual(await asyncio.wait_for(second, 5), [])
+        self.assertEqual(len(self.downloads.queued), 1)
+        self.assertEqual(self.world.pushed, [])
+
+    async def test_separate_volumes_transfer_strictly_one_after_the_other(self):
+        self.build({"b1": set(), "b2": set()})
+        first = self.ensure("b1")
+        await self.until_queued(1)
+        second = self.ensure("b2")
+        await self.settle()
+        self.assertEqual(len(self.downloads.queued), 1)
+
+        self.downloads.finish("dl-1")
+        await self.until_queued(2)
+        self.assertEqual(self.downloads.queued[1]["destination_backend_id"], "b2")
+        self.downloads.finish("dl-2")
+
+        self.assertEqual(await asyncio.wait_for(first, 5), [])
+        self.assertEqual(await asyncio.wait_for(second, 5), [])
+        self.assertEqual(self.downloads.max_running, 1)
+
+    async def test_when_the_first_transfer_fails_the_next_in_line_still_proceeds(self):
+        self.build({"b1": set(), "b2": set()})
+        self.world.push_error = "no local copy of the model"
+        first = self.ensure("b1")
+        await self.until_queued(1)
+        second = self.ensure("b2")
+        await self.settle()
+
+        self.downloads.finish("dl-1", DownloadStatus.FAILED, "HTTP 401")
+        self.assertEqual(len(await asyncio.wait_for(first, 5)), 1)
+
+        await self.until_queued(2)
+        self.downloads.finish("dl-2")
+        self.assertEqual(await asyncio.wait_for(second, 5), [])
+
+    async def test_a_waiter_that_is_cancelled_does_not_disturb_the_others(self):
+        self.build({"b1": set(), "b2": set(), "b3": set()})
+        first = self.ensure("b1")
+        await self.until_queued(1)
+        cancel_second = asyncio.Event()
+        second = self.ensure("b2", cancel_second)
+        third = self.ensure("b3")
+        await self.settle()
+
+        cancel_second.set()
+        with self.assertRaises(ModelWaitCancelled):
+            await asyncio.wait_for(second, 5)
+        self.assertFalse(first.done())
+        self.assertFalse(third.done())
+
+        self.downloads.finish("dl-1")
+        await self.until_queued(2)
+        self.downloads.finish("dl-2")
+        await self.until_queued(3)
+        self.downloads.finish("dl-3")
+        self.assertEqual(await asyncio.wait_for(first, 5), [])
+        self.assertEqual(await asyncio.wait_for(third, 5), [])
+        self.assertEqual(self.downloads.max_running, 1)
+
+    async def test_a_download_running_for_another_backend_is_waited_for_not_raced(self):
+        volume = set()
+        self.build({"b1": volume, "b2": volume})
+        self.downloads.rows.append(SimpleNamespace(
+            id="ext-1", status=DownloadStatus.DOWNLOADING, filename="DIT.safetensors", destination_backend_id="b1",
+        ))
+        self.downloads.states["ext-1"] = SimpleNamespace(
+            status=DownloadStatus.DOWNLOADING, error_message=None, downloaded_bytes=0, progress=0.0, backend="b1",
+        )
+        waiting = self.ensure("b2")
+        await self.settle()
+
+        self.assertEqual(self.downloads.queued, [])
+        self.assertFalse(waiting.done())
+
+        self.downloads.rows.clear()
+        self.downloads.finish("ext-1")
+        self.assertEqual(await asyncio.wait_for(waiting, 5), [])
+        self.assertEqual(self.downloads.queued, [])
+        self.assertEqual(self.world.pushed, [])
+
+    async def test_a_failed_shared_transfer_is_forgotten_so_a_later_generation_retries(self):
+        self.build({"b1": set()})
+        self.world.push_error = "no local copy of the model"
+        first = self.ensure("b1")
+        await self.until_queued(1)
+        self.downloads.finish("dl-1", DownloadStatus.FAILED, "HTTP 500")
+        self.assertEqual(len(await asyncio.wait_for(first, 5)), 1)
+
+        self.world.push_error = None
+        second = self.ensure("b1")
+        await self.until_queued(2)
+        self.downloads.finish("dl-2")
+        self.assertEqual(await asyncio.wait_for(second, 5), [])
+
+
+class TestWaitCannotLastForever(DirectStagerCase):
+    async def test_a_paused_download_falls_back_to_pushing_and_is_left_alone(self):
+        self.build({"b1": set()})
+        task = self.ensure("b1")
+        await self.until_queued(1)
+        self.downloads.states["dl-1"].status = DownloadStatus.PAUSED
+
+        self.assertEqual(await asyncio.wait_for(task, 5), [])
+        self.assertEqual(self.world.pushed, ["b1"])
+        self.assertEqual(self.downloads.cancel_calls, [])
+        self.assertEqual(self.downloads.states["dl-1"].status, DownloadStatus.PAUSED)
+
+    async def test_a_download_that_stops_advancing_is_given_up_on_after_the_deadline(self):
+        self.build({"b1": set()}, stall_seconds=900.0, poll=100.0)
+        task = self.ensure("b1")
+
+        self.assertEqual(await asyncio.wait_for(task, 5), [])
+        self.assertEqual(self.world.pushed, ["b1"])
+        self.assertGreaterEqual(self.clock.now, 900.0)
+        self.assertEqual(self.downloads.cancel_calls, [])
+        self.assertEqual(self.downloads.states["dl-1"].status, DownloadStatus.DOWNLOADING)
+
+    async def test_a_slow_download_that_keeps_advancing_is_never_cut_off(self):
+        self.build({"b1": set()}, stall_seconds=900.0, poll=100.0)
+        polls = {"count": 0}
+
+        def advance(download_id):
+            polls["count"] += 1
+            state = self.downloads.states[download_id]
+            state.downloaded_bytes = polls["count"] * 10
+            if polls["count"] >= 40:
+                self.downloads.finish(download_id)
+
+        self.downloads.on_poll = advance
+        task = self.ensure("b1")
+
+        self.assertEqual(await asyncio.wait_for(task, 5), [])
+        self.assertGreater(self.clock.now, 900.0)
+        self.assertEqual(self.world.pushed, [])
+
+
+class TestCancelledAndFailedFetches(DirectStagerCase):
+    async def test_a_download_the_user_cancelled_is_not_pushed_and_says_so(self):
+        self.build({"b1": set()})
+        task = self.ensure("b1")
+        await self.until_queued(1)
+        self.downloads.finish("dl-1", DownloadStatus.CANCELLED)
+
+        errors = await asyncio.wait_for(task, 5)
+
+        self.assertEqual(self.world.pushed, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("dit.safetensors", errors[0])
+        self.assertIn("cancelled", errors[0])
+
+    async def test_when_the_fetch_and_the_push_both_fail_the_message_names_both(self):
+        self.build({"b1": set()})
+        self.world.push_error = "no local file to send"
+        task = self.ensure("b1")
+        await self.until_queued(1)
+        self.downloads.finish("dl-1", DownloadStatus.FAILED, "HTTP 401")
+
+        errors = await asyncio.wait_for(task, 5)
+
+        self.assertEqual(len(errors), 1)
+        self.assertIn("HTTP 401", errors[0])
+        self.assertIn("no local file to send", errors[0])
+
+    async def test_a_failed_fetch_followed_by_a_good_push_lets_the_generation_proceed(self):
+        self.build({"b1": set()})
+        task = self.ensure("b1")
+        await self.until_queued(1)
+        self.downloads.finish("dl-1", DownloadStatus.FAILED, "HTTP 401")
+
+        self.assertEqual(await asyncio.wait_for(task, 5), [])
+        self.assertEqual(self.world.pushed, ["b1"])
+        self.assertEqual(self.reindexed, ["b1"])
+
+
+class TestObtainableMatchesDispatch(DirectStagerCase):
+    def can(self, **kwargs):
+        self.build({"b1": set()}, rows=FakeModelRows(**kwargs))
+        return self.stager.can_obtain(["m1"])
+
+    async def test_a_url_with_no_digest_and_no_local_file_is_not_obtainable(self):
+        self.assertFalse(self.can(sha256=None, file_size=None, local=False))
+        self.assertFalse(self.can(sha256="ab" * 32, file_size=None, local=False))
+
+    async def test_a_url_with_a_digest_and_size_is_obtainable(self):
+        self.assertTrue(self.can(local=False))
+
+    async def test_a_local_file_alone_is_obtainable_with_or_without_a_url(self):
+        self.assertTrue(self.can(url=None, sha256=None, file_size=None, local=True))
+        self.assertTrue(self.can(sha256=None, file_size=None, local=True))
+        self.assertFalse(self.can(url=None, local=False))

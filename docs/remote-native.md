@@ -417,7 +417,17 @@ running for that file in Downloads is joined rather than repeated. Transfers
 started this way are registered with `RemotePushTracker`, so a rented pod that
 is receiving models is never stopped as idle. Cancelling a generation that is
 waiting for models stops the waiting at once; the transfer carries on for
-other jobs. If a file cannot be obtained either way, the generation fails
+other jobs. A file is never transferred twice at the same time, whichever
+workers need it: a second worker waits for the running transfer (or Downloads
+entry) of that file, then checks its own inventory again, so workers sharing one
+storage volume end up with one transfer and workers with separate volumes
+transfer one after the other. If the download is cancelled in Downloads, the
+local file is not pushed in its place and the generation fails saying so; a
+download that is paused, or makes no progress for 15 minutes, is given up on
+(the Downloads entry is left alone) and the local file is pushed instead, as
+after any other failed fetch. When the push fails too, the generation's error
+names both reasons. A model with a source URL but no recorded digest and no
+local file is not counted as obtainable. If a file cannot be obtained either way, the generation fails
 (`error_code="models_not_staged"`, no submit) naming the filenames and
 pointing at Admin -> Backends -> `<name>` -> Models, where the admin can still
 push by hand (`src/features/remote_execution/ops.py`,

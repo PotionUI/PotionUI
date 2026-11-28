@@ -1,13 +1,18 @@
 """ModelDepot: presence/digest checking and staging against a real filesystem
 depot - no torch, no model load."""
 
+import asyncio
 import hashlib
 import json
+from pathlib import Path
 
+import httpx
 import pytest
 
+from src.features.remote_execution.worker import model_depot as model_depot_module
 from src.features.remote_execution.worker.model_depot import ModelDepot, ModelStagingError
 from src.platform.worker_protocol import ContentDigest, ModelBundleEntryV1, ModelBundleManifestV1
+from src.platform.worker_protocol.model_fetch import ModelFetchRequestV1
 
 CONTENT = b"fake checkpoint bytes" * 100
 DIGEST = hashlib.sha256(CONTENT).hexdigest()
@@ -171,3 +176,138 @@ def test_entry_for_finds_an_entry_after_inventory_registered_its_manifest(tmp_pa
     found = depot.entry_for(manifest.bundle_id, "checkpoint/model.safetensors")
     assert found is not None
     assert found.relative_path == "checkpoint/model.safetensors"
+
+
+def _fetch_request(relative_path="checkpoint/model.safetensors"):
+    return ModelFetchRequestV1(
+        relative_path=relative_path,
+        expected_digest=ContentDigest(algorithm="sha256", hex=DIGEST),
+        expected_size=len(CONTENT),
+        url="https://example.invalid/model.safetensors",
+    )
+
+
+def _slow_upstream(depot_dir, observed=None):
+    async def body():
+        third = len(CONTENT) // 3
+        for start in range(0, len(CONTENT), third):
+            yield CONTENT[start:start + third]
+            if observed is not None:
+                observed.append(sorted(p.name for p in Path(depot_dir).rglob("*") if p.is_file()))
+            await asyncio.sleep(0)
+
+    return httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
+
+
+def _leftovers(depot_dir):
+    return sorted(p.name for p in Path(depot_dir).rglob("*") if p.is_file() and p.name.endswith(".part"))
+
+
+async def test_two_fetches_of_one_file_into_one_depot_both_finish_with_a_correct_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(model_depot_module, "_FETCH_CHUNK_BYTES", 300)
+    depot = ModelDepot(depot_dir=tmp_path, http_transport=_slow_upstream(tmp_path))
+    request = _fetch_request()
+    first, second = depot.start_fetch(request), depot.start_fetch(request)
+
+    await asyncio.gather(depot.run_fetch(first.id, request), depot.run_fetch(second.id, request))
+
+    assert depot.transfers.get(first.id).state == "completed"
+    assert depot.transfers.get(second.id).state == "completed"
+    assert (tmp_path / request.relative_path).read_bytes() == CONTENT
+    assert depot.inventory(_manifest(_entry())).entries[0].status == "present"
+    assert _leftovers(tmp_path) == []
+
+
+async def test_a_fetch_in_flight_is_invisible_to_the_listing_and_the_inventory(tmp_path, monkeypatch):
+    monkeypatch.setattr(model_depot_module, "_FETCH_CHUNK_BYTES", 300)
+    observed = []
+    depot = ModelDepot(depot_dir=tmp_path, http_transport=_slow_upstream(tmp_path, observed))
+    request = _fetch_request()
+    transfer = depot.start_fetch(request)
+    listings = []
+    statuses = []
+
+    async def watch():
+        for _ in range(3):
+            await asyncio.sleep(0)
+            listings.append(depot.list_entries())
+            statuses.append(depot.inventory(_manifest(_entry())).entries[0].status)
+
+    await asyncio.gather(depot.run_fetch(transfer.id, request), watch())
+
+    assert any(any(name.endswith(".part") for name in names) for names in observed)
+    assert listings[0] == [] and statuses[0] == "missing"
+
+
+async def test_a_rename_that_fails_ends_the_fetch_as_failed_and_leaves_no_temp_file(tmp_path, monkeypatch):
+    depot = ModelDepot(depot_dir=tmp_path, http_transport=_slow_upstream(tmp_path))
+    request = _fetch_request()
+    transfer = depot.start_fetch(request)
+
+    def refuse(self, target):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+
+    await asyncio.wait_for(depot.run_fetch(transfer.id, request), timeout=5)
+
+    finished = depot.transfers.get(transfer.id)
+    assert finished.state == "failed"
+    assert "denied" in finished.error
+    assert _leftovers(tmp_path) == []
+    assert not (tmp_path / request.relative_path).exists()
+
+
+def test_a_rename_that_fails_makes_stage_raise_and_leaves_no_temp_file(tmp_path, monkeypatch):
+    depot = ModelDepot(depot_dir=tmp_path)
+
+    def refuse(self, target):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+
+    with pytest.raises(ModelStagingError):
+        depot.stage(_entry(), [CONTENT])
+
+    assert _leftovers(tmp_path) == []
+
+
+def test_a_rename_refused_onto_an_identical_verified_file_still_counts_as_published(tmp_path, monkeypatch):
+    depot = ModelDepot(depot_dir=tmp_path)
+    depot.stage(_entry(), [CONTENT])
+
+    def refuse(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+
+    dest = depot.stage(_entry(), [CONTENT])
+
+    assert dest.read_bytes() == CONTENT
+    assert _leftovers(tmp_path) == []
+
+
+def test_two_stages_of_one_file_interleaved_on_a_shared_disk_both_succeed_with_a_correct_file(tmp_path):
+    first_depot = ModelDepot(depot_dir=tmp_path)
+    second_depot = ModelDepot(depot_dir=tmp_path)
+    half = len(CONTENT) // 2
+
+    def first_stream():
+        yield CONTENT[:half]
+        second_depot.stage(_entry(), [CONTENT[:half], CONTENT[half:]])
+        yield CONTENT[half:]
+
+    dest = first_depot.stage(_entry(), first_stream())
+
+    assert dest.read_bytes() == CONTENT
+    assert first_depot.inventory(_manifest(_entry())).entries[0].status == "present"
+    assert _leftovers(tmp_path) == []
+
+
+def test_a_failed_stage_removes_its_own_temp_file(tmp_path):
+    depot = ModelDepot(depot_dir=tmp_path)
+
+    with pytest.raises(ModelStagingError):
+        depot.stage(_entry(digest="00" * 32), [CONTENT])
+
+    assert _leftovers(tmp_path) == []

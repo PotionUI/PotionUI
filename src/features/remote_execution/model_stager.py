@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.features.downloads.models import DownloadStatus
 from src.features.models.locator import ModelFileUnavailable, ModelLocator
@@ -20,10 +22,26 @@ AUTO_FETCH_SETTING_KEY = "remote.auto_fetch_models"
 GETTING_MODELS_STATE = "Getting models onto the remote GPU"
 
 _ACTIVE_DOWNLOAD_STATUSES = (DownloadStatus.PENDING, DownloadStatus.DOWNLOADING, DownloadStatus.PAUSED)
+_RUNNING_DOWNLOAD_STATUSES = (DownloadStatus.PENDING, DownloadStatus.DOWNLOADING)
+DEFAULT_STALL_SECONDS = 900.0
 
 
 class ModelWaitCancelled(Exception):
     pass
+
+
+class FetchCancelled(Exception):
+    pass
+
+
+class FetchUnavailable(Exception):
+    pass
+
+
+def _describe_duration(seconds: float) -> str:
+    if seconds >= 120:
+        return f"{int(seconds // 60)} minutes"
+    return f"{int(seconds)} seconds"
 
 
 class RemoteModelStager:
@@ -37,6 +55,9 @@ class RemoteModelStager:
         push_tracker: RemotePushTracker,
         index_backend: Callable[[str], Awaitable[None]],
         poll_interval_seconds: float = 2.0,
+        stall_seconds: float = DEFAULT_STALL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._settings = settings
         self._models = model_repository
@@ -45,7 +66,12 @@ class RemoteModelStager:
         self._push_tracker = push_tracker
         self._index_backend = index_backend
         self._poll_interval = poll_interval_seconds
+        self._stall_seconds = stall_seconds
+        self._clock = clock
+        self._sleep = sleep
         self._inflight: Dict[Tuple[str, str], asyncio.Task] = {}
+        self._file_locks: Dict[str, asyncio.Lock] = {}
+        self._file_users: Dict[str, int] = {}
 
     def enabled(self) -> bool:
         return bool(self._settings.get_setting(AUTO_FETCH_SETTING_KEY, True))
@@ -57,7 +83,7 @@ class RemoteModelStager:
             model = self._models.get_by_id(model_id, include_providers=True, include_tags=False)
             if model is None or model.is_directory or model.model_type == UNDEFINED_MODEL_TYPE:
                 return False
-            if self._source_url(model) is not None:
+            if self._source_url(model) is not None and model.sha256 and model.file_size is not None:
                 continue
             try:
                 self._locator.path_for_model(model_id)
@@ -107,13 +133,45 @@ class RemoteModelStager:
         if self._inflight.get(key) is finished:
             del self._inflight[key]
 
+    @asynccontextmanager
+    async def _one_transfer_per_file(self, relative_path: str) -> AsyncIterator[bool]:
+        lock = self._file_locks.setdefault(relative_path, asyncio.Lock())
+        self._file_users[relative_path] = self._file_users.get(relative_path, 0) + 1
+        contended = lock.locked()
+        try:
+            async with lock:
+                yield contended
+        finally:
+            self._file_users[relative_path] -= 1
+            if not self._file_users[relative_path]:
+                del self._file_users[relative_path]
+                self._file_locks.pop(relative_path, None)
+
     async def _obtain(self, backend_id: str, entry: ModelBundleEntryV1, transport: WorkerTransport) -> Optional[str]:
+        async with self._one_transfer_per_file(entry.relative_path) as contended:
+            return await self._obtain_exclusive(backend_id, entry, transport, contended)
+
+    async def _obtain_exclusive(
+        self, backend_id: str, entry: ModelBundleEntryV1, transport: WorkerTransport, contended: bool,
+    ) -> Optional[str]:
         filename = Path(entry.relative_path).name
         manifest = build_bundle_manifest([entry])
+        waited = contended
+        try:
+            waited = await self._wait_for_other_backends(backend_id, filename) or waited
+            if waited and not await find_unstaged_entries(manifest, transport):
+                return None
+        except Exception as exc:
+            logger.warning(f"[REMOTE_MODELS] Checking '{backend_id}' for {filename} after waiting failed: {exc}")
+
+        fetch_error: Optional[str] = None
         try:
             if await self._fetch(backend_id, entry, filename) and not await find_unstaged_entries(manifest, transport):
                 return None
+        except FetchCancelled:
+            return f"{filename}: its download was cancelled, so it was not sent to the worker either"
         except Exception as exc:
+            fetch_error = str(exc) or type(exc).__name__
             logger.warning(f"[REMOTE_MODELS] Worker-side fetch of {filename} onto '{backend_id}' failed: {exc}")
 
         try:
@@ -121,15 +179,24 @@ class RemoteModelStager:
                 manifest, transport, _discard, model_repository=self._models, model_locator=self._locator,
             )
             if await find_unstaged_entries(manifest, transport):
-                return f"{filename} did not arrive on the worker"
+                return self._both_failed(filename, fetch_error, "it did not arrive on the worker")
         except Exception as exc:
-            return f"{filename}: {exc}"
+            return self._both_failed(filename, fetch_error, str(exc))
 
         try:
             await self._index_backend(backend_id)
         except Exception as exc:
             logger.warning(f"[REMOTE_MODELS] Refreshing '{backend_id}' after pushing {filename} failed: {exc}")
         return None
+
+    @staticmethod
+    def _both_failed(filename: str, fetch_error: Optional[str], push_error: str) -> str:
+        if fetch_error is None:
+            return f"{filename}: {push_error}"
+        return (
+            f"{filename}: downloading it onto the worker failed ({fetch_error}) "
+            f"and sending the local copy failed too ({push_error})"
+        )
 
     async def _fetch(self, backend_id: str, entry: ModelBundleEntryV1, filename: str) -> bool:
         model = await asyncio.to_thread(
@@ -147,13 +214,54 @@ class RemoteModelStager:
                 checksum_sha256=entry.digest.hex,
                 destination_backend_id=backend_id,
             )
+        return await self._follow(download.id)
+
+    async def _follow(self, download_id: str) -> bool:
+        mark: Any = None
+        changed_at = self._clock()
         while True:
-            current = await asyncio.to_thread(self._downloads.get_download, download.id)
-            if current.status == DownloadStatus.COMPLETED:
+            current = await asyncio.to_thread(self._downloads.get_download, download_id)
+            status = current.status
+            if status == DownloadStatus.COMPLETED:
                 return True
-            if current.status in (DownloadStatus.FAILED, DownloadStatus.CANCELLED):
-                raise RuntimeError(current.error_message or current.status.value)
-            await asyncio.sleep(self._poll_interval)
+            if status == DownloadStatus.FAILED:
+                raise RuntimeError(current.error_message or status.value)
+            if status == DownloadStatus.CANCELLED:
+                raise FetchCancelled()
+            if status == DownloadStatus.PAUSED:
+                raise FetchUnavailable("the download is paused")
+            seen = (status, getattr(current, "downloaded_bytes", None), getattr(current, "progress", None))
+            now = self._clock()
+            if seen != mark:
+                mark = seen
+                changed_at = now
+            elif now - changed_at >= self._stall_seconds:
+                raise FetchUnavailable(f"the download made no progress for {_describe_duration(self._stall_seconds)}")
+            await self._sleep(self._poll_interval)
+
+    async def _wait_for_other_backends(self, backend_id: str, filename: str) -> bool:
+        followed: set = set()
+        while True:
+            other = await self._running_elsewhere(backend_id, filename, followed)
+            if other is None:
+                return bool(followed)
+            followed.add(other.id)
+            try:
+                await self._follow(other.id)
+            except Exception as exc:
+                logger.info(f"[REMOTE_MODELS] Stopped waiting for {filename} on another backend: {exc}")
+
+    async def _running_elsewhere(self, backend_id: str, filename: str, followed: set) -> Any:
+        for status in _RUNNING_DOWNLOAD_STATUSES:
+            rows = await asyncio.to_thread(self._downloads.repo.get_all, status=status)
+            for row in rows or []:
+                destination = row.destination_backend_id
+                if (
+                    destination and destination != backend_id and row.id not in followed
+                    and (row.filename or "").lower() == filename.lower()
+                ):
+                    return row
+        return None
 
     async def _adopt(self, backend_id: str, filename: str) -> Any:
         for status in _ACTIVE_DOWNLOAD_STATUSES:

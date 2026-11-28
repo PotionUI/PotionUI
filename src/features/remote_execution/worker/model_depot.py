@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
@@ -111,7 +112,7 @@ class ModelDepot:
         """
         dest = self._destination(entry)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
+        tmp = self._temp_path(dest)
 
         hasher = hashlib.new(entry.digest.algorithm)
         size = 0
@@ -138,13 +139,34 @@ class ModelDepot:
                     entry.logical_id,
                     f"digest mismatch: expected {entry.digest.hex}, got {digest}",
                 )
-        except ModelStagingError:
+            self._publish(tmp, dest, digest, size, entry.logical_id)
+        except BaseException:
             tmp.unlink(missing_ok=True)
             raise
-
-        tmp.replace(dest)
-        self._write_sidecar(dest, digest)
         return dest
+
+    @staticmethod
+    def _temp_path(dest: Path) -> Path:
+        return dest.with_name(f"{dest.name}.{uuid.uuid4().hex}{_PART_SUFFIX}")
+
+    def _publish(self, tmp: Path, dest: Path, digest: str, size: int, error_id: str) -> None:
+        try:
+            tmp.replace(dest)
+        except OSError as exc:
+            if not self._already_published(dest, digest, size):
+                raise ModelStagingError(error_id, f"could not publish the file: {exc}") from exc
+            tmp.unlink(missing_ok=True)
+        try:
+            self._write_sidecar(dest, digest)
+        except OSError as exc:
+            raise ModelStagingError(error_id, f"could not record the file's digest: {exc}") from exc
+
+    @staticmethod
+    def _already_published(dest: Path, digest: str, size: int) -> bool:
+        try:
+            return dest.is_file() and dest.stat().st_size == size and _hash_file(dest) == digest
+        except OSError:
+            return False
 
     def _destination(self, entry: ModelBundleEntryV1) -> Path:
         return self._destination_for(entry.relative_path, entry.logical_id)
@@ -199,7 +221,7 @@ class ModelDepot:
         transfer (completed or failed), never leaves it ``running``."""
         dest = self._destination_for(request.relative_path, request.relative_path)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + _PART_SUFFIX)
+        tmp = self._temp_path(dest)
 
         algorithm = request.expected_digest.algorithm if request.expected_digest else _FETCH_DEFAULT_ALGORITHM
         hasher = hashlib.new(algorithm)
@@ -237,14 +259,18 @@ class ModelDepot:
                     request.relative_path,
                     f"digest mismatch: expected {request.expected_digest.hex}, got {digest}",
                 )
-        except (ModelStagingError, httpx.HTTPError) as exc:
+
+            self._publish(tmp, dest, digest, size, request.relative_path)
+        except (ModelStagingError, httpx.HTTPError, OSError) as exc:
             tmp.unlink(missing_ok=True)
             reason = exc.reason if isinstance(exc, ModelStagingError) else str(exc)
             self.transfers.fail(transfer_id, reason)
             return
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            self.transfers.fail(transfer_id, "the fetch was interrupted")
+            raise
 
-        tmp.replace(dest)
-        self._write_sidecar(dest, digest)
         self.transfers.complete(transfer_id, digest=digest, size_bytes=size)
 
     def verify(self, entry: ModelBundleEntryV1) -> DigestVerification:

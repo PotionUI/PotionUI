@@ -15,7 +15,7 @@ from src.platform.security.user import User
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning import operations
 from src.features.provisioning.contracts import ComputeProvisionerError
-from src.features.provisioning.dto import CloneComputeRequest, ProviderFieldsRequest, ProvisionComputeRequest
+from src.features.provisioning.dto import CloneComputeRequest, ProviderFieldsRequest, ProvisionComputeRequest, RentComputeRequest
 from src.features.provisioning.operations import (
     BackendAlreadyProvisionedError,
     BackendNotFoundError,
@@ -141,6 +141,36 @@ class ProvisioningController(BaseController):
             self.handle_exception(e, error_code="provision_failed")
         return self.success_response(data=row.to_dict())
 
+    async def rent(self, request: RentComputeRequest, user: User) -> APIResponse:
+        try:
+            row = await operations.rent_compute(
+                self.registry,
+                self.repository,
+                self.backend_registry,
+                self.jobs,
+                provider_id=request.provider_id,
+                values=request.values,
+                name=request.name,
+                created_by=user.id,
+            )
+        except UnknownProviderError as e:
+            return self.error_api_response(error="unknown_provider", message=str(e))
+        except BackendNotFoundError as e:
+            return self.error_api_response(error="backend_not_found", message=str(e))
+        except NotARemoteBackendError as e:
+            return self.error_api_response(error="not_a_remote_backend", message=str(e))
+        except BackendAlreadyProvisionedError as e:
+            return self.error_api_response(error="backend_already_provisioned", message=str(e))
+        except ComputeNameInUseError as e:
+            return self.error_api_response(error="compute_name_in_use", message=str(e))
+        except InvalidProvisionValuesError as e:
+            return self.error_api_response(error="invalid_values", message=str(e))
+        except ComputeProvisionerError as e:
+            return self.error_api_response(error="provision_failed", message=str(e))
+        except Exception as e:
+            self.handle_exception(e, error_code="provision_failed")
+        return self.success_response(data=row.to_dict())
+
     async def clone(self, row_id: str, request: CloneComputeRequest, user: User) -> APIResponse:
         try:
             row = await operations.clone_compute(
@@ -249,6 +279,13 @@ def build_admin_router(container: "AppContainer") -> APIRouter:
         current_user: User = Depends(get_current_admin_user),
     ) -> APIResponse:
         return await controller.provision(request, current_user)
+
+    @router.post("/rent", response_model=APIResponse, summary="Rent Compute On A New Backend (starts a background bring-up)")
+    async def rent(
+        request: RentComputeRequest,
+        current_user: User = Depends(get_current_admin_user),
+    ) -> APIResponse:
+        return await controller.rent(request, current_user)
 
     @router.post("/{row_id}/clone", response_model=APIResponse, summary="Rent Another Like This (starts a background bring-up)")
     async def clone(

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from src.features.backends import backend_lifecycle
-from src.features.backends.backend_config import NATIVE_REMOTE_DRIVER
+from src.features.backends.backend_config import NATIVE_ENGINE, NATIVE_REMOTE_DRIVER
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning.contracts import (
     STATE_FAILED,
@@ -471,6 +471,29 @@ async def clone_compute(
 
     backend_data = source_backend.model_dump(exclude=_CLONE_IDENTITY_FIELDS)
     backend_data["name"] = clone_name
+    return await _create_backend_and_provision(
+        registry,
+        repository,
+        backend_registry,
+        jobs,
+        provider_id=source.provider_id,
+        backend_data=backend_data,
+        values=values,
+        created_by=created_by,
+    )
+
+
+async def _create_backend_and_provision(
+    registry: ComputeProvisionerRegistry,
+    repository: ProvisionedComputeRepository,
+    backend_registry: BackendRegistry,
+    jobs: ComputeProvisioningJobs,
+    *,
+    provider_id: str,
+    backend_data: Dict[str, Any],
+    values: Dict[str, Any],
+    created_by: Optional[str],
+) -> ProvisionedCompute:
     created = await backend_lifecycle.create_backend(backend_registry, backend_data)
     try:
         return await provision_compute(
@@ -478,7 +501,7 @@ async def clone_compute(
             repository,
             backend_registry,
             jobs,
-            provider_id=source.provider_id,
+            provider_id=provider_id,
             backend_id=created.id,
             values=values,
             created_by=created_by,
@@ -486,6 +509,46 @@ async def clone_compute(
     except (Exception, asyncio.CancelledError):
         await backend_lifecycle.delete_backend(backend_registry, created.id)
         raise
+
+
+async def rent_compute(
+    registry: ComputeProvisionerRegistry,
+    repository: ProvisionedComputeRepository,
+    backend_registry: BackendRegistry,
+    jobs: ComputeProvisioningJobs,
+    *,
+    provider_id: str,
+    values: Dict[str, Any],
+    name: Optional[str] = None,
+    created_by: Optional[str] = None,
+) -> ProvisionedCompute:
+    provisioner = _get_provisioner(registry, provider_id)
+    taken = _taken_names(repository, backend_registry)
+    requested = (name or "").strip()
+    if requested:
+        if requested in taken:
+            raise ComputeNameInUseError(f"The name '{requested}' is already in use - pick a different name")
+        rent_name = requested
+    else:
+        label = provisioner.label or provider_id
+        rent_name = label if label not in taken else _derive_clone_name(label, taken)
+
+    backend_data = {
+        "name": rent_name,
+        "engine": NATIVE_ENGINE,
+        "driver": NATIVE_REMOTE_DRIVER,
+        "enabled": False,
+    }
+    return await _create_backend_and_provision(
+        registry,
+        repository,
+        backend_registry,
+        jobs,
+        provider_id=provider_id,
+        backend_data=backend_data,
+        values=values,
+        created_by=created_by,
+    )
 
 
 async def refresh_status(

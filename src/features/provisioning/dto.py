@@ -25,6 +25,12 @@ class ProvisionComputeRequest(BaseModel):
     values: Dict[str, Any] = Field(default_factory=dict)
 
 
+class RentComputeRequest(BaseModel):
+    provider_id: str
+    name: Optional[str] = None
+    values: Dict[str, Any] = Field(default_factory=dict)
+
+
 class CloneComputeRequest(BaseModel):
     name: Optional[str] = None
 

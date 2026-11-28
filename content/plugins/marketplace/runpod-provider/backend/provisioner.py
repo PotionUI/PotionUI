@@ -310,12 +310,18 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             for gpu_type_id, entries in sorted(by_gpu.items(), key=lambda kv: kv[1][0].gpu_type_display_name)
         ]
 
+        offered = {option.value for option in options}
+        if settings.gpu_type_id in offered:
+            default_gpu = settings.gpu_type_id
+        else:
+            default_gpu = options[0].value if options else None
+
         return ComputeFieldDescriptorV1(
             key="gpu_type_id",
             label="GPU Type",
             type="select",
             required=True,
-            default=settings.gpu_type_id,
+            default=default_gpu,
             help_text="The GPU RunPod starts the pod on.",
             options=options,
         )

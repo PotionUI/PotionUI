@@ -185,6 +185,26 @@ async def test_describe_fields_reports_gpu_type_and_volume_size(provisioner, mon
     assert by_key["volume_size_gb"].default == 100
 
 
+async def test_describe_fields_gpu_default_is_the_setting_when_it_is_in_stock(provisioner, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+
+    fields = await provisioner.describe_fields()
+
+    assert {f.key: f for f in fields}["gpu_type_id"].default == "NVIDIA GeForce RTX 4090"
+
+
+async def test_describe_fields_gpu_default_is_the_first_option_when_the_setting_is_out_of_stock(
+    provisioner, repo, monkeypatch
+):
+    _fake_live_catalog(monkeypatch)
+    repo.set_plugin_setting(PLUGIN_ID, "gpu_type_id", "NVIDIA H100 80GB HBM3")
+
+    fields = await provisioner.describe_fields()
+
+    gpu = {f.key: f for f in fields}["gpu_type_id"]
+    assert gpu.default == gpu.options[0].value == "NVIDIA GeForce RTX 4090"
+
+
 async def test_describe_fields_refuses_when_catalog_unavailable(provisioner):
     # `catalog_offline` (autouse) means no live catalog. A static GPU list x
     # a static data-center list with no stock data is a guessing game over

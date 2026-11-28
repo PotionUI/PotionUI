@@ -1189,3 +1189,113 @@ async def test_clone_compute_unknown_row_raises():
 
     with pytest.raises(ProvisionedComputeNotFoundError):
         await _clone(c, "nope")
+
+
+async def _rent(c, **kwargs):
+    kwargs.setdefault("provider_id", "fake")
+    kwargs.setdefault("values", {"gpu_type_id": "fake-gpu"})
+    return await operations.rent_compute(
+        c.registry, c.repository, c.backend_registry, c.jobs, **kwargs
+    )
+
+
+async def test_rent_compute_creates_a_backend_and_provisions_onto_it():
+    c = Collaborators()
+
+    row = await _rent(c, created_by="user-3")
+    await c.jobs.wait(row.id)
+
+    backend = c.backend(row.backend_id)
+    stored = c.repository.get_by_id(row.id)
+    assert backend.name == "Fake Provider"
+    assert backend.driver == "native.remote"
+    assert backend.engine == "native"
+    assert stored.backend_id == backend.id
+    assert stored.created_by == "user-3"
+    assert stored.status == "running"
+    assert backend.base_url and backend.enabled is True
+    assert c.provisioner.provisioned[-1].profile_name == "Fake Provider"
+
+
+async def test_rent_compute_new_backend_is_not_enabled_until_provisioning_connects_it():
+    c = Collaborators()
+
+    row = await _rent(c)
+
+    backend = c.backend(row.backend_id)
+    assert row.status == "provisioning"
+    assert backend.enabled is False
+    assert backend.base_url == ""
+    await c.jobs.wait(row.id)
+
+
+async def test_rent_compute_derived_name_skips_names_backends_and_compute_already_hold():
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-other", name="Fake Provider")
+    c.repository.create(
+        provider_id="fake", handle="held", profile_name="Fake Provider 2", status="running", backend_id=None
+    )
+
+    row = await _rent(c, name="   ")
+    await c.jobs.wait(row.id)
+    again = await _rent(c)
+    await c.jobs.wait(again.id)
+
+    assert c.backend(row.backend_id).name == "Fake Provider 3"
+    assert c.backend(again.backend_id).name == "Fake Provider 4"
+
+
+async def test_rent_compute_uses_an_explicit_name():
+    c = Collaborators()
+
+    row = await _rent(c, name="My pod")
+    await c.jobs.wait(row.id)
+
+    assert c.backend(row.backend_id).name == "My pod"
+    assert row.profile_name == "My pod"
+
+
+async def test_rent_compute_explicit_taken_name_is_rejected_and_creates_nothing():
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry)
+    before = _backend_ids(c)
+
+    with pytest.raises(ComputeNameInUseError):
+        await _rent(c, name="RunPod A100")
+
+    assert _backend_ids(c) == before
+    assert c.repository.list_all() == []
+
+
+async def test_rent_compute_removes_the_new_backend_when_provisioning_cannot_start():
+    class RejectingProvisioner(FakeProvisioner):
+        async def describe_fields(self, values=None):
+            raise ComputeProvisionerError("catalog unreachable")
+
+    c = Collaborators(RejectingProvisioner())
+
+    with pytest.raises(ComputeProvisionerError, match="catalog unreachable"):
+        await _rent(c)
+
+    assert _backend_ids(c) == set()
+    assert len(c.backend_registry.removed) == 1
+    assert c.repository.list_all() == []
+
+
+async def test_rent_compute_invalid_values_leave_no_backend_behind():
+    c = Collaborators()
+
+    with pytest.raises(InvalidProvisionValuesError):
+        await _rent(c, values={"gpu_type_id": "not-a-gpu"})
+
+    assert _backend_ids(c) == set()
+    assert c.repository.list_all() == []
+
+
+async def test_rent_compute_unknown_provider_raises_and_creates_nothing():
+    c = Collaborators()
+
+    with pytest.raises(UnknownProviderError):
+        await _rent(c, provider_id="nope")
+
+    assert _backend_ids(c) == set()

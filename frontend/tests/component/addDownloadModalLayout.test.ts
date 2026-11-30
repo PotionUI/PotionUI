@@ -5,6 +5,7 @@ import { remoteBackends } from '../../src/lib/stores/downloads';
 
 const getModelTypes = vi.fn();
 const queueModelDownload = vi.fn();
+const loadRemoteBackends = vi.fn();
 
 vi.mock('$lib/services/api/index', () => ({
 	api: {
@@ -21,7 +22,8 @@ vi.mock('$lib/stores/downloads', async (importOriginal) => {
 		...actual,
 		downloadStore: {
 			...actual.downloadStore,
-			queueModelDownload: (...args: unknown[]) => queueModelDownload(...args)
+			queueModelDownload: (...args: unknown[]) => queueModelDownload(...args),
+			loadRemoteBackends: () => loadRemoteBackends()
 		}
 	};
 });
@@ -57,6 +59,7 @@ function button(text: string): HTMLButtonElement | undefined {
 beforeEach(() => {
 	getModelTypes.mockResolvedValue({ success: true, data: { types: TYPES } });
 	queueModelDownload.mockResolvedValue({ id: 'dl' });
+	loadRemoteBackends.mockResolvedValue(undefined);
 	remoteBackends.set([]);
 });
 
@@ -73,6 +76,16 @@ describe('AddDownloadModal layout', () => {
 		await open();
 		expect(document.querySelector('[aria-label="Destination"]')).toBeNull();
 		expect(button('This machine')).toBeUndefined();
+	});
+
+	it('reloads remote backends on open and shows the destination toggle once a native.remote backend is configured', async () => {
+		loadRemoteBackends.mockImplementation(async () => {
+			remoteBackends.set([{ id: 'r1', name: 'Rack A' }] as never);
+		});
+		await open();
+		expect(loadRemoteBackends).toHaveBeenCalledTimes(1);
+		expect(document.querySelector('[aria-label="Destination"]')).not.toBeNull();
+		expect(button('Remote')).toBeDefined();
 	});
 
 	it('shows a destination toggle and reveals the remote picker on Remote', async () => {

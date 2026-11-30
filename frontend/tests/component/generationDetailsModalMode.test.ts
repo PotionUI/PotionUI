@@ -77,6 +77,9 @@ describe('GenerationDetailsModal header mode', () => {
 	it('shows the mode beside the preset when a host supplies its own title', () => {
 		setModeLabels({ img2img: 'Image to image' });
 		header({ mode: 'img2img' }, { title: 'Library' });
-		expect(document.querySelector('[data-details-mode]')!.textContent).toContain('Image to image');
+		const mode = document.querySelector('[data-details-mode]')!;
+		expect(mode.textContent).toContain('Image to image');
+		expect(mode.closest('.truncate')).toBeNull();
+		expect(mode.textContent).not.toContain(' · ');
 	});
 });

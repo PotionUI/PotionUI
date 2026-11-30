@@ -28,6 +28,7 @@
 	function publishDuration() {
 		if (!video || !Number.isFinite(video.duration)) return;
 		session.setMedia('video', snapMs(video.duration * 1000), fps);
+		session.setPlayhead(snapMs(video.currentTime * 1000));
 	}
 
 	function tick() {
@@ -82,6 +83,10 @@
 			for (const [name, handler] of events) el.removeEventListener(name, handler);
 			session.hooks.seek = undefined;
 		};
+	});
+
+	$effect(() => {
+		if (video && s.durationMs === 0) untrack(publishDuration);
 	});
 
 	onDestroy(() => {

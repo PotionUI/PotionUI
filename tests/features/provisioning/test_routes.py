@@ -287,7 +287,7 @@ def test_fields_route_delegates_to_the_provisioner():
     assert response.status_code == 200
     fields = response.json()["data"]["fields"]
     assert fields[0]["key"] == "gpu_type_id"
-    assert fields[0]["options"] == [{"value": "fake-gpu", "label": "Fake GPU", "detail": "24 GB VRAM"}]
+    assert fields[0]["options"] == [{"value": "fake-gpu", "label": "Fake GPU", "detail": "24 GB VRAM", "badges": []}]
     assert fields[0]["depends_on"] == []
 
 
@@ -305,7 +305,7 @@ def test_fields_route_passes_values_through_for_dependent_fields():
     fields = response.json()["data"]["fields"]
     volume_field = next(f for f in fields if f["key"] == "network_volume_id")
     assert volume_field["depends_on"] == ["gpu_type_id"]
-    assert volume_field["options"] == [{"value": "vol-fake-gpu-1", "label": "1x NVMe (fake-gpu)", "detail": None}]
+    assert volume_field["options"] == [{"value": "vol-fake-gpu-1", "label": "1x NVMe (fake-gpu)", "detail": None, "badges": []}]
 
 
 def test_fields_route_unknown_provider_is_a_clean_error_not_a_500():

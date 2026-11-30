@@ -603,6 +603,14 @@ name. A name already in use is refused with `409`.
   compute that still exists at the provider can be copied, otherwise the call
   answers `409`. An optional name is accepted; otherwise one is derived
   ("RunPod 2", "RunPod 3").
+- **Keep trying until a GPU is free.** When a rent fails because the provider has
+  no capacity for the chosen GPU, the rent form's "Keep trying until a GPU is
+  available" option makes core try again every N seconds (at least 10, 30 by
+  default) until it succeeds, a different error occurs, the "give up after"
+  minutes pass (60 by default, `0` for never) or you terminate the pending row.
+  Nothing is billed while waiting, and the progress shows the attempt count. The
+  waiting lives in the running app only: restarting it ends the wait and the
+  row fails.
 - **Pod status and controls on the Backends list.** Each rented pod's state
   (`running`, `stopped`, `starting`, ...) and its Start, Stop and Terminate
   actions are shown against its backend on Admin -> Backends, with the same live

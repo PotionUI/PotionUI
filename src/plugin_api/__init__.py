@@ -113,6 +113,7 @@ from src.plugin_api.cloud import (
 from src.plugin_api.compute import (
     COMPUTE_HOOKS,
     ComputeFieldDescriptorV1,
+    ComputeFieldBadgeV1,
     ComputeFieldOptionV1,
     ComputeProvisioner,
     ComputeProvisionerError,
@@ -467,6 +468,7 @@ __all__ = [
     # Compute provisioning
     "COMPUTE_HOOKS",
     "ComputeFieldDescriptorV1",
+    "ComputeFieldBadgeV1",
     "ComputeFieldOptionV1",
     "ComputeProvisioner",
     "ComputeProvisionerError",

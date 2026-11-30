@@ -2,7 +2,7 @@ import { getApiErrorMessage } from '$lib/utils/logger';
 import { toasts } from '$lib/stores/toast';
 import { getComputeProviders, getProviderFields } from '$lib/services/admin-api';
 import type { ComputeField, ComputeProvider } from '$lib/services/admin-api';
-import { resolveFieldValues, requiredFieldsFilled, type ProvisionValues } from './computeProvisionForm';
+import { resolveFieldValues, requiredFieldsFilled, submitValues, type ProvisionValues } from './computeProvisionForm';
 
 export class ComputeProvisionForm {
 	providers = $state<ComputeProvider[]>([]);
@@ -15,6 +15,8 @@ export class ComputeProvisionForm {
 	error = $state<string | null>(null);
 
 	selectedProvider = $derived(this.providers.find((p) => p.provider_id === this.selectedProviderId) ?? null);
+
+	submittedValues = $derived(submitValues(this.fields, this.values));
 
 	canSubmit = $derived(
 		!this.fieldsLoading &&

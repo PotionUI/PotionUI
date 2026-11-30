@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveFieldValues, requiredFieldsFilled, looksLikeAuthFailure } from './computeProvisionForm';
+import { resolveFieldValues, requiredFieldsFilled, looksLikeAuthFailure, isFieldVisible, submitValues } from './computeProvisionForm';
 import type { ComputeField } from '$lib/services/admin-api';
 
 function field(key: string, extra: Partial<ComputeField> = {}): ComputeField {
@@ -60,5 +60,25 @@ describe('looksLikeAuthFailure', () => {
 		expect(looksLikeAuthFailure('Invalid API key')).toBe(true);
 		expect(looksLikeAuthFailure('HTTP 401')).toBe(true);
 		expect(looksLikeAuthFailure('No capacity in this region')).toBe(false);
+	});
+});
+
+describe('visible_when', () => {
+	const gated = field('every', { required: true, visible_when: { key: 'keep', equals: true } });
+
+	it('is visible only while the controlling value equals the expected one', () => {
+		expect(isFieldVisible(gated, { keep: true })).toBe(true);
+		expect(isFieldVisible(gated, { keep: false })).toBe(false);
+		expect(isFieldVisible(field('plain'), {})).toBe(true);
+	});
+
+	it('drops hidden fields from the submitted values', () => {
+		expect(submitValues([gated], { keep: false, every: 30 })).toEqual({ keep: false });
+		expect(submitValues([gated], { keep: true, every: 30 })).toEqual({ keep: true, every: 30 });
+	});
+
+	it('does not require a hidden field', () => {
+		expect(requiredFieldsFilled([gated], { keep: false, every: '' })).toBe(true);
+		expect(requiredFieldsFilled([gated], { keep: true, every: '' })).toBe(false);
 	});
 });

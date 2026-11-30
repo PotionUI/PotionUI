@@ -274,7 +274,7 @@
 			const response = await provisionCompute({
 				provider_id: form.selectedProviderId,
 				backend_id: backendId,
-				values: form.values
+				values: form.submittedValues
 			});
 			if (response.success && response.data) {
 				toasts.info(`Bringing up "${response.data.profile_name}"…`);

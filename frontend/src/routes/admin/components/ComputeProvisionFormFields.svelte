@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Alert, Button, Input, Spinner } from '$lib/components/ui';
-	import { looksLikeAuthFailure } from './computeProvisionForm';
+	import { Alert, Button, Input, RichSelect, Spinner, Switch } from '$lib/components/ui';
+	import { looksLikeAuthFailure, visibleFields } from './computeProvisionForm';
 	import type { ComputeProvisionForm } from './computeProvisionForm.svelte';
 
 	let {
@@ -16,6 +16,7 @@
 	} = $props();
 
 	let shownError = $derived(form.error ?? submitError);
+	let shownFields = $derived(visibleFields(form.fields, form.values));
 </script>
 
 {#if shownError}
@@ -70,32 +71,49 @@
 		{/if}
 	</div>
 
-	{#each form.fields as field (field.key)}
+	{#each shownFields as field (field.key)}
+		{#if field.type === 'boolean'}
+			<div class="flex items-start justify-between gap-6">
+				<div>
+					<label for="{idPrefix}-field-{field.key}" class="block text-sm font-medium text-fg">{field.label}</label>
+					{#if field.help_text}<p class="mt-0.5 text-sm text-fg-muted">{field.help_text}</p>{/if}
+				</div>
+				<Switch
+					id="{idPrefix}-field-{field.key}"
+					label={field.label}
+					checked={form.values[field.key] === true}
+					onchange={(checked) => (form.values[field.key] = checked)}
+				/>
+			</div>
+		{:else}
 		<div>
 			<label for="{idPrefix}-field-{field.key}" class="label">
 				{field.label}{#if field.required}<span class="text-danger"> *</span>{/if}
 			</label>
 			{#if field.type === 'select'}
-				<select
+				<RichSelect
 					id="{idPrefix}-field-{field.key}"
-					class="input disabled:opacity-50"
-					value={form.values[field.key] ?? ''}
+					label={field.label}
+					options={field.options ?? []}
+					value={String(form.values[field.key] ?? '')}
 					disabled={form.fieldsLoading}
-					onchange={(e) => form.setSelectValue(field, (e.target as HTMLSelectElement).value)}
-				>
-					{#each field.options ?? [] as option (option.value)}
-						<option value={option.value}>{option.label}{option.detail ? ` — ${option.detail}` : ''}</option>
-					{/each}
-				</select>
-			{:else if field.type === 'number'}
-				<input
-					id="{idPrefix}-field-{field.key}"
-					type="number"
-					class="input font-mono tabular-nums"
-					bind:value={form.values[field.key]}
-					placeholder={field.default != null ? String(field.default) : ''}
-					required={field.required}
+					onchange={(next) => form.setSelectValue(field, next)}
 				/>
+			{:else if field.type === 'number'}
+				<div class="flex items-center gap-2">
+					<input
+						id="{idPrefix}-field-{field.key}"
+						type="number"
+						class="input font-mono tabular-nums"
+						bind:value={form.values[field.key]}
+						min={field.min ?? undefined}
+						placeholder={field.default != null ? String(field.default) : ''}
+						required={field.required}
+					/>
+					{#if field.unit}
+						<span class="w-8 font-mono text-sm tabular-nums text-fg-muted">{field.unit}</span>
+					{/if}
+				</div>
 			{:else}
 				<Input
 					id="{idPrefix}-field-{field.key}"
@@ -106,5 +124,6 @@
 			{/if}
 			{#if field.help_text}<p class="text-xs text-fg-subtle mt-1">{field.help_text}</p>{/if}
 		</div>
+			{/if}
 	{/each}
 {/if}

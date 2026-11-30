@@ -19,11 +19,63 @@ const FIELDS = [
 		default: 'rtx-4090',
 		help_text: null,
 		options: [
-			{ value: 'rtx-3090', label: 'RTX 3090', detail: '24 GB' },
-			{ value: 'rtx-4090', label: 'RTX 4090', detail: '24 GB' },
-			{ value: 'h100', label: 'H100', detail: '80 GB' }
+			{
+				value: 'rtx-3090',
+				label: 'NVIDIA GeForce RTX 3090',
+				detail: 'In 3 data centers',
+				badges: [{ label: '24 GB', tone: 'neutral' }, { label: 'Medium stock', tone: 'warning' }]
+			},
+			{
+				value: 'rtx-4090',
+				label: 'NVIDIA GeForce RTX 4090',
+				detail: 'In 2 data centers',
+				badges: [{ label: '24 GB', tone: 'neutral' }, { label: 'High stock', tone: 'success' }]
+			},
+			{
+				value: 'h100',
+				label: 'NVIDIA H100 80GB HBM3',
+				detail: 'In 1 data center',
+				badges: [{ label: '80 GB', tone: 'neutral' }, { label: 'Low stock', tone: 'danger' }]
+			},
+			{ value: 'plain', label: 'Plain option without badges' }
 		],
 		depends_on: []
+	},
+	{
+		key: 'keep_trying',
+		label: 'Keep trying until a GPU is available',
+		type: 'boolean',
+		required: false,
+		default: false,
+		help_text: 'Nothing is billed while waiting.',
+		options: null,
+		depends_on: []
+	},
+	{
+		key: 'retry_every_seconds',
+		label: 'Try again every',
+		type: 'number',
+		required: false,
+		default: 30,
+		help_text: 'In seconds, at least 10.',
+		options: null,
+		depends_on: [],
+		visible_when: { key: 'keep_trying', equals: true },
+		min: 10,
+		unit: 's'
+	},
+	{
+		key: 'retry_stop_after_minutes',
+		label: 'Give up after',
+		type: 'number',
+		required: false,
+		default: 60,
+		help_text: 'In minutes. 0 = keep trying until cancelled.',
+		options: null,
+		depends_on: [],
+		visible_when: { key: 'keep_trying', equals: true },
+		min: 0,
+		unit: 'min'
 	},
 	{
 		key: 'volume_gb',
@@ -247,7 +299,9 @@ test.describe('rent compute', () => {
 		const dialog = page.getByRole('dialog');
 		await expect(dialog).toBeVisible();
 		await expect(dialog.getByLabel('Provider')).toHaveValue('fake-cloud');
-		await expect(dialog.getByLabel(/^GPU/)).toHaveValue('rtx-4090');
+		const gpu = dialog.getByRole('combobox', { name: 'GPU' });
+		await expect(gpu).toContainText('NVIDIA GeForce RTX 4090');
+		await expect(gpu).toContainText('High stock');
 
 		const confirm = dialog.getByRole('button', { name: 'Rent GPU' });
 		await expect(dialog.getByLabel(/Volume size/)).toHaveValue('');
@@ -255,7 +309,11 @@ test.describe('rent compute', () => {
 
 		await screenshot(page, JOURNEY, 'rent-gpu-dialog');
 
-		await dialog.getByLabel(/^GPU/).selectOption('h100');
+		await gpu.click();
+		const listbox = page.getByRole('listbox', { name: 'GPU' });
+		await expect(listbox.getByRole('option')).toHaveCount(4);
+		await listbox.getByRole('option', { name: /H100/ }).click();
+		await expect(gpu).toContainText('Low stock');
 		await dialog.getByLabel(/Volume size/).fill('120');
 		await dialog.getByLabel('Name').fill('Burst Pod');
 		await expect(confirm).toBeEnabled();
@@ -269,6 +327,81 @@ test.describe('rent compute', () => {
 			values: { gpu_type_id: 'h100', volume_gb: 120 }
 		});
 		await expect(rowOf(page, 'Burst Pod').getByText('provisioning', { exact: true })).toBeVisible();
+	});
+
+	for (const viewport of [
+		{ width: 1440, height: 900 },
+		{ width: 390, height: 844 }
+	]) {
+		test(`the GPU picker lists label, detail and badges at ${viewport.width}px`, async ({ page }) => {
+			await page.setViewportSize(viewport);
+			await mockCompute(page);
+			await openBackends(page);
+			await page.getByRole('button', { name: 'Rent GPU' }).click();
+			const dialog = page.getByRole('dialog');
+			const gpu = dialog.getByRole('combobox', { name: 'GPU' });
+			await expect(gpu).toBeVisible();
+			await screenshot(page, JOURNEY, `gpu-picker-closed-${viewport.width}`);
+
+			await gpu.focus();
+			await page.keyboard.press('ArrowDown');
+			const listbox = page.getByRole('listbox', { name: 'GPU' });
+			await expect(listbox).toBeVisible();
+			await expect(listbox.getByRole('option', { name: /RTX 4090/ })).toContainText('In 2 data centers');
+			await page.keyboard.press('ArrowDown');
+			await screenshot(page, JOURNEY, `gpu-picker-open-${viewport.width}`);
+			await page.keyboard.press('Enter');
+			await expect(listbox).toHaveCount(0);
+			await expect(gpu).toContainText('Low stock');
+			await expect(dialog).toBeVisible();
+		});
+	}
+
+	for (const viewport of [
+		{ width: 1440, height: 900 },
+		{ width: 390, height: 844 }
+	]) {
+		test(`keep trying reveals the retry fields and sends them at ${viewport.width}px`, async ({ page }) => {
+			await page.setViewportSize(viewport);
+			const mocks = await mockCompute(page);
+			await openBackends(page);
+			await page.getByRole('button', { name: 'Rent GPU' }).click();
+			const dialog = page.getByRole('dialog');
+			const toggle = dialog.getByRole('switch', { name: /Keep trying/ });
+			await expect(toggle).not.toBeChecked();
+			await expect(dialog.getByLabel('Try again every')).toHaveCount(0);
+
+			await toggle.check({ force: true });
+			const every = dialog.getByLabel('Try again every');
+			await expect(every).toHaveValue('30');
+			await expect(every).toHaveAttribute('min', '10');
+			await expect(dialog.getByText('0 = keep trying until cancelled.')).toBeVisible();
+			await dialog.getByLabel(/Volume size/).fill('50');
+			await screenshot(page, JOURNEY, `keep-trying-on-${viewport.width}`);
+
+			await dialog.getByRole('button', { name: 'Rent GPU' }).click();
+			await expect(dialog).toHaveCount(0);
+			const rent = mocks.calls.find((c) => c.path === '/rent');
+			expect(rent?.body.values).toMatchObject({
+				keep_trying: true,
+				retry_every_seconds: 30,
+				retry_stop_after_minutes: 60
+			});
+		});
+	}
+
+	test('with keep trying off the retry values are not sent', async ({ page }) => {
+		const mocks = await mockCompute(page);
+		await openBackends(page);
+		await page.getByRole('button', { name: 'Rent GPU' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel(/Volume size/).fill('50');
+		await dialog.getByRole('button', { name: 'Rent GPU' }).click();
+		await expect(dialog).toHaveCount(0);
+		const values = mocks.calls.find((c) => c.path === '/rent')?.body.values;
+		expect(values.keep_trying).toBe(false);
+		expect(values).not.toHaveProperty('retry_every_seconds');
+		expect(values).not.toHaveProperty('retry_stop_after_minutes');
 	});
 
 	test('Rent GPU is disabled with a hint when no compute provider is available', async ({ page }) => {

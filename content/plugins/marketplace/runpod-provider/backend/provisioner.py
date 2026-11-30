@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Optional
 from src.plugin_api import PluginRepository
 from src.plugin_api.compute import (
     STAGE_PREPARING,
+    ComputeCapacityError,
+    ComputeFieldBadgeV1,
     ComputeFieldDescriptorV1,
     ComputeFieldOptionV1,
     ComputeProvisioner,
@@ -63,6 +65,10 @@ _NO_CAPACITY_MARKERS = (
 )
 
 
+def _is_no_capacity(message: str, placement_failed: bool = False) -> bool:
+    lowered = message.lower()
+    return placement_failed or any(marker in lowered for marker in _NO_CAPACITY_MARKERS)
+
 def _with_capacity_hint(message: str, placement_failed: bool = False) -> str:
     """Appends an actionable hint to a no-capacity-shaped RunPod error,
     leaving every other error message untouched."""
@@ -75,28 +81,34 @@ def _with_capacity_hint(message: str, placement_failed: bool = False) -> str:
     return message
 
 
-def _gpu_detail(gpu: GpuAvailability) -> Optional[str]:
-    parts = []
-    if gpu.memory_gb:
-        parts.append(f"{gpu.memory_gb} GB")
-    if gpu.stock_status:
-        parts.append(f"{gpu.stock_status} stock")
-    return " · ".join(parts) or None
+_STOCK_TONES = {"high": "success", "medium": "warning", "low": "danger"}
+
+
+def _stock_badge(status: Optional[str]) -> Optional[ComputeFieldBadgeV1]:
+    status = (status or "").strip()
+    if not status:
+        return None
+    return ComputeFieldBadgeV1(label=f"{status} stock", tone=_STOCK_TONES.get(status.lower(), "neutral"))
+
+
+def _gpu_badges(memory_gb: Optional[int], status: Optional[str]) -> List[ComputeFieldBadgeV1]:
+    badges = []
+    if memory_gb:
+        badges.append(ComputeFieldBadgeV1(label=f"{memory_gb} GB"))
+    stock = _stock_badge(status)
+    if stock is not None:
+        badges.append(stock)
+    return badges
 
 
 def _gpu_union_detail(entries: List[GpuAvailability]) -> Optional[str]:
-    """Detail for a `gpu_type_id` option spanning every data center that
-    stocks it."""
-    parts = []
-    memory_gb = next((gpu.memory_gb for gpu in entries if gpu.memory_gb), None)
-    if memory_gb:
-        parts.append(f"{memory_gb} GB")
     count = len(entries)
-    parts.append(f"available in {count} data center{'s' if count != 1 else ''}")
-    best = _best_stock_status(entries)
-    if best:
-        parts.append(f"best: {best} stock")
-    return " · ".join(parts) or None
+    return f"In {count} data center{'s' if count != 1 else ''}"
+
+
+def _gpu_union_badges(entries: List[GpuAvailability]) -> List[ComputeFieldBadgeV1]:
+    memory_gb = next((gpu.memory_gb for gpu in entries if gpu.memory_gb), None)
+    return _gpu_badges(memory_gb, _best_stock_status(entries))
 
 
 def _best_stock_status(entries: List[GpuAvailability]) -> Optional[str]:
@@ -221,15 +233,24 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 ComputeFieldOptionV1(
                     value=volume.id,
                     label=volume.name,
-                    detail=f"{volume.id} · {volume.size_gb} GB · {volume.data_center_id}",
+                    detail=volume.id,
+                    badges=[
+                        ComputeFieldBadgeV1(label="Network"),
+                        ComputeFieldBadgeV1(label=volume.data_center_id),
+                        ComputeFieldBadgeV1(label=f"{volume.size_gb} GB"),
+                    ],
                 )
                 for volume in volumes
             ),
             *(
                 ComputeFieldOptionV1(
                     value=f"{GLOBAL_VOLUME_PREFIX}{volume.id}",
-                    label=f"Global · {volume.name}",
-                    detail=f"{volume.id} · any data center",
+                    label=volume.name,
+                    detail=volume.id,
+                    badges=[
+                        ComputeFieldBadgeV1(label="Global", tone="info"),
+                        ComputeFieldBadgeV1(label="Any data center"),
+                    ],
                 )
                 for volume in global_volumes or []
             ),
@@ -341,6 +362,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 value=gpu_type_id,
                 label=entries[0].gpu_type_display_name,
                 detail=_gpu_union_detail(entries),
+                badges=_gpu_union_badges(entries),
             )
             for gpu_type_id, entries in sorted(by_gpu.items(), key=lambda kv: kv[1][0].gpu_type_display_name)
         ]
@@ -421,7 +443,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 None,
             )
             if gpu is not None:
-                scoped.append(ComputeFieldOptionV1(value=dc.id, label=dc.id, detail=_gpu_detail(gpu)))
+                scoped.append(ComputeFieldOptionV1(value=dc.id, label=dc.id, badges=_gpu_badges(gpu.memory_gb, gpu.stock_status)))
 
         return ComputeFieldDescriptorV1(
             key="data_center_id",
@@ -524,9 +546,9 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                     )
                 raise
         except RunPodAPIError as exc:
-            raise ComputeProvisionerError(
-                _with_capacity_hint(str(exc), isinstance(exc, RunPodPlacementError))
-            ) from exc
+            placement_failed = isinstance(exc, RunPodPlacementError)
+            error_type = ComputeCapacityError if _is_no_capacity(str(exc), placement_failed) else ComputeProvisionerError
+            raise error_type(_with_capacity_hint(str(exc), placement_failed)) from exc
         finally:
             if client is not None:
                 await client.aclose()

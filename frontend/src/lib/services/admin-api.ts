@@ -1599,10 +1599,18 @@ export interface ComputeProvider {
 }
 
 /** One choice in a `select`-typed `ComputeField`. */
+export type ComputeBadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'signal';
+
+export interface ComputeFieldBadge {
+	label: string;
+	tone: ComputeBadgeTone;
+}
+
 export interface ComputeFieldOption {
 	value: string;
 	label: string;
 	detail: string | null;
+	badges?: ComputeFieldBadge[];
 }
 
 /** One field a provider declares for its own `provision()` inputs — the
@@ -1611,7 +1619,7 @@ export interface ComputeFieldOption {
 export interface ComputeField {
 	key: string;
 	label: string;
-	type: 'text' | 'number' | 'select';
+	type: 'text' | 'number' | 'select' | 'boolean';
 	required: boolean;
 	default: string | number | boolean | null;
 	help_text: string | null;
@@ -1620,6 +1628,9 @@ export interface ComputeField {
 	 * (e.g. `gpu_type_id` depends on `data_center_id`) — re-POST `fields`
 	 * with the current `values` whenever one of these changes. */
 	depends_on: string[];
+	visible_when?: { key: string; equals: unknown } | null;
+	min?: number | null;
+	unit?: string | null;
 }
 
 /** One entry in a `ProvisionedCompute` row's bring-up timeline (newest last, max 50). */

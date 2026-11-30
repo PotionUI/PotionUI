@@ -894,7 +894,7 @@ async def test_describe_fields_delegates_to_the_provisioner():
 
     fields = await operations.describe_fields(registry, "fake")
 
-    assert [f.key for f in fields] == ["gpu_type_id", "network_volume_id", "volume_size_gb"]
+    assert [f.key for f in fields][:3] == ["gpu_type_id", "network_volume_id", "volume_size_gb"]
 
 
 async def test_describe_fields_resolves_dependent_field_options_from_values():

@@ -37,7 +37,7 @@
 			const response = await rentCompute({
 				provider_id: form.selectedProviderId,
 				...(trimmed ? { name: trimmed } : {}),
-				values: form.values
+				values: form.submittedValues
 			});
 			if (response.success && response.data) {
 				toasts.info(`Bringing up "${response.data.profile_name}"…`);

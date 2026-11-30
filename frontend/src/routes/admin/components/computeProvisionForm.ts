@@ -17,8 +17,24 @@ export function resolveFieldValues(
 	return { values, changed };
 }
 
+export function isFieldVisible(field: ComputeField, values: ProvisionValues): boolean {
+	const rule = field.visible_when;
+	return !rule || values[rule.key] === rule.equals;
+}
+
+export function visibleFields(fields: ComputeField[], values: ProvisionValues): ComputeField[] {
+	return fields.filter((f) => isFieldVisible(f, values));
+}
+
+export function submitValues(fields: ComputeField[], values: ProvisionValues): ProvisionValues {
+	const hidden = new Set(fields.filter((f) => !isFieldVisible(f, values)).map((f) => f.key));
+	return Object.fromEntries(Object.entries(values).filter(([key]) => !hidden.has(key)));
+}
+
 export function requiredFieldsFilled(fields: ComputeField[], values: ProvisionValues): boolean {
-	return fields.every((f) => !f.required || (values[f.key] !== '' && values[f.key] != null));
+	return visibleFields(fields, values).every(
+		(f) => !f.required || (values[f.key] !== '' && values[f.key] != null)
+	);
 }
 
 export function looksLikeAuthFailure(message: string): boolean {

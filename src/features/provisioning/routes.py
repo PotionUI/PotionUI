@@ -44,8 +44,16 @@ def _field_dict(descriptor) -> dict:
         "default": descriptor.default,
         "help_text": descriptor.help_text,
         "depends_on": list(descriptor.depends_on),
+        "visible_when": descriptor.visible_when,
+        "min": descriptor.min_value,
+        "unit": descriptor.unit,
         "options": [
-            {"value": o.value, "label": o.label, "detail": o.detail}
+            {
+                "value": o.value,
+                "label": o.label,
+                "detail": o.detail,
+                "badges": [{"label": b.label, "tone": b.tone} for b in o.badges],
+            }
             for o in descriptor.options
         ] if descriptor.options else None,
     }

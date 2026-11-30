@@ -17,7 +17,7 @@ from backend.client import GlobalVolume, NetworkVolume, Pod, RunPodAPIError, Run
 from backend.provisioner import ComputeProvisionerError, RunpodComputeProvisioner
 from backend.provisioning import GLOBAL_VOLUME_PREFIX, NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE
 from backend.resources import RunPodResourceManager
-from src.plugin_api.compute import ComputeProvisionerError, ProvisionRequest
+from src.plugin_api.compute import ComputeCapacityError, ComputeProvisionerError, ProvisionRequest
 
 PLUGIN_ID = "runpod-provider"
 
@@ -310,8 +310,8 @@ async def test_describe_fields_gpu_type_options_are_unioned_across_data_centers(
     by_key = {f.key: f for f in fields}
     options = by_key["gpu_type_id"].options
     rtx = next(o for o in options if o.value == "NVIDIA GeForce RTX 4090")
-    assert "available in 2 data centers" in rtx.detail
-    assert "24 GB" in rtx.detail
+    assert rtx.detail == "In 2 data centers"
+    assert [(b.label, b.tone) for b in rtx.badges] == [("24 GB", "neutral"), ("High stock", "success")]
 
 
 async def test_describe_fields_gpu_type_excludes_a_gpu_with_no_stock_anywhere(provisioner, monkeypatch):
@@ -358,9 +358,10 @@ async def test_describe_fields_data_center_options_include_an_automatic_choice(p
     assert options[0].label == "Automatic"
     values = {o.value for o in options}
     assert values == {"", "EU-NL-1", "US-TX-3"}
-    real = {o.value: o.detail for o in options if o.value}
-    assert real["EU-NL-1"] == "24 GB · High stock"
-    assert real["US-TX-3"] == "24 GB · Medium stock"
+    real = {o.value: [(b.label, b.tone) for b in o.badges] for o in options if o.value}
+    assert real["EU-NL-1"] == [("24 GB", "neutral"), ("High stock", "success")]
+    assert real["US-TX-3"] == [("24 GB", "neutral"), ("Medium stock", "warning")]
+    assert options[0].badges == []
 
 
 async def test_describe_fields_network_volume_options_include_account_volumes(provisioner, monkeypatch):
@@ -377,7 +378,14 @@ async def test_describe_fields_network_volume_options_include_account_volumes(pr
     assert by_key["network_volume"].default == "__create__"
     account_option = next(o for o in options if o.value == "vol-1")
     assert account_option.label == "my-models"
-    assert account_option.detail == "vol-1 · 200 GB · EU-NL-1"
+    assert account_option.detail == "vol-1"
+    assert [(b.label, b.tone) for b in account_option.badges] == [
+        ("Network", "neutral"),
+        ("EU-NL-1", "neutral"),
+        ("200 GB", "neutral"),
+    ]
+    create = next(o for o in options if o.value == "__create__")
+    assert create.badges == []
 
 
 async def test_describe_fields_lists_global_volumes_alongside_network_volumes(provisioner, monkeypatch):
@@ -392,8 +400,10 @@ async def test_describe_fields_lists_global_volumes_alongside_network_volumes(pr
     options = {f.key: f for f in fields}["network_volume"].options
     assert {o.value for o in options} == {"__create__", "__none__", "vol-1", "global:gsb_abc"}
     option = next(o for o in options if o.value == "global:gsb_abc")
-    assert option.label == "Global · shared"
-    assert "gsb_abc" in option.detail
+    assert option.label == "shared"
+    assert option.detail == "gsb_abc"
+    assert option.badges[0].label == "Global"
+    assert option.badges[0].tone == "info"
 
 
 async def test_describe_fields_global_listing_failure_keeps_network_volumes(provisioner, monkeypatch):
@@ -432,7 +442,7 @@ async def test_provision_global_volume_attaches_without_pinning_data_center(prov
     assert client.create_network_volume_calls == []
 
 
-async def test_describe_fields_data_center_pinned_by_selected_existing_volume(provisioner, monkeypatch):
+async def test_describe_fields_volume_listing_failure_offers_only_create_and_none(provisioner, monkeypatch):
     _fake_live_catalog(monkeypatch)
 
     async def _raise(self):
@@ -899,6 +909,33 @@ async def test_provision_v2_placement_error_gets_the_out_of_stock_suffix(provisi
         )
 
     assert "out of stock" in str(excinfo.value).lower()
+    assert isinstance(excinfo.value, ComputeCapacityError)
+
+
+async def test_provision_marker_error_is_a_capacity_error(provisioner, monkeypatch):
+    async def _raise(self, **kwargs):
+        raise RunPodAPIError(500, "create pod: could not find any pods with required specifications")
+
+    monkeypatch.setattr(FakeRunPodClient, "create_pod", _raise)
+
+    with pytest.raises(ComputeCapacityError):
+        await provisioner.provision(
+            ProvisionRequest(profile_name="prof-1", values={"gpu_type_id": "NVIDIA GeForce RTX 4090"}), _noop_report
+        )
+
+
+async def test_provision_unrelated_error_is_not_a_capacity_error(provisioner, monkeypatch):
+    async def _raise(self, **kwargs):
+        raise RunPodAPIError(401, "RunPod API key was rejected")
+
+    monkeypatch.setattr(FakeRunPodClient, "create_pod", _raise)
+
+    with pytest.raises(ComputeProvisionerError) as excinfo:
+        await provisioner.provision(
+            ProvisionRequest(profile_name="prof-1", values={"gpu_type_id": "NVIDIA GeForce RTX 4090"}), _noop_report
+        )
+
+    assert not isinstance(excinfo.value, ComputeCapacityError)
 
 
 async def test_provision_unrelated_error_is_not_rewritten(provisioner, monkeypatch):

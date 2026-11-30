@@ -15,8 +15,10 @@ provisioner's `start()`, with the row in `starting`.
 """
 
 import asyncio
+import dataclasses
 import logging
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -32,6 +34,8 @@ from src.features.provisioning.contracts import (
     STATE_STOPPED,
     STATE_UNKNOWN,
     STATE_UNREACHABLE,
+    STAGE_PREPARING,
+    ComputeCapacityError,
     ComputeFieldDescriptorV1,
     ComputeProvisioner,
     ProgressReporter,
@@ -40,6 +44,7 @@ from src.features.provisioning.contracts import (
     ProvisionResult,
 )
 from src.features.provisioning.records import ProvisionedCompute
+from src.features.provisioning.retry import RetryPolicy, parse_retry_policy, split_retry_values, with_retry_fields
 from src.features.provisioning.registry import ComputeProvisionerRegistry
 from src.features.provisioning.repository import ProvisionedComputeRepository
 
@@ -197,11 +202,15 @@ class ComputeProvisioningJobs:
         repository: ProvisionedComputeRepository,
         backend_registry: BackendRegistry,
         hub,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self._registry = registry
         self._repository = repository
         self._backend_registry = backend_registry
         self._hub = hub
+        self._sleep = sleep
+        self._clock = clock
         self._tasks: Dict[str, asyncio.Task] = {}
 
     def is_running(self, row_id: str) -> bool:
@@ -209,7 +218,41 @@ class ComputeProvisioningJobs:
         return task is not None and not task.done()
 
     def start(self, row_id: str, provisioner: ComputeProvisioner, request: ProvisionRequest) -> asyncio.Task:
-        return self._launch(row_id, lambda report: provisioner.provision(request, report), "Provisioning")
+        provider_values, retry_values = split_retry_values(request.values)
+        provider_request = dataclasses.replace(request, values=provider_values)
+        policy = parse_retry_policy(retry_values)
+        return self._launch(
+            row_id, lambda report: self._provision_with_retry(provisioner, provider_request, policy, report), "Provisioning"
+        )
+
+    async def _provision_with_retry(
+        self,
+        provisioner: ComputeProvisioner,
+        request: ProvisionRequest,
+        policy: RetryPolicy,
+        report: ProgressReporter,
+    ) -> ProvisionResult:
+        started = self._clock()
+        attempt = 1
+        while True:
+            try:
+                return await provisioner.provision(request, report)
+            except ComputeCapacityError as exc:
+                if not policy.enabled:
+                    raise
+                elapsed = self._clock() - started
+                limit = policy.stop_after_minutes * 60
+                if limit and elapsed + policy.every_seconds > limit:
+                    raise ComputeCapacityError(
+                        f"{exc} - gave up after {attempt} attempt{'s' if attempt != 1 else ''} "
+                        f"over {int(elapsed // 60)} min"
+                    ) from exc
+                await report(ProvisionProgress(
+                    STAGE_PREPARING,
+                    f"No GPU free yet - trying again in {int(policy.every_seconds)} s (attempt {attempt})",
+                ))
+                await self._sleep(policy.every_seconds)
+                attempt += 1
 
     def resume(self, row_id: str, provisioner: ComputeProvisioner, handle: str) -> asyncio.Task:
         return self._launch(row_id, lambda report: provisioner.start(handle, report), "Starting")
@@ -336,7 +379,8 @@ async def describe_fields(
     registry: ComputeProvisionerRegistry, provider_id: str, values: Optional[Dict[str, Any]] = None
 ) -> List[ComputeFieldDescriptorV1]:
     provisioner = _get_provisioner(registry, provider_id)
-    return await provisioner.describe_fields(values)
+    provider_values, _ = split_retry_values(values or {})
+    return with_retry_fields(await provisioner.describe_fields(provider_values))
 
 
 async def provision_compute(
@@ -389,8 +433,9 @@ async def provision_compute(
             "pick a different name"
         )
 
-    descriptors = await provisioner.describe_fields(values)
-    _validate_values(descriptors, values)
+    provider_values, _ = split_retry_values(values)
+    descriptors = await provisioner.describe_fields(provider_values)
+    _validate_values(descriptors, provider_values)
 
     if existing is not None:
         repository.delete(existing.id)
@@ -459,7 +504,8 @@ async def clone_compute(
                 "rent it once from the form instead"
             )
         values = {"gpu_type_id": source.gpu_type_id}
-    values = await provisioner.values_for_another(source.handle, values)
+    provider_values, retry_values = split_retry_values(values)
+    values = {**await provisioner.values_for_another(source.handle, provider_values), **retry_values}
 
     source_backend = _get_target_backend(backend_registry, source.backend_id or "")
     taken = _taken_names(repository, backend_registry)

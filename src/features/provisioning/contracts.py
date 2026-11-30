@@ -54,6 +54,25 @@ class ComputeProvisionerError(RuntimeError):
     """Raised by a `ComputeProvisioner` when the underlying provider call fails
     (a rejected API key, a rate limit, a resource that no longer exists, ...)."""
 
+class ComputeCapacityError(ComputeProvisionerError):
+    pass
+
+
+BADGE_TONES = ("neutral", "success", "warning", "danger", "info", "signal")
+
+
+def normalize_badge_tone(tone: Any) -> str:
+    return tone if isinstance(tone, str) and tone in BADGE_TONES else "neutral"
+
+
+@dataclass(frozen=True)
+class ComputeFieldBadgeV1:
+    label: str
+    tone: str = "neutral"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "tone", normalize_badge_tone(self.tone))
+
 
 @dataclass(frozen=True)
 class ComputeFieldOptionV1:
@@ -61,6 +80,7 @@ class ComputeFieldOptionV1:
     value: str
     label: str
     detail: Optional[str] = None
+    badges: List[ComputeFieldBadgeV1] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -79,6 +99,9 @@ class ComputeFieldDescriptorV1:
     # for the admin UI only - actual resolution happens in
     # describe_fields(values).
     depends_on: List[str] = field(default_factory=list)
+    visible_when: Optional[Dict[str, Any]] = None
+    min_value: Optional[float] = None
+    unit: Optional[str] = None
 
 
 @dataclass(frozen=True)

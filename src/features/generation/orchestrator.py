@@ -603,7 +603,7 @@ class GenerationOrchestrator:
         model_locator: Optional['ModelLocator'] = None,
         content_safety: Optional['ContentSafetyManager'] = None,
         cloud_capabilities: Optional['CloudCapabilities'] = None,
-        model_filename_resolver: Optional[Callable[[str, List[str]], Optional[str]]] = None,
+        model_filename_resolver: Optional[Callable[[str, List[str], List[Any]], Optional[str]]] = None,
         cloud_policy: Optional['CloudGenerationPolicy'] = None,
         output_broadcaster: Optional['GenerationOutputBroadcaster'] = None,
         limit_guard: Optional['LimitGuard'] = None,

@@ -59,18 +59,38 @@ def model_id_of(value: str) -> str:
     return value[len(MODEL_REF_PREFIX):]
 
 
-def resolve_installed_model_filename(value: str, model_types: List[str]) -> Optional[str]:
+def resolve_installed_model_filename(
+    value: str, model_types: List[str], recommendations: Optional[List[Any]] = None
+) -> Optional[str]:
     from src.features.models.repository import model_repo
 
     filename = value.replace("\\", "/").rsplit("/", 1)[-1]
     if not filename:
         return None
-    matches = [
-        model
-        for model in model_repo.get_by_filename(filename)
-        if getattr(model, "is_available", True) and (not model_types or model.model_type in model_types)
-    ]
-    return make_model_ref(matches[0].id) if len(matches) == 1 else None
+
+    def usable(models: List[Any]) -> List[Any]:
+        return [
+            model
+            for model in models
+            if getattr(model, "is_available", True) and (not model_types or model.model_type in model_types)
+        ]
+
+    matches = usable(model_repo.get_by_filename(filename))
+    if len(matches) == 1:
+        return make_model_ref(matches[0].id)
+    if matches:
+        return None
+    for entry in recommendations or []:
+        if not isinstance(entry, dict) or entry.get("name") != filename:
+            continue
+        sha256 = str(entry.get("sha256") or "").strip().lower()
+        if sha256:
+            same_weights = usable(model_repo.get_all_by_sha256(sha256))
+            if len(same_weights) == 1:
+                return make_model_ref(same_weights[0].id)
+        break
+    return None
+
 
 def collect_model_ids(form_data: Any) -> List[str]:
     """Every model referenced anywhere in the form, in first-seen order.

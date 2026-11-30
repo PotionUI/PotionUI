@@ -125,6 +125,11 @@ def _entry_for(
     model: Optional[Model] = locator.model_for_path(file_path)
     if model is None:
         model = _by_identity(file_path, repo)
+    if model is None and "/" not in file_path.replace("\\", "/"):
+        raise ModelBundleResolutionError(
+            f"Model file {file_path!r} is not in the library. Download it, or pick an "
+            "installed model, before running on a remote GPU."
+        )
     if model is None:
         raise ModelBundleResolutionError(
             f"Pipeline references model file {file_path!r}, which is not indexed. "

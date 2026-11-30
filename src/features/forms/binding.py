@@ -189,7 +189,7 @@ class BoundForm:
 
 
 CapabilityResolver = Callable[[str, Optional[str]], Any]
-ModelFilenameResolver = Callable[[str, List[str]], Optional[str]]
+ModelFilenameResolver = Callable[[str, List[str], List[Any]], Optional[str]]
 
 
 def bind_form(
@@ -994,7 +994,8 @@ def _resolve_filename_model(
 ) -> Any:
     if not isinstance(value, str) or not value.strip() or is_model_ref(value):
         return value
-    ref = resolver(value, _model_types_of(spec))
+    recommendations = (spec.configuration or {}).get("recommendations")
+    ref = resolver(value, _model_types_of(spec), recommendations if isinstance(recommendations, list) else [])
     if ref is None:
         return value
     coercions.append(f"{path}: {value!r} -> {ref!r} (installed model)")

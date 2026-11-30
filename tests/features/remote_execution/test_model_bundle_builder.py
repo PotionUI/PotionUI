@@ -221,6 +221,16 @@ class TestMissingDigest(unittest.TestCase):
             _bundle([pipe], repo)
         self.assertIn("not indexed", str(ctx.exception))
 
+    def test_a_bare_filename_with_no_model_row_says_it_is_not_in_the_library(self):
+        repo = FakeModelRepository()
+        pipe = _pipe("p1", {"diffusion_model": {"file_path": "krea2_turbo_fp8_scaled.safetensors"}})
+
+        with self.assertRaises(ModelBundleResolutionError) as ctx:
+            _bundle([pipe], repo)
+        message = str(ctx.exception)
+        self.assertIn("'krea2_turbo_fp8_scaled.safetensors' is not in the library", message)
+        self.assertNotIn("not indexed", message)
+
     def test_a_remote_only_model_resolves_by_identity_from_its_depot_relative_path(self):
         repo = FakeModelRepository()
         repo.register_identity(

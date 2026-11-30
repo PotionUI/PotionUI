@@ -48,6 +48,7 @@ STATUS_UNREACHABLE = "unreachable"
 #: existing volume's RunPod id.
 NETWORK_VOLUME_CREATE = "__create__"
 NETWORK_VOLUME_NONE = "__none__"
+GLOBAL_VOLUME_PREFIX = "global:"
 
 
 async def worker_answers(client: httpx.AsyncClient, base_url: str, worker_token: str) -> bool:
@@ -158,9 +159,14 @@ class RunPodProvisioningManager:
         return volume.id
 
     async def provision(self, profile: ProvisioningProfile, report: ProgressReporter) -> ProvisionResult:
+        global_volume_id = None
         if profile.network_volume == NETWORK_VOLUME_NONE:
             await report(ProvisionProgress(STAGE_PREPARING, "No persistent volume", 10))
             volume_id = None
+        elif profile.network_volume.startswith(GLOBAL_VOLUME_PREFIX):
+            volume_id = None
+            global_volume_id = profile.network_volume[len(GLOBAL_VOLUME_PREFIX):]
+            await report(ProvisionProgress(STAGE_PREPARING, f"Using global volume {global_volume_id}", 10))
         elif profile.network_volume == NETWORK_VOLUME_CREATE:
             volume_id = await self._create_or_reuse_volume(profile, report)
         else:
@@ -192,7 +198,9 @@ class RunPodProvisioningManager:
             data_center_ids=[profile.region] if profile.region else None,
             allowed_cuda_versions=list(profile.allowed_cuda_versions),
         )
-        if volume_id:
+        if global_volume_id:
+            create_pod_kwargs["global_volume_id"] = global_volume_id
+        if volume_id or global_volume_id:
             create_pod_kwargs["volume_mount_path"] = "/models"
         pod = await self._client.create_pod(**create_pod_kwargs)
         self._resources.record(

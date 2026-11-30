@@ -13,7 +13,7 @@ import pytest
 import backend.provisioner as provisioner_module
 from backend.catalog_client import DataCenter as LiveDataCenter
 from backend.catalog_client import GpuAvailability, RunPodCatalogError
-from backend.client import NetworkVolume, Pod, RunPodAPIError, RunPodNotFoundError, RunPodPlacementError
+from backend.client import GlobalVolume, NetworkVolume, Pod, RunPodAPIError, RunPodNotFoundError, RunPodPlacementError
 from backend.provisioner import ComputeProvisionerError, RunpodComputeProvisioner
 from backend.provisioning import NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE
 from backend.resources import RunPodResourceManager
@@ -62,6 +62,7 @@ class FakeRunPodClient:
     #: Class-level so `_account_volumes()` (a fresh instance per call) sees
     #: whatever a test seeded, without needing to inject an instance.
     network_volumes = []
+    global_volumes = []
 
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -79,6 +80,9 @@ class FakeRunPodClient:
 
     async def list_network_volumes(self):
         return list(FakeRunPodClient.network_volumes)
+
+    async def list_global_volumes(self):
+        return list(FakeRunPodClient.global_volumes)
 
     async def create_network_volume(self, *, name, size_gb, data_center_id):
         self.create_network_volume_calls.append(
@@ -163,6 +167,7 @@ def catalog_offline(monkeypatch):
 def provisioner(resources, repo, monkeypatch):
     FakeRunPodClient.instances = []
     FakeRunPodClient.network_volumes = []
+    FakeRunPodClient.global_volumes = []
     monkeypatch.setattr(provisioner_module, "RunPodClient", FakeRunPodClient)
     import backend.provisioning as provisioning_module
     monkeypatch.setattr(provisioning_module, "worker_answers", _always_answers)
@@ -375,7 +380,59 @@ async def test_describe_fields_network_volume_options_include_account_volumes(pr
     assert account_option.detail == "vol-1 · 200 GB · EU-NL-1"
 
 
-async def test_describe_fields_network_volume_degrades_when_listing_fails(provisioner, monkeypatch):
+async def test_describe_fields_lists_global_volumes_alongside_network_volumes(provisioner, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-1", name="my-models", size_gb=200, data_center_id="EU-NL-1")
+    ]
+    FakeRunPodClient.global_volumes = [GlobalVolume(id="gsb_abc", name="shared")]
+
+    fields = await provisioner.describe_fields()
+
+    options = {f.key: f for f in fields}["network_volume"].options
+    assert {o.value for o in options} == {"__create__", "__none__", "vol-1", "global:gsb_abc"}
+    option = next(o for o in options if o.value == "global:gsb_abc")
+    assert option.label == "Global · shared"
+    assert "gsb_abc" in option.detail
+
+
+async def test_describe_fields_global_listing_failure_keeps_network_volumes(provisioner, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-1", name="my-models", size_gb=200, data_center_id="EU-NL-1")
+    ]
+
+    async def _raise(self):
+        raise RunPodAPIError(404, "no global volumes")
+
+    monkeypatch.setattr(FakeRunPodClient, "list_global_volumes", _raise)
+
+    fields = await provisioner.describe_fields()
+
+    options = {f.key: f for f in fields}["network_volume"].options
+    assert {o.value for o in options} == {"__create__", "__none__", "vol-1"}
+
+
+async def test_provision_global_volume_attaches_without_pinning_data_center(provisioner, monkeypatch):
+    _fake_multi_stock_catalog(monkeypatch, [("US-TX-3", "High"), ("EU-NL-1", "Low")])
+
+    await provisioner.provision(
+        ProvisionRequest(
+            profile_name="prof-1",
+            values={"gpu_type_id": "NVIDIA GeForce RTX 4090", "network_volume": "global:gsb_abc"},
+        ),
+        _noop_report,
+    )
+
+    client = FakeRunPodClient.instances[-1]
+    call = client.create_pod_calls[-1]
+    assert call["global_volume_id"] == "gsb_abc"
+    assert call["network_volume_id"] is None
+    assert call["data_center_ids"] == ["US-TX-3"]
+    assert client.create_network_volume_calls == []
+
+
+async def test_describe_fields_data_center_pinned_by_selected_existing_volume(provisioner, monkeypatch):
     _fake_live_catalog(monkeypatch)
 
     async def _raise(self):

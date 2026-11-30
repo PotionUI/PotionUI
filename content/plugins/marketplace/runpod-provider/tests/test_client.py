@@ -6,6 +6,7 @@ import pytest
 from backend import client as client_module
 from backend.client import (
     DEFAULT_BASE_URL,
+    GlobalVolume,
     NetworkVolume,
     Pod,
     RunPodAPIError,
@@ -434,6 +435,58 @@ async def test_list_network_volumes_follows_pages_and_parses_v2_fields():
     assert [v.id for v in volumes] == ["agv6w2qcg7", "second"]
     assert volumes[0] == NetworkVolume(id="agv6w2qcg7", name="my-dataset", size_gb=50, data_center_id="EU-RO-1")
     assert volumes[1].data_center_id == "US-TX-3"
+
+
+async def test_list_global_volumes_follows_pages_and_parses_v2_fields():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v2/global-volumes"
+        if request.url.params.get("cursor") is None:
+            return httpx.Response(
+                200,
+                json={
+                    "globalVolumes": [
+                        {"id": "gsb_a", "name": "one", "createdAt": "2026-09-24T00:00:00Z", "createdByUserId": None}
+                    ],
+                    "pagination": {"nextCursor": "next", "hasNextPage": True},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "globalVolumes": [{"id": "gsb_b", "name": "two", "createdAt": "x", "createdByUserId": "u"}],
+                "pagination": PAGINATION_END,
+            },
+        )
+
+    client = _client(handler)
+    volumes = await client.list_global_volumes()
+    await client.aclose()
+
+    assert volumes == [GlobalVolume(id="gsb_a", name="one"), GlobalVolume(id="gsb_b", name="two")]
+
+
+async def test_create_pod_attaches_a_global_volume_under_mounts_global():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(201, json=POD_PAYLOAD)
+
+    client = _client(handler)
+    await client.create_pod(
+        name="n", image_name="img", gpu_type_ids=["g"], env={}, ports=[],
+        global_volume_id="gsb_a", volume_mount_path="/models",
+    )
+    await client.aclose()
+
+    assert captured["body"]["mounts"] == {"global": [{"volumeId": "gsb_a", "path": "/models"}]}
+
+
+def test_pod_from_api_reads_the_global_mount():
+    pod = Pod.from_api({**POD_PAYLOAD, "mounts": {"global": [{"volumeId": "gsb_a", "path": "/models"}]}})
+
+    assert pod.global_volume_id == "gsb_a"
+    assert pod.network_volume_id is None
 
 
 async def test_create_network_volume_payload_and_parsing():

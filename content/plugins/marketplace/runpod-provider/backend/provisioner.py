@@ -28,8 +28,9 @@ from src.plugin_api.compute import (
 from . import catalog_client
 from .catalog_client import DataCenter as LiveDataCenter
 from .catalog_client import GpuAvailability, RunPodCatalogError
-from .client import NetworkVolume, RunPodAPIError, RunPodClient, RunPodPlacementError
+from .client import GlobalVolume, NetworkVolume, RunPodAPIError, RunPodClient, RunPodPlacementError
 from .provisioning import (
+    GLOBAL_VOLUME_PREFIX,
     NETWORK_VOLUME_CREATE,
     NETWORK_VOLUME_NONE,
     ProvisioningProfile,
@@ -161,10 +162,11 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             )
 
         volumes = await self._account_volumes(settings.api_key)
+        global_volumes = await self._account_global_volumes(settings.api_key)
 
         fields = [
             self._gpu_type_field(settings, live_data_centers),
-            self._network_volume_field(volumes),
+            self._network_volume_field(volumes, global_volumes),
             self._data_center_field(settings, values, live_data_centers, volumes),
         ]
         if values.get("network_volume", NETWORK_VOLUME_CREATE) == NETWORK_VOLUME_CREATE:
@@ -195,7 +197,19 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         finally:
             await client.aclose()
 
-    def _network_volume_field(self, volumes: List[NetworkVolume]) -> ComputeFieldDescriptorV1:
+    async def _account_global_volumes(self, api_key: str) -> List[GlobalVolume]:
+        client = RunPodClient(api_key=api_key)
+        try:
+            return await client.list_global_volumes()
+        except RunPodAPIError as exc:
+            logger.warning("RunPod global volume listing unavailable: %s", exc)
+            return []
+        finally:
+            await client.aclose()
+
+    def _network_volume_field(
+        self, volumes: List[NetworkVolume], global_volumes: Optional[List[GlobalVolume]] = None
+    ) -> ComputeFieldDescriptorV1:
         options = [
             ComputeFieldOptionV1(value=NETWORK_VOLUME_CREATE, label="Create new volume"),
             ComputeFieldOptionV1(
@@ -210,6 +224,14 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                     detail=f"{volume.id} · {volume.size_gb} GB · {volume.data_center_id}",
                 )
                 for volume in volumes
+            ),
+            *(
+                ComputeFieldOptionV1(
+                    value=f"{GLOBAL_VOLUME_PREFIX}{volume.id}",
+                    label=f"Global · {volume.name}",
+                    detail=f"{volume.id} · any data center",
+                )
+                for volume in global_volumes or []
             ),
         ]
         return ComputeFieldDescriptorV1(
@@ -436,7 +458,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         try:
             await report(ProvisionProgress(STAGE_PREPARING, "Resolving data center and network volume", 5))
 
-            if network_volume == NETWORK_VOLUME_NONE:
+            if network_volume == NETWORK_VOLUME_NONE or network_volume.startswith(GLOBAL_VOLUME_PREFIX):
                 pinned = None
             elif network_volume == NETWORK_VOLUME_CREATE:
                 pinned = self._pinned_data_center(request.profile_name)

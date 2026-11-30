@@ -78,12 +78,15 @@ class Pod:
     ports: List[str]
     cost_per_hr: Optional[float]
     network_volume_id: Optional[str]
+    global_volume_id: Optional[str] = None
 
     @classmethod
     def from_api(cls, data: Dict[str, Any]) -> "Pod":
         runtime_ports = (data.get("runtime") or {}).get("ports") or []
         public_ports = [item for item in runtime_ports if item.get("public") is not None]
-        network_mounts = (data.get("mounts") or {}).get("network") or []
+        mounts = data.get("mounts") or {}
+        network_mounts = mounts.get("network") or []
+        global_mounts = mounts.get("global") or []
         return cls(
             id=data["id"],
             name=data.get("name", ""),
@@ -94,6 +97,7 @@ class Pod:
             ports=data.get("ports") or [],
             cost_per_hr=data.get("cost"),
             network_volume_id=network_mounts[0].get("volumeId") if network_mounts else None,
+            global_volume_id=global_mounts[0].get("volumeId") if global_mounts else None,
         )
 
 
@@ -113,6 +117,15 @@ class NetworkVolume:
             data_center_id=data.get("dataCenter", ""),
         )
 
+
+@dataclass(frozen=True)
+class GlobalVolume:
+    id: str
+    name: str
+
+    @classmethod
+    def from_api(cls, data: Dict[str, Any]) -> "GlobalVolume":
+        return cls(id=data["id"], name=data.get("name", ""))
 
 def _error_message(response: httpx.Response) -> str:
     try:
@@ -272,6 +285,10 @@ class RunPodClient:
         items = await self._list("/network-volumes", "networkVolumes")
         return [NetworkVolume.from_api(item) for item in items]
 
+    async def list_global_volumes(self) -> List[GlobalVolume]:
+        items = await self._list("/global-volumes", "globalVolumes")
+        return [GlobalVolume.from_api(item) for item in items]
+
     async def delete_network_volume(self, volume_id: str) -> None:
         await self._request("DELETE", f"/network-volumes/{volume_id}")
 
@@ -288,6 +305,7 @@ class RunPodClient:
         container_disk_in_gb: int = 20,
         volume_in_gb: int = 20,
         network_volume_id: Optional[str] = None,
+        global_volume_id: Optional[str] = None,
         volume_mount_path: str = "/workspace",
         cloud_type: str = "SECURE",
         data_center_ids: Optional[List[str]] = None,
@@ -302,8 +320,13 @@ class RunPodClient:
             "disk": container_disk_in_gb,
             "cloud": cloud_type,
         }
-        if network_volume_id:
-            payload["mounts"] = {"network": [{"volumeId": network_volume_id, "path": volume_mount_path}]}
+        if network_volume_id or global_volume_id:
+            mounts: Dict[str, Any] = {}
+            if network_volume_id:
+                mounts["network"] = [{"volumeId": network_volume_id, "path": volume_mount_path}]
+            if global_volume_id:
+                mounts["global"] = [{"volumeId": global_volume_id, "path": volume_mount_path}]
+            payload["mounts"] = mounts
         else:
             payload["mounts"] = {"persistent": {"size": max(volume_in_gb, 10), "path": volume_mount_path}}
         if data_center_ids:

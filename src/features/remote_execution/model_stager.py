@@ -6,9 +6,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
-from src.features.downloads.models import DownloadStatus
+from src.features.downloads.models import NO_PROVIDER, DownloadStatus
 from src.features.models.locator import ModelFileUnavailable, ModelLocator
 from src.features.models.repository import ModelRepository
+from src.features.providers.base_provider import ProviderCapability
+from src.features.providers.remote_download import BENIGN_DOWNLOAD_HEADERS
 from src.features.remote_execution.model_bundle_builder import build_bundle_manifest
 from src.features.remote_execution.model_bundle_staging import find_unstaged_entries, stage_model_bundle
 from src.features.remote_execution.transfers import RemotePushTracker
@@ -54,6 +56,7 @@ class RemoteModelStager:
         model_locator: ModelLocator,
         downloads: Any,
         known_sources: Any,
+        provider_registry: Callable[[], Any],
         push_tracker: RemotePushTracker,
         index_backend: Callable[[str], Awaitable[None]],
         poll_interval_seconds: float = 2.0,
@@ -66,6 +69,7 @@ class RemoteModelStager:
         self._locator = model_locator
         self._downloads = downloads
         self._known_sources = known_sources
+        self._provider_registry = provider_registry
         self._push_tracker = push_tracker
         self._index_backend = index_backend
         self._poll_interval = poll_interval_seconds
@@ -210,19 +214,61 @@ class RemoteModelStager:
         model = await asyncio.to_thread(
             self._models.get_by_identity, entry.role, filename, include_providers=True,
         )
-        url = self._source_url(model) if model is not None else None
-        if url is None:
+        if model is None:
             return False
+        url = self._source_url(model)
+        by_checksum = url is None
+        if by_checksum:
+            url = await self._url_from_providers(model.sha256)
+            if url is None:
+                return False
         download = await self._adopt(backend_id, filename)
         if download is None:
+            extra = {"provider_id": NO_PROVIDER} if by_checksum else {}
             download = await self._downloads.queue_model_download(
                 url=url,
                 model_type=entry.role,
                 filename=filename,
                 checksum_sha256=entry.digest.hex,
                 destination_backend_id=backend_id,
+                **extra,
             )
-        return await self._follow(download.id)
+        try:
+            return await self._follow(download.id)
+        except (FetchCancelled, FetchUnavailable):
+            raise
+        except Exception as exc:
+            if not by_checksum:
+                raise
+            raise RuntimeError(
+                f"{exc} (the link came from a provider's checksum lookup and may point at a different file)"
+            ) from exc
+
+    async def _url_from_providers(self, sha256: Optional[str]) -> Optional[str]:
+        if not sha256:
+            return None
+        try:
+            registry = self._provider_registry()
+            providers = registry.get_providers_with_capability(ProviderCapability.REMOTE_DOWNLOAD_BY_HASH)
+        except Exception as exc:
+            logger.warning(f"[REMOTE_MODELS] Provider registry unavailable for a checksum lookup: {exc}")
+            return None
+        for provider in providers:
+            try:
+                provider_id = provider.get_metadata().id
+                if not registry.is_provider_initialized(provider_id):
+                    continue
+                ref = await provider.resolve_remote_download_by_hash(sha256)
+            except NotImplementedError:
+                continue
+            except Exception as exc:
+                logger.info(f"[REMOTE_MODELS] A provider could not resolve {sha256[:8]} by checksum: {exc}")
+                continue
+            if not ref.url or {name for name in ref.headers if name.lower() not in BENIGN_DOWNLOAD_HEADERS}:
+                logger.warning(f"[REMOTE_MODELS] Provider '{provider_id}' returned a link needing credentials; ignored")
+                continue
+            return ref.url
+        return None
 
     async def _follow(self, download_id: str) -> bool:
         mark: Any = None

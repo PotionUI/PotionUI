@@ -8,12 +8,13 @@ from types import SimpleNamespace
 from typing import Dict, List
 from unittest import mock
 
-from src.features.downloads.models import DownloadStatus
+from src.features.downloads.models import NO_PROVIDER, DownloadStatus
 from src.features.models.locator import ModelFileUnavailable
 from src.features.models.availability_records import ModelAvailability
 from src.features.models.availability_repository import model_availability_repo
 from src.features.models.records import ModelInfo
 from src.features.models.repository import ModelRepository
+from src.features.providers.base_provider import ProviderCapability, RemoteDownloadRef
 from src.features.remote_execution import model_stager as model_stager_module
 from src.features.remote_execution.known_sources import KnownDownloadSources
 from src.features.remote_execution.model_stager import (
@@ -63,6 +64,37 @@ def recommendation_loader(*recommendations):
     return SimpleNamespace(all=lambda: [SimpleNamespace(modes={"txt2img": mode})])
 
 
+class FakeProvider:
+    def __init__(self, provider_id, *, ref=None, error=None, capable=True, initialized=True):
+        self.provider_id = provider_id
+        self.ref = ref
+        self.error = error
+        self.capable = capable
+        self.initialized = initialized
+        self.asked: List[str] = []
+
+    def get_metadata(self):
+        return SimpleNamespace(id=self.provider_id)
+
+    async def resolve_remote_download_by_hash(self, sha256):
+        self.asked.append(sha256)
+        if self.error is not None:
+            raise self.error
+        return self.ref
+
+
+class FakeProviderRegistry:
+    def __init__(self, *providers):
+        self.providers = list(providers)
+
+    def get_providers_with_capability(self, capability):
+        assert capability == ProviderCapability.REMOTE_DOWNLOAD_BY_HASH
+        return [provider for provider in self.providers if provider.capable]
+
+    def is_provider_initialized(self, provider_id):
+        return next(p for p in self.providers if p.provider_id == provider_id).initialized
+
+
 class FakeDownloadRows:
     def __init__(self):
         self.active: List[SimpleNamespace] = []
@@ -104,7 +136,7 @@ class StagerTestCase(NativeRemoteBackendTestCase):
         self.reindexed: List[str] = []
         ModelAwarePipe.received_file_path = None
 
-    def _stager(self, downloads, *, enabled: bool = True, presets=None) -> RemoteModelStager:
+    def _stager(self, downloads, *, enabled: bool = True, presets=None, providers=()) -> RemoteModelStager:
         async def reindex(backend_id: str) -> None:
             self.reindexed.append(backend_id)
 
@@ -114,6 +146,7 @@ class StagerTestCase(NativeRemoteBackendTestCase):
             model_locator=self.locator,
             downloads=downloads,
             known_sources=KnownDownloadSources(presets or recommendation_loader()),
+            provider_registry=lambda: FakeProviderRegistry(*providers),
             push_tracker=self.push_tracker,
             index_backend=reindex,
             poll_interval_seconds=0,
@@ -259,6 +292,99 @@ class TestFetchByChecksum(StagerTestCase):
         self._drive(backend, [self._pipeline("gen-recorded", "dit.safetensors")])
 
         self.assertEqual([request["url"] for request in downloads.queued], ["https://example.invalid/recorded"])
+
+
+HASH_URL = "https://cdn.invalid/signed/dit.safetensors"
+
+
+class TestFetchByProviderChecksum(StagerTestCase):
+    def _run(self, providers, *, source=None, presets=None, outcome="completed", gen="gen-hash"):
+        self._model("renamed_dit.safetensors", source=source)
+        downloads = FakeDownloads(outcome=outcome, on_complete=lambda: self._seed_worker_depot(
+            self.worker_container, role="checkpoint", filename="renamed_dit.safetensors", content=CONTENT,
+        ))
+        backend = self._backend_with(self._stager(downloads, presets=presets, providers=providers))
+        self._drive(backend, [self._pipeline(gen, "renamed_dit.safetensors")])
+        return downloads
+
+    def test_a_provider_that_finds_the_file_by_checksum_supplies_the_link_and_nothing_is_pushed(self):
+        provider = FakeProvider("civitai", ref=RemoteDownloadRef(url=HASH_URL))
+        downloads = self._run([provider])
+
+        self.assertEqual(self.repo.get_by_id("gen-hash").state, S.SUCCEEDED)
+        self.assertEqual(provider.asked, [CONTENT_SHA])
+        self.assertEqual([request["url"] for request in downloads.queued], [HASH_URL])
+        self.assertEqual(downloads.queued[0]["checksum_sha256"], CONTENT_SHA)
+        self.assertEqual(downloads.queued[0]["provider_id"], NO_PROVIDER)
+        self.assertEqual(self.reindexed, [])
+
+    def test_the_queued_download_carries_no_credential(self):
+        provider = FakeProvider("civitai", ref=RemoteDownloadRef(url=HASH_URL, headers={"User-Agent": "x"}))
+        downloads = self._run([provider])
+
+        request = downloads.queued[0]
+        self.assertEqual(set(request), {
+            "url", "model_type", "filename", "checksum_sha256", "destination_backend_id", "provider_id",
+        })
+        self.assertNotIn("token", request["url"].lower())
+
+    def test_a_link_that_needs_a_credential_header_is_not_used(self):
+        provider = FakeProvider("civitai", ref=RemoteDownloadRef(url=HASH_URL, headers={"Authorization": "Bearer k"}))
+        downloads = self._run([provider])
+
+        self.assertEqual(downloads.queued, [])
+        self.assertEqual(self.repo.get_by_id("gen-hash").state, S.SUCCEEDED)
+        self.assertEqual(Path(ModelAwarePipe.received_file_path).read_bytes(), CONTENT)
+
+    def test_providers_that_cannot_help_are_skipped_in_order_until_one_can(self):
+        from src.features.providers.base_provider import ProviderNotFoundError
+        providers = [
+            FakeProvider("incapable", capable=False, ref=RemoteDownloadRef(url="https://x.invalid/a")),
+            FakeProvider("stopped", initialized=False, ref=RemoteDownloadRef(url="https://x.invalid/b")),
+            FakeProvider("unimplemented", error=NotImplementedError()),
+            FakeProvider("missing", error=ProviderNotFoundError("nope")),
+            FakeProvider("broken", error=RuntimeError("boom")),
+            FakeProvider("good", ref=RemoteDownloadRef(url=HASH_URL)),
+            FakeProvider("later", ref=RemoteDownloadRef(url="https://x.invalid/c")),
+        ]
+        downloads = self._run(providers)
+
+        self.assertEqual([request["url"] for request in downloads.queued], [HASH_URL])
+        self.assertEqual(providers[0].asked, [])
+        self.assertEqual(providers[1].asked, [])
+        self.assertEqual(providers[6].asked, [])
+        self.assertEqual(providers[4].asked, [CONTENT_SHA])
+
+    def test_when_every_provider_fails_the_file_is_pushed(self):
+        providers = [FakeProvider("a", error=NotImplementedError()), FakeProvider("b", error=RuntimeError("down"))]
+        downloads = self._run(providers)
+
+        self.assertEqual(downloads.queued, [])
+        self.assertEqual(self.repo.get_by_id("gen-hash").state, S.SUCCEEDED)
+        self.assertEqual(Path(ModelAwarePipe.received_file_path).read_bytes(), CONTENT)
+
+    def test_a_recorded_provider_url_and_a_preset_link_both_win_over_a_checksum_lookup(self):
+        provider = FakeProvider("civitai", ref=RemoteDownloadRef(url=HASH_URL))
+        downloads = self._run([provider], source="https://example.invalid/recorded", gen="gen-rec")
+        self.assertEqual([request["url"] for request in downloads.queued], ["https://example.invalid/recorded"])
+        self.assertEqual(provider.asked, [])
+
+    def test_a_preset_link_wins_over_a_checksum_lookup(self):
+        provider = FakeProvider("civitai", ref=RemoteDownloadRef(url=HASH_URL))
+        presets = recommendation_loader({"name": "dit.safetensors", "link": RECOMMENDED_URL, "sha256": CONTENT_SHA})
+        downloads = self._run([provider], presets=presets, gen="gen-preset")
+        self.assertEqual([request["url"] for request in downloads.queued], [RECOMMENDED_URL])
+        self.assertEqual(provider.asked, [])
+
+    def test_a_wrong_file_from_a_checksum_lookup_fails_the_fetch_says_so_and_falls_back_to_a_push(self):
+        provider = FakeProvider("civitai", ref=RemoteDownloadRef(url=HASH_URL))
+        with self.assertLogs("is", level="WARNING") as logs:
+            downloads = self._run([provider], outcome="failed", gen="gen-wrong")
+
+        self.assertEqual(len(downloads.queued), 1)
+        self.assertEqual(self.repo.get_by_id("gen-wrong").state, S.SUCCEEDED)
+        self.assertEqual(Path(ModelAwarePipe.received_file_path).read_bytes(), CONTENT)
+        self.assertIn("checksum lookup", "\n".join(logs.output))
 
 
 class TestBothPathsFail(StagerTestCase):
@@ -521,6 +647,7 @@ class DirectStagerCase(unittest.IsolatedAsyncioTestCase):
         self.stager = RemoteModelStager(
             settings=FakeSettings(True), model_repository=self.rows, model_locator=self.rows,
             downloads=self.downloads, known_sources=KnownDownloadSources(recommendation_loader()),
+            provider_registry=lambda: FakeProviderRegistry(),
             push_tracker=self.tracker, index_backend=reindex,
             poll_interval_seconds=poll, stall_seconds=stall_seconds, clock=self.clock, sleep=self.clock.sleep,
         )

@@ -8,7 +8,7 @@ from src.features.providers.base_provider import ProviderCapability, RemoteDownl
 #: Headers a provider's `prepare_download` may leave behind that carry no
 #: credential and are safe to forward to a remote worker. Anything else
 #: remaining is treated as a credential and refused.
-_BENIGN_DOWNLOAD_HEADERS = frozenset({
+BENIGN_DOWNLOAD_HEADERS = frozenset({
     "user-agent",
     "accept",
     "accept-encoding",
@@ -45,7 +45,7 @@ async def resolve_url_remote_download(provider, session, url: str) -> RemoteDown
     no leftover credential (mirrors the check `resolve_remote_download`
     implementations make, e.g. CivitAI's own token-in-URL guard) - otherwise
     this refuses rather than leak credentials to the worker. Either way,
-    leftover headers from `_BENIGN_DOWNLOAD_HEADERS` (a User-Agent, an
+    leftover headers from `BENIGN_DOWNLOAD_HEADERS` (a User-Agent, an
     Accept) are not credentials and travel with the ref; any other leftover
     header refuses.
     """
@@ -63,7 +63,7 @@ async def resolve_url_remote_download(provider, session, url: str) -> RemoteDown
     except NotImplementedError:
         pass
     else:
-        if {k for k in ref.headers if k.lower() not in _BENIGN_DOWNLOAD_HEADERS}:
+        if {k for k in ref.headers if k.lower() not in BENIGN_DOWNLOAD_HEADERS}:
             raise ProviderCapabilityMissingError(
                 f"Provider '{provider_name}' could not resolve a credential-free URL for a remote worker"
             )
@@ -71,7 +71,7 @@ async def resolve_url_remote_download(provider, session, url: str) -> RemoteDown
 
     headers: dict = {}
     resolved_url = await provider.prepare_download(session, url, headers)
-    credentialed = {k for k in headers if k.lower() not in _BENIGN_DOWNLOAD_HEADERS}
+    credentialed = {k for k in headers if k.lower() not in BENIGN_DOWNLOAD_HEADERS}
     if credentialed or provider.matches_download_url(resolved_url):
         raise ProviderCapabilityMissingError(
             f"Provider '{provider_name}' could not resolve a credential-free URL for a remote worker"

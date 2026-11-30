@@ -15,7 +15,7 @@ from backend.catalog_client import DataCenter as LiveDataCenter
 from backend.catalog_client import GpuAvailability, RunPodCatalogError
 from backend.client import GlobalVolume, NetworkVolume, Pod, RunPodAPIError, RunPodNotFoundError, RunPodPlacementError
 from backend.provisioner import ComputeProvisionerError, RunpodComputeProvisioner
-from backend.provisioning import NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE
+from backend.provisioning import GLOBAL_VOLUME_PREFIX, NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE
 from backend.resources import RunPodResourceManager
 from src.plugin_api.compute import ComputeProvisionerError, ProvisionRequest
 
@@ -444,6 +444,102 @@ async def test_describe_fields_data_center_pinned_by_selected_existing_volume(pr
 
     by_key = {f.key: f for f in fields}
     assert {o.value for o in by_key["network_volume"].options} == {"__create__", "__none__"}
+
+
+def _gpu_values(fields):
+    return {o.value for o in next(f for f in fields if f.key == "gpu_type_id").options}
+
+
+def _fake_two_dc_catalog(monkeypatch, texas_stock="Medium"):
+    data_centers = [
+        LiveDataCenter(
+            id="EU-NL-1",
+            name="Amsterdam",
+            location=None,
+            gpus=[
+                GpuAvailability(
+                    gpu_type_id="NVIDIA GeForce RTX 4090",
+                    gpu_type_display_name="RTX 4090",
+                    stock_status="High",
+                    memory_gb=24,
+                ),
+            ],
+        ),
+        LiveDataCenter(
+            id="US-TX-3",
+            name="Texas",
+            location=None,
+            gpus=[
+                GpuAvailability(
+                    gpu_type_id="NVIDIA A100 80GB",
+                    gpu_type_display_name="A100 80GB",
+                    stock_status=texas_stock,
+                    memory_gb=80,
+                ),
+            ],
+        ),
+    ]
+
+    async def _get_catalog(api_key, **kwargs):
+        return data_centers
+
+    monkeypatch.setattr(provisioner_module.catalog_client, "get_catalog", _get_catalog)
+
+
+async def test_describe_fields_gpu_options_follow_the_classic_volumes_data_center(provisioner, monkeypatch):
+    _fake_two_dc_catalog(monkeypatch)
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-1", name="my-models", size_gb=200, data_center_id="EU-NL-1")
+    ]
+
+    fields = await provisioner.describe_fields({"network_volume": "vol-1"})
+
+    gpu_field = next(f for f in fields if f.key == "gpu_type_id")
+    assert _gpu_values(fields) == {"NVIDIA GeForce RTX 4090"}
+    assert gpu_field.depends_on == ["network_volume"]
+    assert "EU-NL-1" in gpu_field.help_text
+    assert gpu_field.default == "NVIDIA GeForce RTX 4090"
+
+
+async def test_describe_fields_gpu_options_are_empty_when_the_volumes_data_center_has_no_stock(
+    provisioner, monkeypatch
+):
+    _fake_two_dc_catalog(monkeypatch, texas_stock="None")
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-tx", name="tx-models", size_gb=200, data_center_id="US-TX-3")
+    ]
+
+    fields = await provisioner.describe_fields({"network_volume": "vol-tx"})
+
+    gpu_field = next(f for f in fields if f.key == "gpu_type_id")
+    assert gpu_field.options == []
+    assert gpu_field.default is None
+    assert "No GPUs are in stock" in gpu_field.help_text
+    assert "US-TX-3" in gpu_field.help_text
+
+
+async def test_describe_fields_gpu_options_keep_every_data_center_for_a_global_volume(provisioner, monkeypatch):
+    _fake_two_dc_catalog(monkeypatch)
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-1", name="my-models", size_gb=200, data_center_id="EU-NL-1")
+    ]
+    FakeRunPodClient.global_volumes = [GlobalVolume(id="gv-1", name="shared")]
+
+    fields = await provisioner.describe_fields({"network_volume": f"{GLOBAL_VOLUME_PREFIX}gv-1"})
+
+    assert _gpu_values(fields) == {"NVIDIA GeForce RTX 4090", "NVIDIA A100 80GB"}
+
+
+async def test_describe_fields_gpu_options_keep_every_data_center_without_a_volume_pin(provisioner, monkeypatch):
+    _fake_two_dc_catalog(monkeypatch)
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-1", name="my-models", size_gb=200, data_center_id="EU-NL-1")
+    ]
+    everything = {"NVIDIA GeForce RTX 4090", "NVIDIA A100 80GB"}
+
+    for chosen in (NETWORK_VOLUME_NONE, NETWORK_VOLUME_CREATE):
+        assert _gpu_values(await provisioner.describe_fields({"network_volume": chosen})) == everything
+    assert _gpu_values(await provisioner.describe_fields()) == everything
 
 
 async def test_describe_fields_volume_size_present_only_when_creating(provisioner, monkeypatch):

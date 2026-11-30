@@ -165,7 +165,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         global_volumes = await self._account_global_volumes(settings.api_key)
 
         fields = [
-            self._gpu_type_field(settings, live_data_centers),
+            self._gpu_type_field(settings, values, live_data_centers, volumes),
             self._network_volume_field(volumes, global_volumes),
             self._data_center_field(settings, values, live_data_centers, volumes),
         ]
@@ -306,7 +306,11 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         return record.meta.get("data_center_id")
 
     def _gpu_type_field(
-        self, settings: RunPodSettings, live_data_centers: List[LiveDataCenter]
+        self,
+        settings: RunPodSettings,
+        values: Dict[str, Any],
+        live_data_centers: List[LiveDataCenter],
+        volumes: List[NetworkVolume],
     ) -> ComputeFieldDescriptorV1:
         """The primary field: a RunPod Pod can float with no data center
         pinned at all, so the GPU is what the admin actually chooses first -
@@ -316,8 +320,17 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         # Union across every data center - a GPU only needs to be in stock
         # somewhere to be offered; `_data_center_field` narrows by data
         # center once one is picked.
+        chosen_volume_id = values.get("network_volume")
+        pinned_volume = None
+        if chosen_volume_id and chosen_volume_id not in (NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE):
+            pinned_volume = next((v for v in volumes if v.id == chosen_volume_id), None)
+
+        scoped_data_centers = live_data_centers
+        if pinned_volume is not None:
+            scoped_data_centers = [dc for dc in live_data_centers if dc.id == pinned_volume.data_center_id]
+
         by_gpu: Dict[str, List[GpuAvailability]] = {}
-        for dc in live_data_centers:
+        for dc in scoped_data_centers:
             for gpu in dc.gpus:
                 if (gpu.stock_status or "").strip().lower() in _OUT_OF_STOCK:
                     continue
@@ -338,13 +351,23 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         else:
             default_gpu = options[0].value if options else None
 
+        help_text = "The GPU RunPod starts the pod on."
+        depends_on: List[str] = []
+        if pinned_volume is not None:
+            depends_on = ["network_volume"]
+            if options:
+                help_text = f"Only GPUs in stock in {pinned_volume.data_center_id}, where the selected volume lives."
+            else:
+                help_text = f"No GPUs are in stock in {pinned_volume.data_center_id}, where the selected volume lives."
+
         return ComputeFieldDescriptorV1(
             key="gpu_type_id",
             label="GPU Type",
             type="select",
             required=True,
             default=default_gpu,
-            help_text="The GPU RunPod starts the pod on.",
+            help_text=help_text,
+            depends_on=depends_on,
             options=options,
         )
 

@@ -641,6 +641,7 @@ JSON body, `GenerationRequest`:
 - `tag_ids` (array of string, optional)
 - `collection_ids` (array of string, optional)
 - `tab_id` (string, optional)
+- `backend` (string, optional, 0 to 200 characters)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
@@ -698,6 +699,7 @@ JSON body, `GenerationRequest`:
 - `tag_ids` (array of string, optional)
 - `collection_ids` (array of string, optional)
 - `tab_id` (string, optional)
+- `backend` (string, optional, 0 to 200 characters)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 

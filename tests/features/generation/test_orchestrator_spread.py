@@ -10,7 +10,7 @@ from src.features.generation.pipeline_builder import BuiltPipeline, PipelineBuil
 from src.features.generation.routing.registry import BUILTIN_RULES
 from src.features.generation.routing.router import GenerationRouter
 from src.features.generation.status_tracker import GenerationState
-from tests.fixtures.kits import inert_kit_expander
+from tests.fixtures.kits import inert_kit_expander, inert_pins
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +72,7 @@ class Setup:
 
         self.orchestrator = GenerationOrchestrator(
             pipeline_builder=builder, backend_registry=registry, connection_hub=Mock(), settings=Mock(),
-            output_processor=processor, preset_template_loader=loader, kit_expander=inert_kit_expander(),
+            output_processor=processor, preset_template_loader=loader, kit_expander=inert_kit_expander(), backend_pins=inert_pins(),
         )
         router = GenerationRouter(list(BUILTIN_RULES), backend_registry=registry)
         router.bind_load(self.orchestrator.load_ledger)

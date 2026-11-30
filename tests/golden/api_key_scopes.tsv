@@ -110,6 +110,7 @@ GET	/api/backends/default	read	-	marker
 GET	/api/backends/enabled	read	-	marker
 GET	/api/backends/engines	read	-	marker
 GET	/api/backends/health	admin	-	admin_dependency
+GET	/api/backends/pickable	read	-	marker
 DELETE	/api/backends/{backend_id}	-	admin	admin_dependency
 GET	/api/backends/{backend_id}	read	-	marker
 PUT	/api/backends/{backend_id}	-	admin	admin_dependency

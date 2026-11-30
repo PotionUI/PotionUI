@@ -17,6 +17,7 @@ class RunSetup(BaseModel):
     preset_id: str = Field(min_length=1)
     mode: str = Field(min_length=1)
     form_data: Dict[str, Any] = Field(default_factory=dict)
+    backend: Optional[str] = Field(default=None, max_length=200)
 
 
 class RunRange(BaseModel):

@@ -14,6 +14,7 @@ from src.features.media.records import Upload
 from src.features.media.upload_repository import UploadRepository
 from tests.features.kits.test_expansion import ALL_KINDS, native
 from tests.features.video_director.test_normalize import H3_REFS_CAPS
+from tests.fixtures.kits import inert_pins
 from tests.fixtures.seed import seed_user
 
 SEEN = []
@@ -58,6 +59,7 @@ class Harness:
             preset_template_loader=Mock(load_preset_by_id=Mock(return_value=self.preset)),
             status_tracker=GenerationStatusTracker(),
             kit_expander=KitExpander(self.kits) if expander else None,
+            backend_pins=inert_pins(),
         )
         self.orchestrator._notifier.notify_warning = Mock()
         self.kit = operations.create_kit(self.kits, "u1", "Mara")

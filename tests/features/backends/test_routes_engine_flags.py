@@ -22,6 +22,7 @@ from src.platform.runtime.native.optimizations import compile as torch_compile_m
 from src.platform.settings import runtime_flags
 from src.platform.settings.settings import Settings
 from src.platform.security.user import AccountType, User
+from tests.fixtures.kits import inert_pins
 
 
 class _NoEngineFlagsConfig(BaseBackendConfig):
@@ -57,7 +58,7 @@ def controller(store):
     registry = Mock(spec=BackendRegistry)
     registry.refresh_backends = AsyncMock()
     registry.backend_config_store = store
-    return BackendController(Mock(spec=Settings), registry)
+    return BackendController(Mock(spec=Settings), registry, backend_pins=inert_pins())
 
 
 @pytest.fixture

@@ -15,6 +15,12 @@ PROBE_SWEEP_SECONDS = PROBE_TTL_SECONDS
 
 QUEUED_BACKEND_GONE = "The server this job was waiting for was taken offline and no other server can run it."
 RUNNING_BACKEND_GONE = "The server running this job was taken offline."
+PINNED_BACKEND_GONE = "The server this job was pinned to was disabled or deleted, so the job could not run."
+
+
+def _pin_of(routing: Any) -> Optional[str]:
+    pinned = getattr(routing, "pinned_backend_id", None)
+    return pinned if isinstance(pinned, str) and pinned else None
 
 
 def _plain_failure(message: str) -> GenerationFailure:
@@ -128,6 +134,11 @@ class BackendBalancer:
         dispatcher = self._dispatcher
         moved = failed = 0
         for item in dispatcher.queue.pending_for_backend(backend_id):
+            if self._pinned_to(item, backend_id):
+                if gone:
+                    await self._fail_queued(item, PINNED_BACKEND_GONE)
+                    failed += 1
+                continue
             if await self._move(item, backend_id):
                 moved += 1
             elif gone:
@@ -143,11 +154,19 @@ class BackendBalancer:
             logger.info(f"[BALANCER] backend {backend_id}: moved {moved} queued job(s), failed {failed}")
         return {"moved": moved, "failed": failed}
 
+    @staticmethod
+    def _pinned_to(item, backend_id: str) -> bool:
+        payload = item.payload if isinstance(item.payload, dict) else {}
+        routing = payload.get("routing")
+        return _pin_of(routing) == backend_id
+
     async def _move(self, item, old_backend_id: str) -> bool:
         router = self._get_router()
         payload = item.payload if isinstance(item.payload, dict) else {}
         routing = payload.get("routing")
         if router is None or routing is None or routing.engine == CLOUD_ENGINE:
+            return False
+        if _pin_of(routing) is not None:
             return False
         try:
             decision = await router.route(routing, reserve=True)
@@ -178,9 +197,9 @@ class BackendBalancer:
             if decision.reserved:
                 router.release(target.backend_id)
 
-    async def _fail_queued(self, item) -> None:
+    async def _fail_queued(self, item, message: str = QUEUED_BACKEND_GONE) -> None:
         if await self._dispatcher.cancel(item.generation_id):
-            await self._fail_job(item.generation_id, _plain_failure(QUEUED_BACKEND_GONE))
+            await self._fail_job(item.generation_id, _plain_failure(message))
             self._dispatcher.prune_finished()
 
     async def _fail_running(self, generation_id: str, backend_id: str) -> None:

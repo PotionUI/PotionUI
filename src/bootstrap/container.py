@@ -53,6 +53,7 @@ from src.features.pipes import PipeInstallRunner
 from src.features.presets import PresetTemplateLoader, PresetProcessor
 from src.platform.settings.settings import Settings
 from src.features.backends.backend_registry import BackendRegistry
+from src.features.generation.backend_pin import BackendPinPolicy
 from src.platform.plugins import PluginRegistry
 from src.platform.plugins.router_mounter import PluginRouterMounter
 from src.features.generation.hooks import OUTPUT_TYPE_HOOKS
@@ -510,6 +511,7 @@ class AppContainer:
     output_processor: OutputProcessor
     connection_hub: "ConnectionHub"
     generation_orchestrator: GenerationOrchestrator
+    backend_pins: BackendPinPolicy
     file_service: FileStore
     phrasebook_controller: "PhrasebookController"
     generation_repository: GenerationRepository
@@ -1377,6 +1379,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     from src.features.generation.applied_prompt_repository import GenerationAppliedPromptRepository
     preset_fixed_prompt_repository = PresetFixedPromptRepository()
     generation_applied_prompt_repository = GenerationAppliedPromptRepository()
+    backend_pins = BackendPinPolicy(settings, backend_registry)
     generation_orchestrator = GenerationOrchestrator(
         pipeline_builder, backend_registry, connection_hub, settings, output_processor,
         preset_template_loader, status_tracker=generation_status_tracker,
@@ -1401,6 +1404,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         fixed_prompt_repository=preset_fixed_prompt_repository,
         applied_prompt_repository=generation_applied_prompt_repository,
         kit_expander=kit_expander,
+        backend_pins=backend_pins,
     )
 
     # Initialize generation history manager

@@ -18,6 +18,7 @@ from src.features.llm.tools.builtin.segments_tool import (
 )
 from src.features.llm.tools.builtin.model_info_tool import GetModelInfoTool
 from src.features.llm.tools.builtin.preset_info_tool import GetPresetInfoTool, ListPresetsTool
+from src.features.llm.tools.builtin.list_backends_tool import ListBackendsTool
 from src.features.llm.tools.builtin.phrasebook_tool import (
     ListPhrasebookCategoriesTool,
     GetPhrasebookValuesTool,
@@ -96,6 +97,7 @@ def register_builtin_tools(registry, media_tool_registry=None) -> None:
         GetModelInfoTool(),
         GetPresetInfoTool(),
         ListPresetsTool(),
+        ListBackendsTool(),
         ListPhrasebookCategoriesTool(),
         GetPhrasebookValuesTool(),
         CreatePhrasebookCategoryTool(),

@@ -80,3 +80,37 @@ class ModeIsEditorError(GenerationException):
             f"Pick a mode of the preset's own Generate page, or run it from the editor."
         )
         self.mode = mode
+
+
+class BackendPinError(GenerationException):
+    def __init__(self, code: str, status_code: int, message: str):
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+
+    @classmethod
+    def forbidden(cls) -> "BackendPinError":
+        return cls(
+            "backend_pin_forbidden",
+            403,
+            "Choosing a backend is not enabled for your account. Ask an administrator to allow it.",
+        )
+
+    @classmethod
+    def not_found(cls, pickable_names=None) -> "BackendPinError":
+        message = "The selected backend is not available."
+        if pickable_names:
+            message = f"{message} Pickable backends: {', '.join(pickable_names)}."
+        return cls("backend_not_found", 404, message)
+
+    @classmethod
+    def ambiguous(cls, name: str) -> "BackendPinError":
+        return cls(
+            "backend_pin_ambiguous",
+            422,
+            f"Several backends are named '{name}'. Use the backend id instead.",
+        )
+
+    @classmethod
+    def unusable(cls, message: str) -> "BackendPinError":
+        return cls("backend_pin_unusable", 409, message)

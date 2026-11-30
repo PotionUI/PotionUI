@@ -62,6 +62,7 @@ The body:
 | `variables` | Values for `${name}` variables used in the prompt, as an object of strings. |
 | `form_data` | The form's fields by name. Fields you leave out take the preset's defaults. |
 | `form_name` | The form variant to use, when a mode has more than one. |
+| `backend` | Optional. The id or display name of the one backend that must run the generation. See "Choosing a backend" below. |
 | `idempotency_key` | A string of 1 to 200 characters that makes retries safe. See below. |
 | `tag_ids`, `collection_ids` | Tags and collections to put the result into when it is created. |
 
@@ -81,6 +82,12 @@ The answer is immediate:
 ```
 
 `status.status` is `running` when the generation started at once and `pending` when it waits for a free slot; then `queue_position` says where it stands. A prompt that cites a kit adds a `kits` object that lists what was used and what was skipped. See the Content page.
+
+### Choosing a backend
+
+By default the server picks the backend. Send `backend` (an id or a display name, up to 200 characters) to pin the generation to one. A pinned generation never runs elsewhere: when that backend is down it waits for it, and when the backend is disabled or deleted before it starts, it fails. Leaving the field out changes nothing, and a different `backend` under the same `idempotency_key` is a different request (`409 idempotency_key_conflict`).
+
+Administrators may always pin. Other users may only when an administrator allows it in Settings (`generation.backend_pin_users`), and then only to the backends the administrator lists (`generation.backend_pin_allowed_ids`; empty means every enabled backend). `GET /api/backends/pickable` answers `{"allowed": true, "backends": [{"id": "...", "name": "...", "engine": "native"}]}` with exactly what you may name; it never includes an address. A key without the `admin` scope counts as a regular user. Grids, a multi-part editor run and a saved session pass the pin to each generation they start, and each one is checked again.
 
 ### Retrying safely
 
@@ -433,7 +440,11 @@ Starting a generation can be refused with:
 | 403 | `insufficient_scope` | The preset is restricted to administrators and the key does not have `admin`. |
 | 403 | `limit_exceeded` | A plan limit was reached. See below. |
 | 404 | `preset_not_found`, `form_not_found`, `model_not_found` | The preset, its form or a chosen model is not available to you. A model you may not use answers the same as one that does not exist. |
+| 403 | `backend_pin_forbidden` | You may not choose a backend. An administrator has to allow it. |
+| 404 | `backend_not_found` | The `backend` is unknown, or not one you may choose. |
 | 409 | `idempotency_key_conflict` | The `idempotency_key` was used for a different request. |
+| 409 | `backend_pin_unusable` | The backend is disabled, runs another engine than the preset, or cannot run this generation; the message gives the reasons. |
+| 422 | `backend_pin_ambiguous` | Several backends have that name. Use the id. |
 | 422 | `mode_is_editor` | The `mode` is an editor mode (`editor:<name>`). Those are for the Image editor's runs; send the mode of the preset's Generate page. |
 | 422 | `form_validation_failed` | `form_data` does not fit the form. `field_errors` names each field and what is wrong; `stripped` lists keys the form does not have. |
 | 422 | `validation_error` | The body does not fit the schema. |

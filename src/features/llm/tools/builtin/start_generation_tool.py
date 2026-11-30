@@ -12,7 +12,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.features.generation.details_url import REQUEST_ORIGIN_KEY, generation_details_url
-from src.features.generation.exceptions import ModeIsEditorError
+from src.features.generation.exceptions import BackendPinError, ModeIsEditorError
 from src.features.generation.failure import start_failure_reason
 from src.features.generation.prompt_batch import MAX_BATCH_IMAGES, PromptBatchError
 from src.features.llm.tools.base import BaseTool, ToolContext, ToolResult
@@ -110,16 +110,28 @@ class StartGenerationTool(BaseTool):
         "variables": {"type": "object", "additionalProperties": {"type": "string"}, "description": "With session_id: prompt variables by name."},
     }
 
+    MCP_PROPERTIES = {
+        "backend": {
+            "type": "string",
+            "description": "Run on this backend, by name or id (see list_backends). Only when the administrator allows it; otherwise omit.",
+        },
+    }
+
     @property
     def mcp_description(self) -> str:
         return self.description + (
             " To reuse settings saved in the web UI, pass session_id (from list_sessions) and only what should change."
+            " To run on one specific backend, pass 'backend' (from list_backends)."
         )
 
     @property
     def mcp_parameters(self) -> Dict[str, Any]:
         base = self.parameters
-        return {**base, "properties": {**base["properties"], **self.SESSION_PROPERTIES}, "required": []}
+        return {
+            **base,
+            "properties": {**base["properties"], **self.MCP_PROPERTIES, **self.SESSION_PROPERTIES},
+            "required": [],
+        }
 
     @staticmethod
     def _build_preview(kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -134,6 +146,8 @@ class StartGenerationTool(BaseTool):
             preview["prompt"] = kwargs["prompt"]
         if kwargs.get("negative_prompt"):
             preview["negative_prompt"] = kwargs["negative_prompt"]
+        if kwargs.get("backend"):
+            preview["backend"] = kwargs["backend"]
         if kwargs.get("form_overrides"):
             preview["form_overrides"] = kwargs["form_overrides"]
         return preview
@@ -203,6 +217,7 @@ class StartGenerationTool(BaseTool):
             prompt_text=prompt_text,
             negative_text=negative_text,
             form_data=kwargs.get("form_overrides") or {},
+            backend=kwargs.get("backend") or None,
         )
 
     @staticmethod
@@ -222,6 +237,7 @@ class StartGenerationTool(BaseTool):
             seed=kwargs.get("seed"),
             count=kwargs.get("count"),
             form=dict(kwargs.get("form_overrides") or {}),
+            backend=kwargs.get("backend"),
         )
         return context.sessions.prepare(context.user_id, context.is_admin, kwargs["session_id"], kwargs.get("mode"), overrides)
 
@@ -242,6 +258,7 @@ class StartGenerationTool(BaseTool):
                     prompt_text="\n".join(pair.get("positive", "") for pair in pairs),
                     negative_text="\n".join(pair.get("negative", "") for pair in pairs if pair.get("negative")),
                     form_data=request.get("form_data") or {},
+                    backend=request.get("backend"),
                 ),
             )
         if not context.generation_orchestrator:
@@ -363,6 +380,7 @@ class StartGenerationTool(BaseTool):
             form_data=form_data,
             prompts=prompt_pairs,
             batch_prompts=bool(pairs) and len(pairs) > 1,
+            backend=kwargs.get("backend") or None,
         )
         return await self._submit(context, request, {"warnings": loras.warnings} if loras.warnings else None)
 
@@ -388,6 +406,8 @@ class StartGenerationTool(BaseTool):
         except PromptBatchError as e:
             return ToolResult(success=False, data="", error=str(e))
         except ModeIsEditorError as e:
+            return ToolResult(success=False, data="", error=str(e))
+        except BackendPinError as e:
             return ToolResult(success=False, data="", error=str(e))
         except FormBindingError as e:
             return ToolResult(

@@ -6,6 +6,7 @@ import pytest
 from src.features.backends.routes import BackendController
 from src.features.generation.routes import GenerationController
 from src.features.generation.routing.load import BackendLoad, BackendLoadLedger
+from tests.fixtures.kits import inert_pins
 
 
 class _Hub:
@@ -130,7 +131,7 @@ def _backend_controller(load_source):
     store.get_default_backend_ids.return_value = {}
     store.get_backends.return_value = [SimpleNamespace(id="A"), SimpleNamespace(id="B")]
     registry = Mock(backend_config_store=store)
-    controller = BackendController(Mock(), registry, load_source=load_source)
+    controller = BackendController(Mock(), registry, load_source=load_source, backend_pins=inert_pins())
     controller._serialize = lambda backend, default_ids=None: {"id": backend.id, "name": backend.id}
     return controller
 

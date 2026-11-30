@@ -64,6 +64,7 @@ class GenerationRequest(BaseModel):
     # the originating tab and scopes "clear this tab's queue". Optional: an API
     # client that has no tabs simply omits it.
     tab_id: Optional[str] = None
+    backend: Optional[str] = Field(default=None, max_length=200)
 
     @validator('prompts', pre=True, always=True)
     def normalize_prompts(cls, v, values):

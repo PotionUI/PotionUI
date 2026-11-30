@@ -13,6 +13,7 @@ from src.features.generation.routing.rules import (
     EnabledForEngine,
     HealthEligibility,
     ModelAvailability,
+    PinnedBackend,
     Preference,
     PresetDriver,
     RequirementsEligibility,
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 # Fixed order - see this module's and each rule's docstring for why.
 BUILTIN_RULES: List[RoutingRule] = [
     EnabledForEngine(),
+    PinnedBackend(),
     PresetDriver(),
     ModelAvailability(),
     RequirementsEligibility(),

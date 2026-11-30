@@ -1,4 +1,4 @@
-from tests.fixtures.kits import inert_kit_expander
+from tests.fixtures.kits import inert_kit_expander, inert_pins
 import asyncio
 import json
 from types import SimpleNamespace
@@ -71,7 +71,7 @@ class Studio:
             output_processor=OutputProcessor(Mock()),
             preset_template_loader=world.loader,
             fixed_prompt_repository=self.fixed,
-            applied_prompt_repository=self.applied, kit_expander=inert_kit_expander(),
+            applied_prompt_repository=self.applied, kit_expander=inert_kit_expander(), backend_pins=inert_pins(),
         )
         recorder = RunReportRecorder(GenerationRunReportRepository())
         tracker = self.orchestrator.status_tracker

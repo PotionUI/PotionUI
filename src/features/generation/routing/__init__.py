@@ -6,6 +6,7 @@ and `contracts.py`'s module docstrings for the mechanics.
 from src.features.generation.routing.contracts import (
     Candidate,
     NoEligibleBackendError,
+    PinnedBackendUnavailableError,
     RoutingContext,
     RoutingDecision,
     RoutingRequest,
@@ -19,6 +20,7 @@ __all__ = [
     "Candidate",
     "GenerationRouter",
     "NoEligibleBackendError",
+    "PinnedBackendUnavailableError",
     "RoutingContext",
     "RoutingDecision",
     "RoutingRequest",

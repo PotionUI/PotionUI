@@ -57,6 +57,16 @@ Key permission: `read`.
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
+### GET /api/backends/pickable
+
+**Get Backends A Generation Can Be Pinned To**
+
+The backends the caller may name in a generation request's backend field: id, name and engine only. allowed is false when an administrator has not let regular users choose a backend; administrators always get every enabled backend.
+
+Key permission: `read`.
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
 ### GET /api/backends/{backend_id}
 
 **Get Backend Details**

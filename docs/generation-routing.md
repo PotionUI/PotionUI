@@ -32,12 +32,13 @@ flowchart TD
     subgraph Chain["GenerationRouter.route() — one pass"]
         direction TB
         Seed["1 · EnabledForEngine\nseed: every enabled backend of the engine"]
-        Drv["2 · PresetDriver\ndrop backends whose driver is not the preset's"]
-        Avail["3 · ModelAvailability\ndrop backends missing a selected model\nunless they can fetch it"]
-        Req["4 · RequirementsEligibility\ndrop backends with a hard-missing requirement"]
-        Health["5 · HealthEligibility\ndrop backends whose last health probe failed"]
-        Pref["6 · Preference\nannotate the default / highest-priority survivor"]
-        Seed --> Drv --> Avail --> Req --> Health --> Pref
+        Pin["2 · PinnedBackend\nwhen the request names a backend, drop every other one"]
+        Drv["3 · PresetDriver\ndrop backends whose driver is not the preset's"]
+        Avail["4 · ModelAvailability\ndrop backends missing a selected model\nunless they can fetch it"]
+        Req["5 · RequirementsEligibility\ndrop backends with a hard-missing requirement"]
+        Health["6 · HealthEligibility\ndrop backends whose last health probe failed"]
+        Pref["7 · Preference\nannotate the default / highest-priority survivor"]
+        Seed --> Pin --> Drv --> Avail --> Req --> Health --> Pref
     end
 
     Pref --> AnyLeft{"any candidate\nstill kept?"}
@@ -71,6 +72,8 @@ sequenceDiagram
     Rules->>BR: get_backends_for_engine(engine)
     BR-->>Rules: [backend_a, backend_b, ...]
     Rules-->>R: candidates
+    R->>Rules: PinnedBackend.apply(candidates)
+    Note over Rules: no pin on the request → untouched;<br/>a pin → only that backend survives (not a candidate → PinnedBackendUnavailableError)
     R->>Rules: ModelAvailability.apply(candidates)
     R->>Rules: RequirementsEligibility.apply(candidates)
     Rules->>RC: peek_backend_missing(preset, backend_id) — per candidate, cache read only
@@ -90,6 +93,7 @@ sequenceDiagram
 | Rule | Can it drop? | Can it annotate? | Why it exists | When it fires | Example reason text |
 |---|---|---|---|---|---|
 | `EnabledForEngine` | no (seeds) | no | Every other rule needs a starting candidate list | Always, first | *(none — it only seeds)* |
+| `PinnedBackend` | yes | yes | A request may name the one backend it must run on (`backend` field, see docs/backends.md "Pinning a generation to one backend"). Placed right after the seed so every later rule reasons about the pinned backend only, and its drop reasons become the text of the `409 backend_pin_unusable` error. There is no fallback: a later rule dropping the pinned backend fails the request instead of choosing another. A pinned backend that is merely down stays and the job waits for it | The request carries a `pinned_backend_id` | `"the request is pinned to 'GPU B'"` (the others, dropped) / `"pinned by the request"` (kept) |
 | `PresetDriver` | yes | no | A preset that declares `driver:` (every `engine: cloud` preset does) must run on a backend of that driver, never on another provider's backend of the same engine | The preset declares a `driver:` | `"preset requires driver cloud.openrouter; this backend uses cloud.fal"` |
 | `ModelAvailability` | yes | no | A selected checkpoint/LoRA may only be downloaded to one backend. A remote GPU that lacks a model but can obtain it by itself (automatic model fetching is on, and each missing model has a recorded source with a recorded hash and size, or a local file) is kept and marked as fetching first | The form references `model:<id>` values AND at least one backend of the engine has been indexed, or is authoritative about its models (cloud backends are) | `"does not hold every selected model"` (dropped) / `"fetches the selected models first"` (kept) |
 | `RequirementsEligibility` | yes | yes | A backend can lack something the preset needs (a ComfyUI custom node, a model file) — see [Preset Authoring Guide](presets.md) "Requirements" | The preset declares `requirements:` AND a requirements cache is wired | `"missing requirement(s): FaceDetailer node"` (dropped) / `"requirements not yet checked"` (kept, refresh scheduled) / `"requirements satisfied"` |
@@ -126,7 +130,7 @@ blocks the chain on live work. See "Requirements interplay" below.
 **Single backend.** One enabled `native` backend, no model refs, no requirements. Every rule
 after `EnabledForEngine` is a no-op; `Preference` annotates it as the only survivor (there being no
 other candidate to prefer over); the final pick returns it. `rule_trace` shows `before == after == 1`
-for all five rules.
+for every rule.
 
 **Two ComfyUI backends, one lacking a node.** `comfy-a` and `comfy-b` are both enabled for `comfyui`;
 the preset's `requirements:` includes `{type: comfyui_node, class_type: FaceDetailer}`, and the
@@ -141,6 +145,18 @@ empties and `route()` raises `NoEligibleBackendError` naming both backends and t
 this backend uses cloud.zenith"`). If the form also carries a Zenith model, `ModelAvailability` finds no
 remaining backend that holds it and the request fails with both drops listed. It is never run on the
 wrong provider. A preset whose driver has no enabled backend fails the same way, naming the driver.
+
+**Pinned backend.** `gpu-a` (default, priority 10) and `gpu-b` are both enabled for `native`, and the
+request names `gpu-b`. `PinnedBackend` drops `gpu-a` (`"the request is pinned to 'GPU B'"`) and annotates
+`gpu-b` (`"pinned by the request"`); the later rules weigh only `gpu-b`, and the pick returns it
+whatever the load or priority. If `gpu-b` is the one a later rule drops (the preset's `driver:`, say),
+`route()` raises `NoEligibleBackendError` naming `gpu-b`'s reasons and the orchestrator reports
+`409 backend_pin_unusable`; `gpu-a` is never used instead.
+
+**Pinned backend down.** Same request, but the last probe of `gpu-b` failed. It is the only live
+candidate, so `HealthEligibility` keeps it (`"unhealthy (...); the job waits for it to recover"`) and the
+job queues behind `gpu-b` until a probe succeeds. The balancer never moves a pinned job; only disabling
+or deleting `gpu-b` fails it.
 
 ## Reading the trace
 
@@ -210,8 +226,8 @@ def register_rules(context: HookContext) -> HookContext:
 ```
 
 `position` is `"before:<rule name>"`, `"after:<rule name>"`, or omitted to append at the end — the
-name is any built-in's (`enabled_for_engine`, `model_availability`,
-`requirements_eligibility`, `preference`) or another plugin rule's. An anchor that can't be found
+name is any built-in's (`enabled_for_engine`, `pinned_backend`, `preset_driver`, `model_availability`,
+`requirements_eligibility`, `health_eligibility`, `preference`) or another plugin rule's. An anchor that can't be found
 (a typo, or a rule from a since-disabled plugin) falls back to appending, logged, rather than
 silently dropping your rule. A rule should stay fast and side-effect-free the same way the built-ins
 are: read `ctx` (which carries `backend_registry`/`requirements_cache`/`model_index`/`gpu_monitor`),

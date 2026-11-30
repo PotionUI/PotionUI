@@ -27,6 +27,7 @@ class RoutingRequest:
     form_data: Dict[str, Any] = field(default_factory=dict)
     user_id: Optional[str] = None
     mode: Optional[str] = None
+    pinned_backend_id: Optional[str] = None
 
 
 @dataclass
@@ -155,6 +156,12 @@ class NoEligibleBackendError(RuntimeError):
         if detail:
             message = f"{message} ({detail})"
         super().__init__(message)
+
+
+class PinnedBackendUnavailableError(RuntimeError):
+    def __init__(self, backend_id: str):
+        self.backend_id = backend_id
+        super().__init__(f"The backend this generation is pinned to ({backend_id}) is not enabled for this engine")
 
 
 @runtime_checkable

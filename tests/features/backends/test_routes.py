@@ -24,6 +24,7 @@ from src.platform.security.user import AccountType, User
 
 from typing import Optional
 from pydantic import Field, model_validator
+from tests.fixtures.kits import inert_pins
 
 
 class PluginBackendConfig(BaseBackendConfig):
@@ -114,7 +115,7 @@ class TestBackendController:
     @pytest.fixture
     def controller(self, mock_settings, mock_backend_registry):
         """BackendController instance with mocked dependencies"""
-        controller = BackendController(mock_settings, mock_backend_registry)
+        controller = BackendController(mock_settings, mock_backend_registry, backend_pins=inert_pins())
         return controller
 
     @pytest.mark.asyncio
@@ -680,7 +681,7 @@ class TestBackendSecretRedaction:
         backend_registry = Mock(spec=BackendRegistry)
         backend_registry.refresh_backends = AsyncMock()
         backend_registry.backend_config_store = backend_config_store
-        return BackendController(settings, backend_registry)
+        return BackendController(settings, backend_registry, backend_pins=inert_pins())
 
     @pytest.mark.asyncio
     async def test_list_redacts_secret_and_exposes_boolean(self, controller):
@@ -765,7 +766,7 @@ class TestRequiredSecretBackend:
         registry = Mock(spec=BackendRegistry)
         registry.refresh_backends = AsyncMock()
         registry.backend_config_store = store
-        return BackendController(Mock(spec=Settings), registry)
+        return BackendController(Mock(spec=Settings), registry, backend_pins=inert_pins())
 
     @pytest.mark.asyncio
     async def test_create_without_the_required_secret_is_refused_and_not_saved(self, controller):
@@ -809,7 +810,7 @@ class TestRemoteBackendConfiguredGuard:
         backend_registry = Mock(spec=BackendRegistry)
         backend_registry.refresh_backends = AsyncMock()
         backend_registry.backend_config_store = backend_config_store
-        return BackendController(settings, backend_registry)
+        return BackendController(settings, backend_registry, backend_pins=inert_pins())
 
     @pytest.mark.asyncio
     async def test_create_unconfigured_remote_forces_disabled(self, controller):
@@ -947,7 +948,7 @@ class TestBackendOptimizations:
 
     @pytest.fixture
     def controller(self, mock_settings, mock_backend_registry):
-        return BackendController(mock_settings, mock_backend_registry)
+        return BackendController(mock_settings, mock_backend_registry, backend_pins=inert_pins())
 
     @pytest.fixture
     def native_backend(self):
@@ -1343,7 +1344,7 @@ class TestBackendQuickActions:
         backend_registry = Mock(spec=BackendRegistry)
         backend_registry.backend_config_store = backend_config_store
 
-        controller = BackendController(settings, backend_registry)
+        controller = BackendController(settings, backend_registry, backend_pins=inert_pins())
         native_backend = NativeBackendConfig(id="native-1", name="Local GPU", engine=NATIVE_ENGINE, enabled=True, priority=1)
         backend_config_store.get_backend.return_value = native_backend
 
@@ -1389,7 +1390,7 @@ class TestClearBackendVram:
 
     @pytest.fixture
     def controller(self, mock_settings, mock_backend_registry, mock_model_lifecycle_manager):
-        return BackendController(mock_settings, mock_backend_registry, mock_model_lifecycle_manager)
+        return BackendController(mock_settings, mock_backend_registry, mock_model_lifecycle_manager, backend_pins=inert_pins())
 
     @pytest.fixture
     def native_backend(self):
@@ -1488,7 +1489,7 @@ class TestClearBackendVram:
     ):
         # cleanup() is a nice-to-have, not required - offloading GPU residents
         # is the whole point of this action and doesn't depend on it.
-        controller = BackendController(mock_settings, mock_backend_registry, model_lifecycle=None)
+        controller = BackendController(mock_settings, mock_backend_registry, model_lifecycle=None, backend_pins=inert_pins())
         controller.backend_config_store.get_backend.return_value = native_backend
 
         response = await controller.clear_backend_vram("native-1", user=admin_user)
@@ -1527,7 +1528,7 @@ class TestClearBackendCache:
 
     @pytest.fixture
     def controller(self, mock_settings, mock_backend_registry, mock_model_lifecycle_manager):
-        return BackendController(mock_settings, mock_backend_registry, mock_model_lifecycle_manager)
+        return BackendController(mock_settings, mock_backend_registry, mock_model_lifecycle_manager, backend_pins=inert_pins())
 
     @pytest.fixture
     def native_backend(self):
@@ -1590,7 +1591,7 @@ class TestClearBackendCache:
 
     @pytest.mark.asyncio
     async def test_missing_model_lifecycle_manager_errors_cleanly(self, admin_user, native_backend, mock_settings, mock_backend_registry):
-        controller = BackendController(mock_settings, mock_backend_registry, model_lifecycle=None)
+        controller = BackendController(mock_settings, mock_backend_registry, model_lifecycle=None, backend_pins=inert_pins())
         controller.backend_config_store.get_backend.return_value = native_backend
 
         with pytest.raises(HTTPException) as exc_info:

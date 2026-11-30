@@ -45,6 +45,7 @@ READ_ONLY = {
     "list_notifications",
     "list_notes",
     "get_note",
+    "list_backends",
     "write_condition",
 }
 

@@ -12,7 +12,7 @@ record exists. Same fixture shape as
 tests/features/generation/test_orchestrator_ltx_geometry.py.
 """
 
-from tests.fixtures.kits import inert_kit_expander
+from tests.fixtures.kits import inert_kit_expander, inert_pins
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
 
@@ -190,7 +190,7 @@ def orchestrator(
         connection_hub=mock_connection_manager,
         settings=mock_settings,
         output_processor=mock_output_processor,
-        preset_template_loader=mock_preset_template_loader, kit_expander=inert_kit_expander(),
+        preset_template_loader=mock_preset_template_loader, kit_expander=inert_kit_expander(), backend_pins=inert_pins(),
     )
 
 

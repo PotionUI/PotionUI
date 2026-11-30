@@ -370,8 +370,40 @@ Is the plugin providing 'comfyui' enabled, and a backend configured for it?
 There is no cross-engine fallback. A `comfyui` preset never quietly runs on the native GPU when the
 ComfyUI server is down — the pipes would not exist. The failure is loud by design.
 
-A generation request never names a backend. The backend is always the router's decision; an
+By default a generation request does not name a backend. The backend is the router's decision; an
 administrator with two ComfyUI backends sees which one won and why in Admin → Generations.
+
+### Pinning a generation to one backend
+
+A request may name the backend it must run on with the optional `backend` field (a backend id or its
+display name; `POST /api/generations/start`, MCP `start_generation`, saved-session generation
+`overrides.backend`, an editor run's `setup.backend`, and the `backend` of an elixir template's request). Leaving it out changes
+nothing. A pinned generation is a hard pin:
+
+- it only ever runs on that backend. If the backend is down the job **waits** for it to recover; it
+  is never moved or spread to another backend, and never falls back to one;
+- the request is refused at submit when the backend is unknown (`404 backend_not_found`), ambiguous by
+  name (`422 backend_pin_ambiguous`; use the id), disabled, of another engine than the preset, or
+  unable to run this generation (a missing model, a preset `driver:`, a hard-missing requirement)
+  (`409 backend_pin_unusable`);
+- if the backend is disabled or deleted while the job is still queued, the job fails with "the server
+  this job was pinned to was disabled or deleted, so the job was cancelled" instead of moving;
+- a grid, an editor run with several parts, and a saved session pass the pin to every job they start.
+  Each job is checked again, so a grant revoked or a backend disabled partway through fails the next
+  job with the error above rather than running elsewhere.
+
+Administrators may always pin. Other users may pin only when an administrator turns on the system
+setting `generation.backend_pin_users` (Admin → Settings, default off), and then only to the backends
+listed in `generation.backend_pin_allowed_ids` (a list of backend ids; empty means every enabled
+backend). Without that permission a pinned request is refused with `403 backend_pin_forbidden`. An API
+key that lacks the `admin` scope counts as a regular user even when it belongs to an administrator.
+
+`GET /api/backends/pickable` lists what the caller may pin to (`id`, `name`, `engine`; never an address),
+and the MCP tool `list_backends` returns the same. The generation record keeps the resolved id as
+`pinned_backend_id`.
+
+Not covered yet: a brew-wide pin for elixirs (only a `backend` inside a template's request is honoured,
+per invocation) and the chat `run_generation` tool.
 
 ### Spreading jobs across backends of one engine
 
@@ -395,8 +427,10 @@ or fails it when the old backend is gone):
 
 - disabled or deleted in Admin → Backends: queued jobs move, or fail with "the server this job was
   waiting for was taken offline and no other server can run it"; **running** jobs fail with "the
-  server running this job was taken offline".
-- found down by a health probe: queued jobs move or keep waiting; running jobs are left to their
+  server running this job was taken offline". A job pinned to that backend (see "Pinning a generation
+  to one backend") never moves: it always fails with "the server this job was pinned to was disabled
+  or deleted, so the job was cancelled".
+- found down by a health probe: queued jobs move or keep waiting (a pinned job always waits); running jobs are left to their
   backend, which fails them itself (a Remote Native worker fails a job whose connection is lost).
 
 ### Queue position

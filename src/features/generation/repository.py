@@ -93,8 +93,8 @@ class GenerationRepository:
                 INSERT INTO generations (
                     id, preset_id, preset_version, form_data, user_id, status, progress,
                     mode, prompt_state, backend_id, tab_id, form_name, source_prompt_id, idempotency_key, idempotency_fingerprint,
-                    grid_id, grid_x, grid_y, axis_values, origin
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    grid_id, grid_x, grid_y, axis_values, origin, pinned_backend_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 generation.id,
                 generation.preset_id,
@@ -116,6 +116,7 @@ class GenerationRepository:
                 generation.grid_y,
                 json.dumps(generation.axis_values) if generation.axis_values is not None else None,
                 json.dumps(generation.origin, separators=(",", ":")) if generation.origin is not None else None,
+                generation.pinned_backend_id,
             ))
             bump_history_revision(cursor, generation.user_id)
 

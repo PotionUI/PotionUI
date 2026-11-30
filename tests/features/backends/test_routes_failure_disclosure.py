@@ -9,6 +9,7 @@ from src.features.backends.routes import BackendController
 from src.platform.security.failure_text import GENERIC_FAILURE
 from src.platform.security.user import AccountType, User
 from src.platform.settings.settings import Settings
+from tests.fixtures.kits import inert_pins
 
 LEAK = "secret connection string at /srv/app/db.sqlite"
 
@@ -24,7 +25,7 @@ def controller():
     store = Mock(spec=BackendConfigStore)
     registry = Mock()
     registry.backend_config_store = store
-    return BackendController(Mock(spec=Settings), registry)
+    return BackendController(Mock(spec=Settings), registry, backend_pins=inert_pins())
 
 
 async def _refusal(call):

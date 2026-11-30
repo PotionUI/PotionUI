@@ -92,6 +92,7 @@ class TestRegisterBuiltinTools:
         assert names == {
             "list_notes",
             "get_note",
+            "list_backends",
             "reply_to_note",
             "resolve_note",
             "add_note",

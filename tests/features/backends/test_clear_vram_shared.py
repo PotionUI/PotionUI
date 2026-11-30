@@ -28,6 +28,7 @@ from src.platform.security.user import AccountType, User
 from src.platform.runtime.model_lifecycle.lifecycle import ModelLifecycle
 from src.platform.runtime.native.memory.residency import ClearVramMode, GpuResidencyRegistry, clear_vram
 from src.platform.runtime.system_memory import SystemMemory
+from tests.fixtures.kits import inert_pins
 
 GB = 1024 ** 3
 
@@ -71,7 +72,7 @@ def _controller(lifecycle):
     backend_registry = Mock(spec=BackendRegistry)
     backend_registry.refresh_backends = AsyncMock()
     backend_registry.backend_config_store = backend_config_store
-    return BackendController(settings, backend_registry, lifecycle)
+    return BackendController(settings, backend_registry, lifecycle, backend_pins=inert_pins())
 
 
 class TestClearBackendVramSweepsLifecycleCache:

@@ -6,6 +6,7 @@ import pytest
 
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.generation.backend_balancer import (
+    PINNED_BACKEND_GONE,
     QUEUED_BACKEND_GONE,
     RUNNING_BACKEND_GONE,
     BackendBalancer,
@@ -77,7 +78,7 @@ class World:
             sweep_interval=0.01,
         )
 
-    async def submit(self, gid, backend_id):
+    async def submit(self, gid, backend_id, pinned=None):
         request = Mock(form_data={"x": 1})
         db = SimpleNamespace(form_data={"x": 1}, backend_id=backend_id)
         self.tracker.create(id=gid, backend_id=backend_id, user_id="u", tab_id="t")
@@ -86,7 +87,10 @@ class World:
             payload={
                 "request": request, "backend": self.backends[backend_id], "db_generation": db,
                 "output_callback": None,
-                "routing": RoutingRequest(engine="native", preset=Mock(requirements=[], driver=None), form_data={"x": 1}),
+                "routing": RoutingRequest(
+                    engine="native", preset=Mock(requirements=[], driver=None), form_data={"x": 1},
+                    pinned_backend_id=pinned,
+                ),
             },
         ))
         return db
@@ -424,3 +428,76 @@ async def test_the_sweep_loop_runs_until_stopped_and_never_overlaps_itself():
     count = len(peak)
     await asyncio.sleep(0.05)
     assert len(peak) == count
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_queued_job_stays_put_when_its_backend_goes_down():
+    world = World()
+    await world.submit("a0", "A")
+    db = await world.submit("a1", "A", pinned="A")
+    world.health.record("A", False, "connection refused")
+
+    result = await world.balancer.rebalance("A", gone=False)
+
+    assert result == {"moved": 0, "failed": 0}
+    assert world.tracker.get("a1").backend_id == "A"
+    assert world.tracker.get("a1").state != GenerationState.FAILED
+    assert db.backend_id == "A"
+    assert world.dispatcher.queue.position("a1") is not None
+
+
+@pytest.mark.asyncio
+async def test_unpinned_jobs_beside_a_pinned_one_still_move_when_the_backend_goes_down():
+    world = World()
+    await world.submit("a0", "A")
+    await world.submit("a1", "A", pinned="A")
+    await world.submit("a2", "A")
+    world.health.record("A", False, "down")
+
+    result = await world.balancer.rebalance("A", gone=False)
+
+    assert result == {"moved": 1, "failed": 0}
+    assert world.tracker.get("a1").backend_id == "A"
+    assert world.tracker.get("a2").backend_id == "B"
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_queued_job_fails_with_the_pinned_reason_when_its_backend_is_removed():
+    world = World(("A", "B"))
+    await world.submit("a0", "A")
+    await world.submit("a1", "A", pinned="A")
+    del world.backends["A"]
+
+    result = await world.balancer.rebalance("A", gone=True)
+
+    assert result["failed"] == 2
+    assert world.tracker.get("a1").state == GenerationState.FAILED
+    assert world.tracker.get("a1").backend_id == "A"
+    assert [f[1].message for f in world.failures if f[0] == "a1"] == [PINNED_BACKEND_GONE]
+    assert world.dispatcher.queue.position("a1") is None
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_job_is_never_moved_even_when_another_backend_could_run_it():
+    world = World(("A", "B"))
+    await world.submit("a0", "A")
+    item_db = await world.submit("a1", "A", pinned="A")
+    world.health.record("A", False, "down")
+
+    moved = await world.balancer._move(world.dispatcher.queue.pending_for_backend("A")[0], "A")
+
+    assert moved is False
+    assert item_db.backend_id == "A"
+    assert world.tracker.get("a1").backend_id == "A"
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_running_job_still_fails_with_the_running_reason_when_its_backend_is_removed():
+    world = World(("A", "B"))
+    await world.submit("a0", "A", pinned="A")
+    del world.backends["A"]
+
+    await world.balancer.rebalance("A", gone=True)
+
+    assert world.tracker.get("a0").state == GenerationState.FAILED
+    assert world.failures[0][1].message == RUNNING_BACKEND_GONE

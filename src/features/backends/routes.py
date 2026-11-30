@@ -93,9 +93,12 @@ class BackendController(BaseController):
         model_lifecycle=None,
         model_indexing_coordinator=None,
         load_source=None,
+        *,
+        backend_pins,
     ):
         super().__init__()
         self.load_source = load_source
+        self.backend_pins = backend_pins
         self.settings = settings
         self.backend_registry = backend_registry
         self.model_lifecycle = model_lifecycle
@@ -195,6 +198,10 @@ class BackendController(BaseController):
     async def get_enabled_backends(self) -> APIResponse:
         """Get all enabled backends sorted by priority"""
         return self.success_response(data=enabled_backends_payload(self.backend_config_store))
+
+    @guarded(None, _failed("pickable_backends_failed", "Failed to list pickable backends"))
+    async def get_pickable_backends(self, acts_as_admin: bool) -> APIResponse:
+        return self.success_response(data=self.backend_pins.pickable(acts_as_admin).to_dict())
 
     @guarded(None, _failed("default_backend_failed", "Failed to get default backend"))
     async def get_default_backend(self, engine: str) -> APIResponse:
@@ -812,6 +819,7 @@ def build_router(container: "AppContainer") -> APIRouter:
         container.model_lifecycle,
         model_indexing_coordinator=container.model_index_manager.indexing,
         load_source=getattr(getattr(container, "generation_orchestrator", None), "backend_load_snapshot", None),
+        backend_pins=container.backend_pins,
     )
     router = APIRouter(prefix="/api/backends", tags=["Backends"], dependencies=[key_access(read=ApiScope.READ, write=ApiScope.ADMIN)])
 
@@ -824,6 +832,19 @@ def build_router(container: "AppContainer") -> APIRouter:
     async def get_enabled_backends(current_user=Depends(get_current_active_user)):
         """Get all enabled backends sorted by priority for load balancing."""
         return await controller.get_enabled_backends()
+
+    @router.get(
+        "/pickable",
+        response_model=APIResponse,
+        summary="Get Backends A Generation Can Be Pinned To",
+        description=(
+            "The backends the caller may name in a generation request's backend field: id, name and engine only. "
+            "allowed is false when an administrator has not let regular users choose a backend; "
+            "administrators always get every enabled backend."
+        ),
+    )
+    async def get_pickable_backends(current_user=Depends(get_current_active_user)):
+        return await controller.get_pickable_backends(current_user.account_type == AccountType.ADMIN)
 
     @router.get("/default", response_model=APIResponse, summary="Get Default Backend For Engine")
     async def get_default_backend(engine: str, current_user=Depends(get_current_active_user)):

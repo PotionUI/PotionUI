@@ -7,7 +7,7 @@ vi.mock('$lib/services/admin-api', async (importOriginal) => {
 	return {
 		...actual,
 		getUsers: vi.fn(async () => ({ success: true, data: [{ id: 'user-1', username: 'alice' }] })),
-		getBackends: vi.fn(async () => ({ success: true, data: [] })),
+		getBackends: vi.fn(async () => ({ success: true, data: [{ id: 'b1', name: 'Local GPU' }] })),
 		getAdminGenerationQueue: vi.fn(async () => ({ success: true, data: queue.value })),
 		getAdminGenerations: vi.fn(async () => ({ success: true, data: { generations: [], total: 0 } }))
 	};
@@ -88,6 +88,15 @@ describe('GenerationsTab running section', () => {
 		expect(text).not.toContain('No generations yet');
 		const heading = el.querySelector('h1');
 		expect(heading?.parentElement?.parentElement?.querySelector('span.font-mono')?.textContent?.trim()).toBe('1');
+	});
+
+	it('shows the backend as a badge with its name, or Removed backend when gone', async () => {
+		queue.value = { running: [runningRow, { ...runningRow, generation_id: 'run-2', backend_id: 'gone' }], pending: [] };
+		const el = await render('running');
+		const spans = (id: string) =>
+			Array.from(el.querySelector(`[data-running-row="${id}"]`)!.querySelectorAll('span.rounded')).map((n) => n.textContent?.trim());
+		expect(spans('run-1')).toContain('Local GPU');
+		expect(spans('run-2')).toContain('Removed backend');
 	});
 
 	it('keeps the history table and no panel empty state in the all section', async () => {

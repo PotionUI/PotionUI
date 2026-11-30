@@ -146,6 +146,7 @@ export interface GenerationHistoryItem {
 	segments?: GenerationSegment[];
 	/** Id of the backend instance that actually executed this generation. */
 	backend_id?: string | null;
+	pinned_backend_id?: string | null;
 	/** Same value as `form_data.seed`, surfaced top-level for a stable contract.
 	 *  `-1` is honest and means the generation asked to randomize — the seed
 	 *  actually rolled for a `-1` submission is never persisted, so `-1`

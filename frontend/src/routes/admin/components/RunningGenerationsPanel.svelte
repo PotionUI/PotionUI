@@ -9,6 +9,7 @@
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import { Badge, Button, EmptyState } from '$lib/components/ui';
 	import { createVisiblePoll } from '$lib/utils/visiblePoll';
+	import { backendLabel, loadBackendNames, type BackendNames } from './generations/backendLabel';
 	import {
 		RUNNING_PAGE_SIZE,
 		cancelErrorMessage,
@@ -35,7 +36,7 @@
 
 	let queue = $state<AdminGenerationQueue | null>(null);
 	let presetNames = $state<Record<string, string>>({});
-	let backendNames = $state<Record<string, string>>({});
+	let backendNames = $state<BackendNames | null>(null);
 	let now = $state(Date.now());
 	let pageIndex = $state(1);
 	let stopping = $state<Record<string, boolean>>({});
@@ -48,7 +49,7 @@
 		mapRunningRows(queue, {
 			usernameFor,
 			presetNameFor: (id) => presetNames[id],
-			backendNameFor: (id) => backendNames[id]
+			backendNameFor: (id) => backendLabel(id, backendNames)
 		})
 	);
 	const runningCount = $derived(rows.filter((r) => r.state === 'running').length);
@@ -97,14 +98,7 @@
 				}
 			})
 			.catch(() => {});
-		void adminApi
-			.getBackends()
-			.then((response) => {
-				if (response.success && response.data) {
-					backendNames = Object.fromEntries(response.data.map((b) => [b.id, b.name]));
-				}
-			})
-			.catch(() => {});
+		void loadBackendNames(adminApi.getBackends).then((names) => (backendNames = names));
 		return () => {
 			poll.stop();
 			clearInterval(clock);
@@ -197,7 +191,7 @@
 										<Badge variant="neutral" size="sm">No tab</Badge>
 									</Tooltip>
 								{/if}
-								<span class="font-mono text-fg-subtle">{row.backend}</span>
+								{#if row.backend !== '—'}<Badge variant="neutral" size="sm">{row.backend}</Badge>{/if}
 							</div>
 						</div>
 

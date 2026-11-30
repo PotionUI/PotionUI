@@ -15,6 +15,7 @@ from src.features.models.availability_repository import model_availability_repo
 from src.features.models.records import ModelInfo
 from src.features.models.repository import ModelRepository
 from src.features.remote_execution import model_stager as model_stager_module
+from src.features.remote_execution.known_sources import KnownDownloadSources
 from src.features.remote_execution.model_stager import (
     AUTO_FETCH_SETTING_KEY,
     GETTING_MODELS_STATE,
@@ -51,6 +52,15 @@ class FakeLocator:
         if path is None:
             raise ModelFileUnavailable(f"model '{model_id}' has no known location")
         return path
+
+
+def recommendation_loader(*recommendations):
+    spec = SimpleNamespace(
+        name="diffusion_model", type="model", children=None,
+        configuration={"model_type": "checkpoint", "recommendations": list(recommendations)},
+    )
+    mode = SimpleNamespace(forms=[SimpleNamespace(fields=[spec])])
+    return SimpleNamespace(all=lambda: [SimpleNamespace(modes={"txt2img": mode})])
 
 
 class FakeDownloadRows:
@@ -94,7 +104,7 @@ class StagerTestCase(NativeRemoteBackendTestCase):
         self.reindexed: List[str] = []
         ModelAwarePipe.received_file_path = None
 
-    def _stager(self, downloads, *, enabled: bool = True) -> RemoteModelStager:
+    def _stager(self, downloads, *, enabled: bool = True, presets=None) -> RemoteModelStager:
         async def reindex(backend_id: str) -> None:
             self.reindexed.append(backend_id)
 
@@ -103,6 +113,7 @@ class StagerTestCase(NativeRemoteBackendTestCase):
             model_repository=ModelRepository(),
             model_locator=self.locator,
             downloads=downloads,
+            known_sources=KnownDownloadSources(presets or recommendation_loader()),
             push_tracker=self.push_tracker,
             index_backend=reindex,
             poll_interval_seconds=0,
@@ -205,6 +216,49 @@ class TestPushWithoutSource(StagerTestCase):
         self.assertEqual(self.repo.get_by_id("gen-push").state, S.SUCCEEDED)
         self.assertEqual(downloads.queued, [])
         self.assertEqual(Path(ModelAwarePipe.received_file_path).read_bytes(), CONTENT)
+
+
+CONTENT_SHA = hashlib.sha256(CONTENT).hexdigest()
+RECOMMENDED_URL = "https://huggingface.invalid/repo/resolve/main/dit.safetensors"
+
+
+class TestFetchByChecksum(StagerTestCase):
+    def _recommended(self, sha256: str, link: str = RECOMMENDED_URL):
+        return recommendation_loader({"name": "dit.safetensors", "link": link, "sha256": sha256})
+
+    def test_a_local_only_model_is_fetched_from_the_recommendation_with_the_same_checksum(self):
+        self._model("renamed_dit.safetensors", source=None)
+        downloads = FakeDownloads(on_complete=lambda: self._seed_worker_depot(
+            self.worker_container, role="checkpoint", filename="renamed_dit.safetensors", content=CONTENT,
+        ))
+        backend = self._backend_with(self._stager(downloads, presets=self._recommended(CONTENT_SHA)))
+
+        self._drive(backend, [self._pipeline("gen-sha", "renamed_dit.safetensors")])
+
+        self.assertEqual(self.repo.get_by_id("gen-sha").state, S.SUCCEEDED)
+        self.assertEqual([request["url"] for request in downloads.queued], [RECOMMENDED_URL])
+        self.assertEqual(downloads.queued[0]["checksum_sha256"], CONTENT_SHA)
+        self.assertEqual(self.reindexed, [])
+
+    def test_a_recommendation_with_another_checksum_is_not_used_and_the_file_is_pushed(self):
+        self._model("renamed_dit.safetensors", source=None)
+        downloads = FakeDownloads()
+        backend = self._backend_with(self._stager(downloads, presets=self._recommended("ab" * 32)))
+
+        self._drive(backend, [self._pipeline("gen-other", "renamed_dit.safetensors")])
+
+        self.assertEqual(downloads.queued, [])
+        self.assertEqual(self.repo.get_by_id("gen-other").state, S.SUCCEEDED)
+        self.assertEqual(Path(ModelAwarePipe.received_file_path).read_bytes(), CONTENT)
+
+    def test_a_recorded_provider_url_wins_over_a_recommendation(self):
+        self._model("dit.safetensors", source="https://example.invalid/recorded")
+        downloads = FakeDownloads(on_complete=self._seed_from_fetch)
+        backend = self._backend_with(self._stager(downloads, presets=self._recommended(CONTENT_SHA)))
+
+        self._drive(backend, [self._pipeline("gen-recorded", "dit.safetensors")])
+
+        self.assertEqual([request["url"] for request in downloads.queued], ["https://example.invalid/recorded"])
 
 
 class TestBothPathsFail(StagerTestCase):
@@ -466,7 +520,8 @@ class DirectStagerCase(unittest.IsolatedAsyncioTestCase):
 
         self.stager = RemoteModelStager(
             settings=FakeSettings(True), model_repository=self.rows, model_locator=self.rows,
-            downloads=self.downloads, push_tracker=self.tracker, index_backend=reindex,
+            downloads=self.downloads, known_sources=KnownDownloadSources(recommendation_loader()),
+            push_tracker=self.tracker, index_backend=reindex,
             poll_interval_seconds=poll, stall_seconds=stall_seconds, clock=self.clock, sleep=self.clock.sleep,
         )
         patches = [
@@ -682,6 +737,35 @@ class TestCancelledAndFailedFetches(DirectStagerCase):
         self.assertEqual(await asyncio.wait_for(task, 5), [])
         self.assertEqual(self.world.pushed, ["b1"])
         self.assertEqual(self.reindexed, ["b1"])
+
+
+class TestPushFailureReason(DirectStagerCase):
+    async def test_a_push_failure_with_a_blank_message_still_names_its_type(self):
+        self.build({"b1": set()}, rows=FakeModelRows(url=None))
+        self.world.push_error = ""
+        errors = await asyncio.wait_for(self.ensure("b1"), 5)
+
+        self.assertEqual(len(errors), 1)
+        self.assertIn("RuntimeError", errors[0])
+
+    async def test_a_push_failure_without_a_source_says_no_download_source_was_recorded(self):
+        self.build({"b1": set()}, rows=FakeModelRows(url=None))
+        self.world.push_error = "upload died"
+        errors = await asyncio.wait_for(self.ensure("b1"), 5)
+
+        self.assertIn("upload died", errors[0])
+        self.assertIn("No download source is recorded for this file", errors[0])
+
+    async def test_a_push_failure_after_a_failed_fetch_does_not_claim_there_was_no_source(self):
+        self.build({"b1": set()})
+        self.world.push_error = "upload died"
+        task = self.ensure("b1")
+        await self.until_queued(1)
+        self.downloads.finish("dl-1", DownloadStatus.FAILED, "HTTP 401")
+
+        errors = await asyncio.wait_for(task, 5)
+
+        self.assertNotIn("No download source", errors[0])
 
 
 class TestObtainableMatchesDispatch(DirectStagerCase):

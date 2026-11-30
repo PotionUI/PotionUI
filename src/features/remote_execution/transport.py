@@ -75,6 +75,10 @@ class WorkerProtocolError(WorkerTransportError):
 _GATEWAY_DOWN_STATUS_CODES = frozenset({404, 502, 503, 504})
 
 
+def _reason(exc: BaseException) -> str:
+    return str(exc) or type(exc).__name__
+
+
 def _gateway_answered_for_a_down_worker(resp: httpx.Response) -> bool:
     """True when *resp* looks like an infra gateway's own error page rather
     than something the worker process itself produced. The worker always
@@ -158,7 +162,7 @@ class WorkerTransport:
             async with self._client(timeout=self._timeout) as client:
                 resp = await client.get(self._url("/v1/worker"), headers=self._headers)
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -182,7 +186,7 @@ class WorkerTransport:
                     self._url("/v1/executions"), json=envelope(package), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         try:
             body = resp.json()
@@ -217,7 +221,7 @@ class WorkerTransport:
                     )
         except (httpx.HTTPError, OSError) as exc:
             raise WorkerUnreachableError(
-                f"could not upload asset {logical_id!r} to {self._base_url}: {exc}"
+                f"could not upload asset {logical_id!r} to {self._base_url}: {_reason(exc)}"
             ) from exc
 
         if resp.status_code != 200:
@@ -239,7 +243,7 @@ class WorkerTransport:
                     self._url("/v1/models/inventory"), json=envelope(manifest), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -271,7 +275,7 @@ class WorkerTransport:
                 )
         except (httpx.HTTPError, OSError) as exc:
             raise WorkerUnreachableError(
-                f"could not upload model {entry.logical_id!r} to {self._base_url}: {exc}"
+                f"could not upload model {entry.logical_id!r} to {self._base_url}: {_reason(exc)}"
             ) from exc
 
         if resp.status_code != 200:
@@ -299,7 +303,7 @@ class WorkerTransport:
             async with self._client(timeout=self._timeout) as client:
                 resp = await client.get(self._url("/v1/models"), headers=self._headers)
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -332,7 +336,7 @@ class WorkerTransport:
                     self._url("/v1/models/fetch"), json=envelope(request), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 202:
             if _gateway_answered_for_a_down_worker(resp):
@@ -353,7 +357,7 @@ class WorkerTransport:
             async with self._client(timeout=self._timeout) as client:
                 resp = await client.get(self._url("/v1/models/transfers"), headers=self._headers)
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -405,7 +409,7 @@ class WorkerTransport:
                             raise WorkerProtocolError(f"expected a JobEventV1, got {type(event).__name__}")
                         yield event
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"lost connection to {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"lost connection to {self._base_url}: {_reason(exc)}") from exc
 
     async def cancel(self, execution_id: str) -> str:
         try:
@@ -414,7 +418,7 @@ class WorkerTransport:
                     self._url(f"/v1/executions/{execution_id}/cancel"), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
         try:
             return resp.json().get("result", "unknown")
         except json.JSONDecodeError:
@@ -457,7 +461,7 @@ class WorkerTransport:
         except httpx.HTTPError as exc:
             tmp_path.unlink(missing_ok=True)
             raise WorkerUnreachableError(
-                f"could not download artifact {artifact.artifact_id!r} from {self._base_url}: {exc}"
+                f"could not download artifact {artifact.artifact_id!r} from {self._base_url}: {_reason(exc)}"
             ) from exc
         except ArtifactVerificationError:
             tmp_path.unlink(missing_ok=True)

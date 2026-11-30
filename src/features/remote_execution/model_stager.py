@@ -20,6 +20,7 @@ from src.platform.worker_protocol import ModelBundleEntryV1
 
 AUTO_FETCH_SETTING_KEY = "remote.auto_fetch_models"
 GETTING_MODELS_STATE = "Getting models onto the remote GPU"
+NO_SOURCE_HINT = "No download source is recorded for this file, so it had to be uploaded from this machine."
 
 _ACTIVE_DOWNLOAD_STATUSES = (DownloadStatus.PENDING, DownloadStatus.DOWNLOADING, DownloadStatus.PAUSED)
 _RUNNING_DOWNLOAD_STATUSES = (DownloadStatus.PENDING, DownloadStatus.DOWNLOADING)
@@ -52,6 +53,7 @@ class RemoteModelStager:
         model_repository: ModelRepository,
         model_locator: ModelLocator,
         downloads: Any,
+        known_sources: Any,
         push_tracker: RemotePushTracker,
         index_backend: Callable[[str], Awaitable[None]],
         poll_interval_seconds: float = 2.0,
@@ -63,6 +65,7 @@ class RemoteModelStager:
         self._models = model_repository
         self._locator = model_locator
         self._downloads = downloads
+        self._known_sources = known_sources
         self._push_tracker = push_tracker
         self._index_backend = index_backend
         self._poll_interval = poll_interval_seconds
@@ -165,8 +168,10 @@ class RemoteModelStager:
             logger.warning(f"[REMOTE_MODELS] Checking '{backend_id}' for {filename} after waiting failed: {exc}")
 
         fetch_error: Optional[str] = None
+        fetched = False
         try:
-            if await self._fetch(backend_id, entry, filename) and not await find_unstaged_entries(manifest, transport):
+            fetched = await self._fetch(backend_id, entry, filename)
+            if fetched and not await find_unstaged_entries(manifest, transport):
                 return None
         except FetchCancelled:
             return f"{filename}: its download was cancelled, so it was not sent to the worker either"
@@ -174,14 +179,15 @@ class RemoteModelStager:
             fetch_error = str(exc) or type(exc).__name__
             logger.warning(f"[REMOTE_MODELS] Worker-side fetch of {filename} onto '{backend_id}' failed: {exc}")
 
+        no_source = not fetched and fetch_error is None
         try:
             await stage_model_bundle(
                 manifest, transport, _discard, model_repository=self._models, model_locator=self._locator,
             )
             if await find_unstaged_entries(manifest, transport):
-                return self._both_failed(filename, fetch_error, "it did not arrive on the worker")
+                return self._both_failed(filename, fetch_error, "it did not arrive on the worker", no_source)
         except Exception as exc:
-            return self._both_failed(filename, fetch_error, str(exc))
+            return self._both_failed(filename, fetch_error, str(exc) or type(exc).__name__, no_source)
 
         try:
             await self._index_backend(backend_id)
@@ -190,8 +196,10 @@ class RemoteModelStager:
         return None
 
     @staticmethod
-    def _both_failed(filename: str, fetch_error: Optional[str], push_error: str) -> str:
+    def _both_failed(filename: str, fetch_error: Optional[str], push_error: str, no_source: bool) -> str:
         if fetch_error is None:
+            if no_source:
+                return f"{filename}: {push_error.rstrip('.')}. {NO_SOURCE_HINT}"
             return f"{filename}: {push_error}"
         return (
             f"{filename}: downloading it onto the worker failed ({fetch_error}) "
@@ -271,9 +279,11 @@ class RemoteModelStager:
                     return row
         return None
 
-    @staticmethod
-    def _source_url(model: Any) -> Optional[str]:
-        return next((info.download_url for info in model.providers or [] if info.download_url), None)
+    def _source_url(self, model: Any) -> Optional[str]:
+        recorded = next((info.download_url for info in model.providers or [] if info.download_url), None)
+        if recorded is not None:
+            return recorded
+        return self._known_sources.url_for(model.sha256, model.file_size)
 
 
 def _discard(_output: Optional[GenerationOutput]) -> None:

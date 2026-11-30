@@ -200,6 +200,7 @@ from src.features.llm.tools.governance import ToolGovernanceRepository, ToolGove
 from src.features.auth.repository import ExternalIdentityRepository
 from src.features.phrasebook import operations as phrasebook_operations
 from src.features.provisioning.monitor import ComputeStatusMonitor
+from src.features.remote_execution.known_sources import KnownDownloadSources
 from src.features.remote_execution.model_stager import RemoteModelStager
 from src.features.remote_execution.transfers import RemotePushTracker
 from src.features.provisioning.operations import ComputeProvisioningJobs
@@ -1488,6 +1489,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         model_repository=model_repository,
         model_locator=model_locator,
         downloads=download_queue,
+        known_sources=KnownDownloadSources(preset_template_loader),
         push_tracker=remote_push_tracker,
         index_backend=_reindex_remote_backend,
     ))

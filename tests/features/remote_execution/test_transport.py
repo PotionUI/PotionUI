@@ -36,6 +36,7 @@ from src.platform.worker_protocol import (
     ExecutionPackageV1,
     InputAssetManifestV1,
     InputAssetV1,
+    ModelBundleEntryV1,
     ModelBundleManifestV1,
     ProcessedPipelineV1,
     ProcessedPipeV1,
@@ -288,6 +289,38 @@ class TestGatewayDownClassification:
 
         with pytest.raises(WorkerProtocolError):
             await transport.list_models()
+
+
+class TestBlankTransportErrors:
+    @pytest.mark.asyncio
+    async def test_a_model_upload_that_times_out_with_no_message_still_names_the_error_type(self, tmp_path):
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("")
+
+        source = tmp_path / "dit.safetensors"
+        source.write_bytes(b"weights")
+        entry = ModelBundleEntryV1(
+            logical_id="checkpoint/dit.safetensors", role="checkpoint", relative_path="checkpoint/dit.safetensors",
+            digest=ContentDigest(algorithm="sha256", hex=hashlib.sha256(b"weights").hexdigest()), size_bytes=7,
+        )
+        transport = WorkerTransport("http://fake-worker", TOKEN, transport=httpx.MockTransport(handler))
+
+        with pytest.raises(WorkerUnreachableError) as exc_info:
+            await transport.upload_model("bundle-1", entry, source)
+
+        assert str(exc_info.value).endswith(": ReadTimeout")
+
+    @pytest.mark.asyncio
+    async def test_a_handshake_that_fails_with_no_message_still_names_the_error_type(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectTimeout("")
+
+        transport = WorkerTransport("http://fake-worker", TOKEN, transport=httpx.MockTransport(handler))
+
+        with pytest.raises(WorkerUnreachableError) as exc_info:
+            await transport.handshake()
+
+        assert str(exc_info.value).endswith(": ConnectTimeout")
 
 
 # -- submit + events ----------------------------------------------------------

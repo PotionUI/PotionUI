@@ -3,6 +3,7 @@
 	import { Input, Switch } from '$lib/components/ui';
 	import { IDLE_STOP_KEY, normalizeIdleStopMinutes, parseIdleStopInput } from './idleStop';
 	import { REMOTE_AUTO_FETCH_KEY, normalizeRemoteAutoFetch } from './remoteAutoFetch';
+	import { BACKEND_PIN_USERS_KEY, normalizeBackendPinUsers } from './backendPinUsers';
 	import { FAILURE_ALERT_CATEGORIES, normalizeCategories, toggleCategory } from './failureAlerts';
 
 	let {
@@ -12,6 +13,7 @@
 
 	let idleStopMinutes = $derived(normalizeIdleStopMinutes(settings[IDLE_STOP_KEY]));
 	let remoteAutoFetch = $derived(normalizeRemoteAutoFetch(settings[REMOTE_AUTO_FETCH_KEY]));
+	let backendPinUsers = $derived(normalizeBackendPinUsers(settings[BACKEND_PIN_USERS_KEY]));
 	let alertsEnabled = $derived(Boolean(settings.notify_admins_on_generation_failure));
 	let alertCategories = $derived(normalizeCategories(settings.notify_admins_on_generation_failure_categories));
 </script>
@@ -73,6 +75,22 @@
 				label="Remote GPUs fetch their own models"
 				checked={remoteAutoFetch}
 				onchange={(checked) => onSettingChange(REMOTE_AUTO_FETCH_KEY, checked)}
+			/>
+		</div>
+		<div class="py-4 flex items-start justify-between gap-6">
+			<div>
+				<label for="generation-backend-pin-users" class="block text-sm font-medium text-fg mb-1">
+					Let users choose the backend
+				</label>
+				<p class="text-sm text-fg-muted">
+					Users and their MCP connections can send a generation to a specific backend. Admins always can.
+				</p>
+			</div>
+			<Switch
+				id="generation-backend-pin-users"
+				label="Let users choose the backend"
+				checked={backendPinUsers}
+				onchange={(checked) => onSettingChange(BACKEND_PIN_USERS_KEY, checked)}
 			/>
 		</div>
 		<div class="py-4 flex items-start justify-between gap-6">

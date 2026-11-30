@@ -112,6 +112,7 @@ export const SETTINGS_KEY_GROUP: Record<string, SettingsGroupId> = {
 	compare_confirm_above: 'generation',
 	'provisioning.idle_stop_minutes': 'generation',
 	'remote.auto_fetch_models': 'generation',
+	'generation.backend_pin_users': 'generation',
 	editor_expand_formats: 'generation',
 	notify_admins_on_generation_failure: 'generation',
 	notify_admins_on_generation_failure_categories: 'generation',

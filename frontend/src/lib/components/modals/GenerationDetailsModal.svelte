@@ -8,6 +8,7 @@
 	import { afterUpdate, createEventDispatcher, onDestroy, onMount } from 'svelte';
 	import { loadPresetNameMap } from '$lib/stores/presetsCatalog';
 	import { resolveReusePresetLabel } from '$lib/utils/historyReuse';
+	import { modeLabel } from '$lib/utils/modeLabel.svelte';
 	import { formatHumanDuration, formatRunLine, formatShortDay, generationQueueLabel } from '$lib/utils/generationTime';
 	import type { GenerationHistoryItem } from '$lib/types/history';
 	import { api } from '$lib/services/api/index';
@@ -1012,6 +1013,7 @@
 			<MediaDetailsHeader title={hostTitle ? title : presetLabel}>
 				{#snippet version()}
 					{#if !hostTitle && activeGeneration.preset_version}<span class="font-normal text-fg-muted">{' v'}{activeGeneration.preset_version}</span>{/if}
+					{#if !hostTitle && modeLabel(activeGeneration.mode)}<span class="font-normal text-fg-muted" data-details-mode>{' · '}{modeLabel(activeGeneration.mode)}</span>{/if}
 				{/snippet}
 				{#snippet rating()}
 					{#if !recordLive}<StarRating value={activeGeneration.rating} onChange={handleRatingChange} />{/if}
@@ -1069,7 +1071,7 @@
 							<Badge variant="success" size="sm" class="uppercase tracking-wide">Completed</Badge>
 						{/if}
 					{#if hostTitle && presetLabel}
-						<span class="max-w-[40%] shrink-0 truncate font-medium text-fg max-sm:hidden">{presetLabel}</span>
+						<span class="max-w-[40%] shrink-0 truncate font-medium text-fg max-sm:hidden">{presetLabel}{#if modeLabel(activeGeneration.mode)}<span class="font-normal text-fg-muted" data-details-mode>{' · '}{modeLabel(activeGeneration.mode)}</span>{/if}</span>
 					{/if}
 					<button
 						type="button"

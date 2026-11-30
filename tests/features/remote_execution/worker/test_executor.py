@@ -417,6 +417,39 @@ class MissingVideoFilePipe:
         return PipeOutput(output={})
 
 
+class StrPathVideoGalleryPipe:
+    name = "str_video_gallery/fake"
+    description = "fake"
+
+    def __init__(self, config):
+        self.config = config
+
+    @classmethod
+    def get_default_config(cls):
+        return {}
+
+    @classmethod
+    def inputs(cls):
+        return []
+
+    @classmethod
+    def outputs(cls):
+        return []
+
+    @classmethod
+    def configuration(cls):
+        return []
+
+    def process(self, pipe_input, generation_outputs):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as handle:
+            handle.write(b"mp4-bytes")
+        generation_outputs(GalleryGenerationOutput(
+            images=[], videos=[VideoGenerationOutput(video_path=handle.name, temporary=True, seed=5)],
+        ))
+        return PipeOutput(output={})
+
+
 CATALOG = FakeCatalog({
     "loader/fake": LoaderPipe,
     "generator/fake": GeneratorPipe,
@@ -430,6 +463,7 @@ CATALOG = FakeCatalog({
     "temp_image/fake": TemporaryImagePipe,
     "icon_progress/fake": IconProgressPipe,
     "missing_video/fake": MissingVideoFilePipe,
+    "str_video_gallery/fake": StrPathVideoGalleryPipe,
 })
 
 
@@ -674,3 +708,19 @@ def test_cancellation_stops_before_the_next_pipe_starts(tmp_path):
     kinds = [e.kind for e in events]
     assert "pipe_started" in kinds
     assert not any(e.kind == "output" for e in events)
+
+
+def test_a_video_gallery_with_a_str_path_registers_a_downloadable_video_artifact(tmp_path):
+    pipeline = ProcessedPipelineV1(pipes=(
+        ProcessedPipeV1(pipe_id="v", pipe_type="str_video_gallery/fake", config={}, inputs={}),
+    ))
+    events = []
+    _executor(tmp_path).run(pipeline, emit=events.append, is_cancelled=lambda: False)
+
+    output_events = [e for e in events if e.kind == "output"]
+    assert len(output_events) == 1
+    assert [a.kind for a in output_events[0].artifacts] == ["video"]
+    assert (tmp_path / output_events[0].artifacts[0].filename).read_bytes() == b"mp4-bytes"
+
+    decoded = _decode(output_events[0], tmp_path=tmp_path)
+    assert decoded.videos[0].video_path.read_bytes() == b"mp4-bytes"

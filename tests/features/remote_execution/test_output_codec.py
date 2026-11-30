@@ -265,6 +265,28 @@ def test_gallery_with_temporary_preview_final_image_and_video(tmp_path):
     assert decoded.videos[0].seed == 3
 
 
+def test_a_str_video_path_is_materialized_not_sent_as_a_worker_local_string(tmp_path):
+    video_path = tmp_path / "clip.mp4"
+    video_path.write_bytes(b"fake mp4 bytes")
+
+    output = GalleryGenerationOutput(
+        images=[], videos=[VideoGenerationOutput(video_path=str(video_path), temporary=True, seed=3)],
+    )
+
+    decoded, payload, artifacts = _round_trip(output, tmp_path)
+
+    assert len(artifacts) == 1
+    assert payload["videos"][0]["video_path"] == {"$artifact": artifacts[0].artifact_id}
+    assert decoded.videos[0].video_path.read_bytes() == b"fake mp4 bytes"
+
+
+def test_a_missing_str_video_path_raises_encode_error(tmp_path):
+    output = VideoGenerationOutput(video_path=str(tmp_path / "never-written.mp4"), temporary=False)
+    materialize, _ = _materializer(tmp_path)
+    with pytest.raises(OutputEncodeError, match="video_path"):
+        encode_output(output, materialize)
+
+
 def test_compare_images_with_nested_pil_images_inside_tuples(tmp_path):
     output = CompareImagesGenerationOutput(
         index=0,

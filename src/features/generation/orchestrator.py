@@ -114,7 +114,7 @@ from src.features.models.form_refs import (
 from src.features.models.exceptions import ModelAccessDeniedException
 from src.features.presets.exceptions import PresetNotFoundException
 from src.features.presets.mode_fields import model_fields
-from src.pipelines.outputs import ErrorGenerationOutput, GenerationOutput, Progress, ProgressGenerationOutput
+from src.pipelines.outputs import ErrorGenerationOutput, GalleryGenerationOutput, GenerationOutput, Progress, ProgressGenerationOutput
 from src.features.generation.repository import generation_repo
 from src.features.generation.records import Generation
 from src.features.generation.dto import GenerationStatus
@@ -2114,9 +2114,24 @@ class GenerationOrchestrator:
         Handlers (image/video/audio) catch their own save exceptions and
         report failure via `handler_metadata['processed'] = False` and/or a
         `save_error` message rather than raising - this is the one place
-        that turns that metadata back into a generation failure.
+        that turns that metadata back into a generation failure. A gallery
+        output carries no `temporary` of its own; each media item's metadata
+        is checked instead.
         """
-        if handler_metadata is None or getattr(output, 'temporary', True) is not False:
+        if handler_metadata is None:
+            return None
+        if isinstance(output, GalleryGenerationOutput):
+            for key in ('processed_images', 'processed_videos', 'processed_audios', 'processed_meshes'):
+                for item in handler_metadata.get(key) or ():
+                    error = GenerationOrchestrator._item_save_error(item.get('temporary', True), item)
+                    if error:
+                        return error
+            return None
+        return GenerationOrchestrator._item_save_error(getattr(output, 'temporary', True), handler_metadata)
+
+    @staticmethod
+    def _item_save_error(temporary: Any, handler_metadata: Dict[str, Any]) -> Optional[str]:
+        if temporary is not False:
             return None
         if handler_metadata.get('processed') is False:
             return (

@@ -88,6 +88,11 @@ RUNTIME_FLAGS: tuple[RuntimeFlag, ...] = (
         "Keep the idle expert of a two-expert video model page-locked in RAM so placing it again is quick.",
     ),
     RuntimeFlag(
+        "native_model_cache_scope", "NATIVE_MODEL_CACHE_SCOPE", "choice", "preset", "live", "memory", "backend",
+        "Whether switching preset drops the previous preset's models from RAM (preset) or keeps them until RAM runs short (global).",
+        choices=("preset", "global"),
+    ),
+    RuntimeFlag(
         "native_fp8_quantize", "NATIVE_FP8_QUANTIZE", "choice", "auto", "next_load", "memory", "backend",
         "Quantize a bf16 diffusion model to fp8 at load: auto (only when that makes it fit), off, or force.",
         choices=("auto", "off", "force"),

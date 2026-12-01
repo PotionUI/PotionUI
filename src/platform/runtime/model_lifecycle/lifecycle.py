@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.platform.runtime.system_memory import get_system_memory
 from src.platform.observability.profiling import get_profiler
+from src.platform.settings.runtime_flags import runtime_flag
 
 logger = logging.getLogger(__name__)
 
@@ -878,9 +879,8 @@ class ModelLifecycle:
             self._last_owner = owner
 
     def _cache_scope(self) -> str:
-        """``"preset"`` (default, per-preset RAM) or ``"global"`` (legacy: keep
-        every preset's models until RAM pressure), from the ``model_cache_scope``
-        system setting. Unknown/unavailable -> ``"preset"``."""
+        if runtime_flag("native_model_cache_scope") == "global":
+            return "global"
         if self.settings is None:
             return "preset"
         try:
@@ -888,7 +888,7 @@ class ModelLifecycle:
         except Exception as e:  # pragma: no cover - settings backend hiccup
             logger.debug(f"[MODEL_LIFECYCLE] could not read model_cache_scope: {e}")
             return "preset"
-        return scope if scope in ("preset", "global") else "preset"
+        return "global" if scope == "global" else "preset"
 
     def _evict_foreign_owner(self, owner: str) -> None:
         """Evict every evictable entry owned by a preset OTHER than ``owner``.

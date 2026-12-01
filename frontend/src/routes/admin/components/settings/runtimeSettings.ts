@@ -183,6 +183,24 @@ export const RUNTIME_SETTINGS: RuntimeSettingDescriptor[] = [
 		defaultValue: true
 	},
 	{
+		key: 'native_model_cache_scope',
+		applies: 'live',
+		group: 'memory',
+		scope: 'backend',
+		kind: 'choice',
+		label: 'Model RAM cache',
+		description:
+			'Per preset drops the previous preset\'s models from RAM when you switch preset. Keep all presets holds every preset\'s models in RAM until the RAM runs short.',
+		guidance:
+			'Keep all presets avoids re-reading large models from disk when you alternate between presets, which matters most on a slow network disk, but uses more RAM.',
+		defaultLabel: 'Per preset',
+		defaultValue: 'preset',
+		choices: [
+			{ value: 'preset', label: 'Per preset' },
+			{ value: 'global', label: 'Keep all presets' }
+		]
+	},
+	{
 		key: 'native_fp8_quantize',
 		applies: 'next_load',
 		group: 'memory',

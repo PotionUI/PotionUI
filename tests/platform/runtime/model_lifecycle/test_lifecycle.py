@@ -1069,6 +1069,36 @@ class TestPresetScopedCache:
     def _mgr(self, scope="preset"):
         return ModelLifecycle(gpu_monitor=None, settings=_Settings(scope))
 
+    def _switch_keeps_other_preset(self, manager):
+        manager.begin_generation("presets/A")
+        manager.acquire("dit", "fp", lambda: FakeModel("dit"))
+        manager.begin_generation("presets/B")
+        return "dit" in manager._entries
+
+    def test_backend_flag_global_keeps_other_preset(self):
+        from src.platform.settings import runtime_flags
+
+        runtime_flags.activate_engine_flags({"native_model_cache_scope": "global"})
+        try:
+            assert self._switch_keeps_other_preset(ModelLifecycle(gpu_monitor=None, settings=None))
+        finally:
+            runtime_flags.activate_engine_flags({})
+
+    def test_backend_flag_global_overrides_preset_setting(self):
+        from src.platform.settings import runtime_flags
+
+        runtime_flags.activate_engine_flags({"native_model_cache_scope": "global"})
+        try:
+            assert self._switch_keeps_other_preset(self._mgr("preset"))
+        finally:
+            runtime_flags.activate_engine_flags({})
+
+    def test_legacy_setting_global_still_keeps_other_preset(self):
+        assert self._switch_keeps_other_preset(self._mgr("global"))
+
+    def test_default_scope_evicts_other_preset_without_settings(self):
+        assert not self._switch_keeps_other_preset(ModelLifecycle(gpu_monitor=None, settings=None))
+
     def test_begin_generation_tags_entries_with_owner(self):
         m = self._mgr()
         m.begin_generation("presets/A")

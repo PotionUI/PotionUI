@@ -106,6 +106,7 @@
 						type="number"
 						class="input font-mono tabular-nums"
 						bind:value={form.values[field.key]}
+						onchange={() => form.refreshDependents(field)}
 						min={field.min ?? undefined}
 						placeholder={field.default != null ? String(field.default) : ''}
 						required={field.required}

@@ -245,10 +245,10 @@ async def test_describe_fields_follow_the_dependency_order(provisioner, monkeypa
     assert [f.key for f in fields] == [
         "network_volume",
         "data_center_id",
-        "gpu_type_id",
-        "allowed_cuda_versions",
         "min_ram_per_gpu_gb",
         "min_vcpu_per_gpu",
+        "gpu_type_id",
+        "allowed_cuda_versions",
         "worker_image",
         "volume_size_gb",
     ]
@@ -262,7 +262,12 @@ async def test_describe_fields_wire_the_refresh_dependencies(provisioner, monkey
     assert by_key["network_volume"].depends_on == []
     assert by_key["data_center_id"].depends_on == ["network_volume"]
     assert by_key["data_center_id"].required is False
-    assert by_key["gpu_type_id"].depends_on == ["network_volume", "data_center_id"]
+    assert by_key["gpu_type_id"].depends_on == [
+        "network_volume",
+        "data_center_id",
+        "min_ram_per_gpu_gb",
+        "min_vcpu_per_gpu",
+    ]
 
 
 async def test_describe_fields_error_points_at_plugin_settings(provisioner):
@@ -389,8 +394,31 @@ async def test_describe_fields_gpu_options_carry_vram_ram_vcpu_price_and_stock(p
     anywhere = {f.key: f for f in await provisioner.describe_fields()}["gpu_type_id"].options[0]
     in_dc = {f.key: f for f in await provisioner.describe_fields({"data_center_id": "EU-NL-1"})}["gpu_type_id"].options[0]
 
-    assert [b.label for b in anywhere.badges] == ["24 GB", "31 GB RAM", "8 vCPU", "$0.44/hr", "High stock"]
-    assert [b.label for b in in_dc.badges] == ["24 GB", "62 GB RAM", "16 vCPU", "$0.44/hr", "High stock"]
+    assert [b.label for b in anywhere.badges] == ["24 GB", "\u2265 31 GB RAM", "\u2265 8 vCPU", "$0.44/hr", "High stock"]
+    assert [b.label for b in in_dc.badges] == ["24 GB", "\u2265 62 GB RAM", "\u2265 16 vCPU", "$0.44/hr", "High stock"]
+
+
+async def test_describe_fields_marks_gpus_whose_hosts_may_not_meet_the_minimums(provisioner, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+
+    async def _specs(api_key, data_center_ids, **kwargs):
+        return {("NVIDIA GeForce RTX 4090", None): GpuSpec(ram_gb=60, vcpu=16)}
+
+    monkeypatch.setattr(provisioner_module.catalog_client, "get_gpu_specs", _specs)
+
+    def option(fields):
+        return {f.key: f for f in fields}["gpu_type_id"].options[0]
+
+    unfiltered = option(await provisioner.describe_fields())
+    filtered = option(await provisioner.describe_fields({"min_ram_per_gpu_gb": 120, "min_vcpu_per_gpu": 8}))
+    both = option(await provisioner.describe_fields({"min_ram_per_gpu_gb": 120, "min_vcpu_per_gpu": 32}))
+    satisfied = option(await provisioner.describe_fields({"min_ram_per_gpu_gb": 32}))
+
+    assert "May lack hosts" not in [b.label for b in unfiltered.badges]
+    assert "May lack hosts" not in [b.label for b in satisfied.badges]
+    assert "May lack hosts" in [b.label for b in filtered.badges]
+    assert "may not have hosts with 120 GB RAM" in filtered.detail
+    assert "120 GB RAM and 32 vCPU" in both.detail
 
 
 async def test_describe_fields_gpu_options_still_render_when_the_spec_listing_fails(provisioner, monkeypatch):
@@ -558,7 +586,7 @@ async def test_describe_fields_gpu_options_follow_the_classic_volumes_data_cente
 
     gpu_field = next(f for f in fields if f.key == "gpu_type_id")
     assert _gpu_values(fields) == {"NVIDIA GeForce RTX 4090"}
-    assert gpu_field.depends_on == ["network_volume", "data_center_id"]
+    assert gpu_field.depends_on == ["network_volume", "data_center_id", "min_ram_per_gpu_gb", "min_vcpu_per_gpu"]
     assert "EU-NL-1" in gpu_field.help_text
     assert gpu_field.default == "NVIDIA GeForce RTX 4090"
 

@@ -77,6 +77,10 @@ export class ComputeProvisionForm {
 
 	setSelectValue(field: ComputeField, value: string) {
 		this.values[field.key] = value;
+		this.refreshDependents(field);
+	}
+
+	refreshDependents(field: ComputeField) {
 		if (this.fields.some((f) => f.depends_on.includes(field.key))) {
 			void this.loadFields();
 		}

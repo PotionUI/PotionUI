@@ -101,15 +101,26 @@ def _gpu_badges(
     if memory_gb:
         badges.append(ComputeFieldBadgeV1(label=f"{memory_gb} GB"))
     if spec is not None and spec.ram_gb:
-        badges.append(ComputeFieldBadgeV1(label=f"{spec.ram_gb} GB RAM"))
+        badges.append(ComputeFieldBadgeV1(label=f"\u2265 {spec.ram_gb} GB RAM"))
     if spec is not None and spec.vcpu:
-        badges.append(ComputeFieldBadgeV1(label=f"{spec.vcpu} vCPU"))
+        badges.append(ComputeFieldBadgeV1(label=f"\u2265 {spec.vcpu} vCPU"))
     if price_per_hr:
         badges.append(ComputeFieldBadgeV1(label=f"${price_per_hr:.2f}/hr"))
     stock = _stock_badge(status)
     if stock is not None:
         badges.append(stock)
     return badges
+
+
+def _host_shortfall(spec: Optional[GpuSpec], min_ram: Optional[int], min_vcpu: Optional[int]) -> str:
+    if spec is None:
+        return ""
+    parts = []
+    if min_ram and spec.ram_gb and spec.ram_gb < min_ram:
+        parts.append(f"{min_ram} GB RAM")
+    if min_vcpu and spec.vcpu and spec.vcpu < min_vcpu:
+        parts.append(f"{min_vcpu} vCPU")
+    return " and ".join(parts)
 
 
 def _gpu_union_detail(entries: List[GpuAvailability], data_center_id: Optional[str] = None) -> Optional[str]:
@@ -195,6 +206,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         fields = [
             self._network_volume_field(volumes, global_volumes),
             self._data_center_field(values, live_data_centers, volumes),
+            *self._host_minimum_fields(settings),
             self._gpu_type_field(settings, values, live_data_centers, volumes, specs),
             *self._filter_fields(settings),
         ]
@@ -369,6 +381,8 @@ class RunpodComputeProvisioner(ComputeProvisioner):
     ) -> ComputeFieldDescriptorV1:
         pinned_volume = self._pinned_volume(values, volumes)
         scope_id = pinned_volume.data_center_id if pinned_volume is not None else (values.get("data_center_id") or None)
+        min_ram = self._requested_minimum(values, "min_ram_per_gpu_gb", settings.min_ram_per_gpu_gb)
+        min_vcpu = self._requested_minimum(values, "min_vcpu_per_gpu", settings.min_vcpu_per_gpu)
 
         scoped_data_centers = live_data_centers
         if scope_id:
@@ -381,15 +395,16 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                     continue
                 by_gpu.setdefault(gpu.gpu_type_id, []).append(gpu)
 
-        options = [
-            ComputeFieldOptionV1(
-                value=gpu_type_id,
-                label=entries[0].gpu_type_display_name,
-                detail=_gpu_union_detail(entries, scope_id),
-                badges=_gpu_union_badges(entries, specs.get((gpu_type_id, scope_id)) or specs.get((gpu_type_id, None))),
-            )
-            for gpu_type_id, entries in sorted(by_gpu.items(), key=lambda kv: kv[1][0].gpu_type_display_name)
-        ]
+        options = []
+        for gpu_type_id, entries in sorted(by_gpu.items(), key=lambda kv: kv[1][0].gpu_type_display_name):
+            spec = specs.get((gpu_type_id, scope_id)) or specs.get((gpu_type_id, None))
+            badges = _gpu_union_badges(entries, spec)
+            detail = _gpu_union_detail(entries, scope_id)
+            shortfall = _host_shortfall(spec, min_ram, min_vcpu)
+            if shortfall:
+                badges.append(ComputeFieldBadgeV1(label="May lack hosts", tone="warning"))
+                detail = f"{detail} - may not have hosts with {shortfall}"
+            options.append(ComputeFieldOptionV1(value=gpu_type_id, label=entries[0].gpu_type_display_name, detail=detail, badges=badges))
 
         offered = {option.value for option in options}
         if settings.gpu_type_id in offered:
@@ -411,7 +426,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             required=True,
             default=default_gpu,
             help_text=help_text,
-            depends_on=["network_volume", "data_center_id"],
+            depends_on=["network_volume", "data_center_id", "min_ram_per_gpu_gb", "min_vcpu_per_gpu"],
             options=options,
         )
 
@@ -468,19 +483,8 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             ],
         )
 
-    def _filter_fields(self, settings: RunPodSettings) -> List[ComputeFieldDescriptorV1]:
+    def _host_minimum_fields(self, settings: RunPodSettings) -> List[ComputeFieldDescriptorV1]:
         return [
-            ComputeFieldDescriptorV1(
-                key="allowed_cuda_versions",
-                label="Allowed CUDA Versions",
-                type="text",
-                required=False,
-                default=", ".join(settings.allowed_cuda_versions),
-                help_text=(
-                    "Comma-separated host CUDA versions the pod may be placed on (13.0, 12.9 ... 11.8). "
-                    "Leave empty to accept any."
-                ),
-            ),
             ComputeFieldDescriptorV1(
                 key="min_ram_per_gpu_gb",
                 label="Minimum Host RAM per GPU",
@@ -500,6 +504,21 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 help_text="Only place the pod on hosts with at least this many vCPUs per GPU. Empty means no filter.",
                 min_value=1,
                 unit="vCPU",
+            ),
+        ]
+
+    def _filter_fields(self, settings: RunPodSettings) -> List[ComputeFieldDescriptorV1]:
+        return [
+            ComputeFieldDescriptorV1(
+                key="allowed_cuda_versions",
+                label="Allowed CUDA Versions",
+                type="text",
+                required=False,
+                default=", ".join(settings.allowed_cuda_versions),
+                help_text=(
+                    "Comma-separated host CUDA versions the pod may be placed on (13.0, 12.9 ... 11.8). "
+                    "Leave empty to accept any."
+                ),
             ),
             ComputeFieldDescriptorV1(
                 key="worker_image",

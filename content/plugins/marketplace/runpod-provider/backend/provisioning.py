@@ -74,6 +74,8 @@ class ProvisioningProfile:
     container_disk_gb: int = 20
     network_volume: str = NETWORK_VOLUME_CREATE
     allowed_cuda_versions: Tuple[str, ...] = ()
+    min_ram_per_gpu_gb: Optional[int] = None
+    min_vcpu_per_gpu: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -198,6 +200,10 @@ class RunPodProvisioningManager:
             data_center_ids=[profile.region] if profile.region else None,
             allowed_cuda_versions=list(profile.allowed_cuda_versions),
         )
+        if profile.min_ram_per_gpu_gb:
+            create_pod_kwargs["min_ram_per_gpu_gb"] = profile.min_ram_per_gpu_gb
+        if profile.min_vcpu_per_gpu:
+            create_pod_kwargs["min_vcpu_per_gpu"] = profile.min_vcpu_per_gpu
         if global_volume_id:
             create_pod_kwargs["global_volume_id"] = global_volume_id
         if volume_id or global_volume_id:

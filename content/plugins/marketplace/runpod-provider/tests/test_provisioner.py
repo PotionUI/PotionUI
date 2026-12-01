@@ -247,6 +247,8 @@ async def test_describe_fields_follow_the_dependency_order(provisioner, monkeypa
         "data_center_id",
         "gpu_type_id",
         "allowed_cuda_versions",
+        "min_ram_per_gpu_gb",
+        "min_vcpu_per_gpu",
         "worker_image",
         "volume_size_gb",
     ]
@@ -968,6 +970,63 @@ async def test_the_clone_repeats_the_filters_of_the_source_rental(provisioner, r
     assert call["image_name"] == "example/worker:v2"
 
 
+async def test_provision_sends_the_host_minimums_chosen_in_the_dialog(provisioner):
+    await provisioner.provision(
+        ProvisionRequest(
+            profile_name="prof-1",
+            values={"gpu_type_id": "NVIDIA GeForce RTX 4090", "min_ram_per_gpu_gb": 64, "min_vcpu_per_gpu": 12},
+        ),
+        _noop_report,
+    )
+
+    call = FakeRunPodClient.instances[-1].create_pod_calls[-1]
+    assert call["min_ram_per_gpu_gb"] == 64
+    assert call["min_vcpu_per_gpu"] == 12
+
+
+@pytest.mark.parametrize("empty", [{}, {"min_ram_per_gpu_gb": "", "min_vcpu_per_gpu": None}])
+async def test_provision_omits_the_host_minimums_when_empty(provisioner, empty):
+    await provisioner.provision(
+        ProvisionRequest(profile_name="prof-1", values={"gpu_type_id": "NVIDIA GeForce RTX 4090", **empty}),
+        _noop_report,
+    )
+
+    call = FakeRunPodClient.instances[-1].create_pod_calls[-1]
+    assert "min_ram_per_gpu_gb" not in call
+    assert "min_vcpu_per_gpu" not in call
+
+
+async def test_host_minimum_settings_are_the_dialog_defaults_and_the_fallback(provisioner, repo, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+    repo._store[(PLUGIN_ID, "min_ram_per_gpu_gb")] = "48"
+
+    by_key = {f.key: f for f in await provisioner.describe_fields()}
+    await provisioner.provision(
+        ProvisionRequest(profile_name="prof-1", values={"gpu_type_id": "NVIDIA GeForce RTX 4090"}),
+        _noop_report,
+    )
+
+    assert by_key["min_ram_per_gpu_gb"].default == 48
+    assert by_key["min_vcpu_per_gpu"].default is None
+    assert FakeRunPodClient.instances[-1].create_pod_calls[-1]["min_ram_per_gpu_gb"] == 48
+
+
+async def test_the_clone_repeats_the_host_minimums(provisioner, resources):
+    resources.record("prof-1", "network_volume", "vol-source", meta={"data_center_id": "EU-NL-1"})
+    submitted = {
+        "gpu_type_id": "NVIDIA GeForce RTX 4090",
+        "network_volume": NETWORK_VOLUME_CREATE,
+        "min_ram_per_gpu_gb": 64,
+        "min_vcpu_per_gpu": 12,
+    }
+
+    values = await provisioner.values_for_another("prof-1", submitted)
+    await provisioner.provision(ProvisionRequest(profile_name="prof-2", values=values), _noop_report)
+
+    call = FakeRunPodClient.instances[-1].create_pod_calls[-1]
+    assert (call["min_ram_per_gpu_gb"], call["min_vcpu_per_gpu"]) == (64, 12)
+
+
 async def test_provision_without_api_key_raises(provisioner, repo):
     repo._store.pop((PLUGIN_ID, "api_key"))
 
@@ -1246,6 +1305,8 @@ async def test_the_clone_provisions_onto_the_source_volume_under_its_own_name(pr
         "network_volume",
         "data_center_id",
         "allowed_cuda_versions",
+        "min_ram_per_gpu_gb",
+        "min_vcpu_per_gpu",
         "worker_image",
     }
     await provisioner.provision(ProvisionRequest(profile_name="prof-2", values=values), _noop_report)

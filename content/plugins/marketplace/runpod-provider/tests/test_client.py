@@ -272,6 +272,25 @@ async def test_create_pod_sends_the_v2_body_with_a_network_volume():
     assert pod.desired_status == "EXITED"
 
 
+async def test_create_pod_sends_the_host_minimums_only_when_set():
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(201, json=POD_PAYLOAD)
+
+    client = _client(handler)
+    await client.create_pod(
+        name="n", image_name="img", gpu_type_ids=["g"], env={}, ports=[],
+        min_ram_per_gpu_gb=64, min_vcpu_per_gpu=12,
+    )
+    await client.create_pod(name="n", image_name="img", gpu_type_ids=["g"], env={}, ports=[])
+    await client.aclose()
+
+    assert bodies[0]["gpu"] == {"id": "g", "count": 1, "minRamPerGpu": 64, "minVcpuCountPerGpu": 12}
+    assert bodies[1]["gpu"] == {"id": "g", "count": 1}
+
+
 async def test_create_pod_uses_a_persistent_mount_without_a_network_volume():
     captured = {}
 

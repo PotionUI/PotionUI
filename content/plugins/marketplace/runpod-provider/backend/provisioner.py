@@ -39,7 +39,7 @@ from .provisioning import (
     RunPodProvisioningManager,
 )
 from .resources import RunPodResourceManager
-from .settings import RunPodSettings, load_settings, parse_cuda_versions
+from .settings import RunPodSettings, load_settings, parse_cuda_versions, positive_int
 
 logger = logging.getLogger(__name__)
 
@@ -482,6 +482,26 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 ),
             ),
             ComputeFieldDescriptorV1(
+                key="min_ram_per_gpu_gb",
+                label="Minimum Host RAM per GPU",
+                type="number",
+                required=False,
+                default=settings.min_ram_per_gpu_gb,
+                help_text="Only place the pod on hosts with at least this much RAM per GPU. Empty means no filter.",
+                min_value=1,
+                unit="GB",
+            ),
+            ComputeFieldDescriptorV1(
+                key="min_vcpu_per_gpu",
+                label="Minimum vCPUs per GPU",
+                type="number",
+                required=False,
+                default=settings.min_vcpu_per_gpu,
+                help_text="Only place the pod on hosts with at least this many vCPUs per GPU. Empty means no filter.",
+                min_value=1,
+                unit="vCPU",
+            ),
+            ComputeFieldDescriptorV1(
                 key="worker_image",
                 label="Worker Image",
                 type="text",
@@ -497,6 +517,12 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         if raw is None:
             return settings.allowed_cuda_versions
         return parse_cuda_versions(str(raw))
+
+    @staticmethod
+    def _requested_minimum(values: Dict[str, Any], key: str, fallback: Optional[int]) -> Optional[int]:
+        if key not in values:
+            return fallback
+        return positive_int(values[key])
 
     async def values_for_another(self, handle: str, values: Dict[str, Any]) -> Dict[str, Any]:
         if (values.get("network_volume") or NETWORK_VOLUME_CREATE) != NETWORK_VOLUME_CREATE:
@@ -563,6 +589,8 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 container_disk_gb=_CONTAINER_DISK_GB,
                 container_registry_auth_id=settings.container_registry_auth_id,
                 allowed_cuda_versions=self._requested_cuda_versions(request.values, settings),
+                min_ram_per_gpu_gb=self._requested_minimum(request.values, "min_ram_per_gpu_gb", settings.min_ram_per_gpu_gb),
+                min_vcpu_per_gpu=self._requested_minimum(request.values, "min_vcpu_per_gpu", settings.min_vcpu_per_gpu),
                 network_volume=network_volume,
             )
 

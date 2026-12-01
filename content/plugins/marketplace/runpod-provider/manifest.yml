@@ -67,3 +67,17 @@ settings:
     default: "13.0"
     allow_empty: true
     required: false
+  - name: "min_ram_per_gpu_gb"
+    type: "number"
+    label: "Minimum Host RAM per GPU (GB)"
+    description: "Placement filter: the pod's host must offer at least this much RAM per GPU. Leave empty to not filter."
+    min: 1
+    max: 65536
+    required: false
+  - name: "min_vcpu_per_gpu"
+    type: "number"
+    label: "Minimum vCPUs per GPU"
+    description: "Placement filter: the pod's host must offer at least this many vCPUs per GPU. Leave empty to not filter."
+    min: 1
+    max: 4096
+    required: false

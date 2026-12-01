@@ -311,6 +311,8 @@ class RunPodClient:
         data_center_ids: Optional[List[str]] = None,
         container_registry_auth_id: Optional[str] = None,
         allowed_cuda_versions: Optional[List[str]] = None,
+        min_ram_per_gpu_gb: Optional[int] = None,
+        min_vcpu_per_gpu: Optional[int] = None,
     ) -> Pod:
         payload: Dict[str, Any] = {
             "name": name,
@@ -336,6 +338,10 @@ class RunPodClient:
         gpu: Dict[str, Any] = {"count": 1}
         if allowed_cuda_versions:
             gpu["allowedCudaVersions"] = list(allowed_cuda_versions)
+        if min_ram_per_gpu_gb:
+            gpu["minRamPerGpu"] = min_ram_per_gpu_gb
+        if min_vcpu_per_gpu:
+            gpu["minVcpuCountPerGpu"] = min_vcpu_per_gpu
 
         last_error: Optional[RunPodAPIError] = None
         for gpu_type_id in gpu_type_ids:

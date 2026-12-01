@@ -472,13 +472,12 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             ]
             if in_stock:
                 count = len(in_stock)
-                scoped.append(
-                    ComputeFieldOptionV1(
-                        value=dc.id,
-                        label=dc.id,
-                        badges=[ComputeFieldBadgeV1(label=f"{count} GPU type{'s' if count != 1 else ''}")],
-                    )
-                )
+                badges = [ComputeFieldBadgeV1(label=f"{count} GPU type{'s' if count != 1 else ''}")]
+            elif dc.gpus:
+                badges = [ComputeFieldBadgeV1(label="No stock", tone="danger")]
+            else:
+                continue
+            scoped.append(ComputeFieldOptionV1(value=dc.id, label=dc.id, badges=badges))
 
         return ComputeFieldDescriptorV1(
             key="data_center_id",
@@ -495,7 +494,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 ComputeFieldOptionV1(
                     value="", label="Automatic", detail="Picks the best-stocked data center for the GPU."
                 ),
-                *sorted(scoped, key=lambda option: option.value),
+                *sorted(scoped, key=lambda option: (option.badges[0].label == "No stock", option.value)),
             ],
         )
 

@@ -359,6 +359,28 @@ async def test_describe_fields_data_center_options_list_every_data_center_with_s
     assert [b.label for b in options[1].badges] == ["1 GPU type"]
 
 
+async def test_describe_fields_data_center_options_list_data_centers_without_stock_last_with_a_badge(
+    provisioner, monkeypatch
+):
+    data_centers = [
+        LiveDataCenter(id="AA-1", name="A", location=None, gpus=[GpuAvailability("g", "G", "None", 24)]),
+        LiveDataCenter(id="ZZ-1", name="Z", location=None, gpus=[GpuAvailability("g", "G", "High", 24)]),
+        LiveDataCenter(id="MM-1", name="M", location=None, gpus=[]),
+    ]
+
+    async def _get_catalog(api_key, **kwargs):
+        return data_centers
+
+    monkeypatch.setattr(provisioner_module.catalog_client, "get_catalog", _get_catalog)
+
+    by_key = {f.key: f for f in await provisioner.describe_fields()}
+
+    options = by_key["data_center_id"].options[1:]
+    assert [o.value for o in options] == ["ZZ-1", "AA-1"]
+    assert [b.label for b in options[0].badges] == ["1 GPU type"]
+    assert [(b.label, b.tone) for b in options[1].badges] == [("No stock", "danger")]
+
+
 async def test_describe_fields_gpu_options_are_limited_to_the_chosen_data_center(provisioner, monkeypatch):
     _fake_two_dc_catalog(monkeypatch)
 

@@ -10,7 +10,8 @@ export function resolveFieldValues(
 	let changed = false;
 	for (const field of fields) {
 		const existing = current[field.key];
-		const resolved = existing !== undefined ? existing : (field.default ?? '');
+		const offered = field.type !== 'select' || !field.options || field.options.some((o) => o.value === existing);
+		const resolved = existing !== undefined && offered ? existing : (field.default ?? '');
 		values[field.key] = resolved;
 		if (resolved !== existing) changed = true;
 	}

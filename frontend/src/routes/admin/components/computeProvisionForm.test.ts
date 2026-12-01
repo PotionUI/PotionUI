@@ -34,6 +34,29 @@ describe('resolveFieldValues', () => {
 		expect(changed).toBe(false);
 	});
 
+	it('resets a select value the refreshed options no longer offer', () => {
+		const gpu = field('gpu', {
+			type: 'select',
+			default: 'b',
+			options: [{ value: 'b', label: 'B', detail: null }]
+		});
+		const { values, changed } = resolveFieldValues([gpu], { gpu: 'a' });
+		expect(values).toEqual({ gpu: 'b' });
+		expect(changed).toBe(true);
+	});
+
+	it('keeps a select value the options still offer', () => {
+		const gpu = field('gpu', {
+			type: 'select',
+			default: 'b',
+			options: [
+				{ value: 'a', label: 'A', detail: null },
+				{ value: 'b', label: 'B', detail: null }
+			]
+		});
+		expect(resolveFieldValues([gpu], { gpu: 'a' }).values).toEqual({ gpu: 'a' });
+	});
+
 	it('drops values for fields no longer offered', () => {
 		expect(resolveFieldValues([field('a')], { a: '1', gone: 'x' }).values).toEqual({ a: '1' });
 	});

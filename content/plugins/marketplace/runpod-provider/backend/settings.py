@@ -27,7 +27,7 @@ class RunPodSettings:
     allowed_cuda_versions: Tuple[str, ...]
 
 
-def _parse_cuda_versions(raw: str) -> Tuple[str, ...]:
+def parse_cuda_versions(raw: str) -> Tuple[str, ...]:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 def load_settings(repository: Optional[PluginRepository] = None) -> RunPodSettings:
@@ -40,5 +40,5 @@ def load_settings(repository: Optional[PluginRepository] = None) -> RunPodSettin
         volume_size_gb=values["volume_size_gb"],
         worker_image=values["worker_image"],
         container_registry_auth_id=values["container_registry_auth_id"],
-        allowed_cuda_versions=_parse_cuda_versions(values["allowed_cuda_versions"]),
+        allowed_cuda_versions=parse_cuda_versions(values["allowed_cuda_versions"]),
     )

@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -203,3 +205,53 @@ async def test_get_catalog_keys_the_cache_by_api_key():
     await get_catalog("key-two", transport=_transport(handler))
 
     assert len(calls) == 2
+
+
+SPEC_PAYLOAD = {
+    "data": {
+        "gpuTypes": [
+            {
+                "id": "NVIDIA GeForce RTX 4090",
+                "all": {"minMemory": 31, "minVcpu": 8},
+                "dc0": {"minMemory": 62, "minVcpu": 16},
+                "dc1": None,
+            },
+            {"id": "NVIDIA RTX A4500", "all": None, "dc0": None, "dc1": None},
+        ]
+    }
+}
+
+
+async def test_fetch_gpu_specs_maps_ram_and_vcpu_per_data_center():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=SPEC_PAYLOAD)
+
+    specs = await catalog_client.fetch_gpu_specs(
+        "k", ["EU-NL-1", "US-TX-3"], transport=httpx.MockTransport(handler)
+    )
+
+    assert specs == {
+        ("NVIDIA GeForce RTX 4090", None): catalog_client.GpuSpec(ram_gb=31, vcpu=8),
+        ("NVIDIA GeForce RTX 4090", "EU-NL-1"): catalog_client.GpuSpec(ram_gb=62, vcpu=16),
+    }
+    assert calls[0].headers["authorization"] == "Bearer k"
+    assert 'dataCenterId: "EU-NL-1"' in json.loads(calls[0].content)["query"]
+
+
+async def test_fetch_gpu_specs_raises_a_catalog_error_on_http_failure():
+    transport = httpx.MockTransport(lambda request: httpx.Response(500, json={"error": "boom"}))
+
+    with pytest.raises(RunPodCatalogError):
+        await catalog_client.fetch_gpu_specs("k", ["EU-NL-1"], transport=transport)
+
+
+async def test_fetch_catalog_reads_the_secure_price():
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=CATALOG_PAYLOAD))
+
+    data_centers = await fetch_catalog("k", transport=transport)
+
+    rtx = next(g for dc in data_centers for g in dc.gpus if g.gpu_type_id == "NVIDIA GeForce RTX 4090")
+    assert rtx.price_per_hr == 0.44

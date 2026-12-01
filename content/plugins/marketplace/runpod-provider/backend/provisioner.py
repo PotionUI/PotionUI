@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from src.plugin_api import PluginRepository
 from src.plugin_api.compute import (
@@ -29,7 +29,7 @@ from src.plugin_api.compute import (
 
 from . import catalog_client
 from .catalog_client import DataCenter as LiveDataCenter
-from .catalog_client import GpuAvailability, RunPodCatalogError
+from .catalog_client import GpuAvailability, GpuSpec, RunPodCatalogError
 from .client import GlobalVolume, NetworkVolume, RunPodAPIError, RunPodClient, RunPodPlacementError
 from .provisioning import (
     GLOBAL_VOLUME_PREFIX,
@@ -39,7 +39,7 @@ from .provisioning import (
     RunPodProvisioningManager,
 )
 from .resources import RunPodResourceManager
-from .settings import RunPodSettings, load_settings
+from .settings import RunPodSettings, load_settings, parse_cuda_versions
 
 logger = logging.getLogger(__name__)
 
@@ -91,24 +91,38 @@ def _stock_badge(status: Optional[str]) -> Optional[ComputeFieldBadgeV1]:
     return ComputeFieldBadgeV1(label=f"{status} stock", tone=_STOCK_TONES.get(status.lower(), "neutral"))
 
 
-def _gpu_badges(memory_gb: Optional[int], status: Optional[str]) -> List[ComputeFieldBadgeV1]:
+def _gpu_badges(
+    memory_gb: Optional[int],
+    status: Optional[str],
+    spec: Optional[GpuSpec] = None,
+    price_per_hr: Optional[float] = None,
+) -> List[ComputeFieldBadgeV1]:
     badges = []
     if memory_gb:
         badges.append(ComputeFieldBadgeV1(label=f"{memory_gb} GB"))
+    if spec is not None and spec.ram_gb:
+        badges.append(ComputeFieldBadgeV1(label=f"{spec.ram_gb} GB RAM"))
+    if spec is not None and spec.vcpu:
+        badges.append(ComputeFieldBadgeV1(label=f"{spec.vcpu} vCPU"))
+    if price_per_hr:
+        badges.append(ComputeFieldBadgeV1(label=f"${price_per_hr:.2f}/hr"))
     stock = _stock_badge(status)
     if stock is not None:
         badges.append(stock)
     return badges
 
 
-def _gpu_union_detail(entries: List[GpuAvailability]) -> Optional[str]:
+def _gpu_union_detail(entries: List[GpuAvailability], data_center_id: Optional[str] = None) -> Optional[str]:
+    if data_center_id:
+        return f"In {data_center_id}"
     count = len(entries)
     return f"In {count} data center{'s' if count != 1 else ''}"
 
 
-def _gpu_union_badges(entries: List[GpuAvailability]) -> List[ComputeFieldBadgeV1]:
+def _gpu_union_badges(entries: List[GpuAvailability], spec: Optional[GpuSpec] = None) -> List[ComputeFieldBadgeV1]:
     memory_gb = next((gpu.memory_gb for gpu in entries if gpu.memory_gb), None)
-    return _gpu_badges(memory_gb, _best_stock_status(entries))
+    prices = [gpu.price_per_hr for gpu in entries if gpu.price_per_hr]
+    return _gpu_badges(memory_gb, _best_stock_status(entries), spec, min(prices) if prices else None)
 
 
 def _best_stock_status(entries: List[GpuAvailability]) -> Optional[str]:
@@ -176,10 +190,13 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         volumes = await self._account_volumes(settings.api_key)
         global_volumes = await self._account_global_volumes(settings.api_key)
 
+        specs = await self._gpu_specs(settings.api_key, live_data_centers)
+
         fields = [
-            self._gpu_type_field(settings, values, live_data_centers, volumes),
             self._network_volume_field(volumes, global_volumes),
-            self._data_center_field(settings, values, live_data_centers, volumes),
+            self._data_center_field(values, live_data_centers, volumes),
+            self._gpu_type_field(settings, values, live_data_centers, volumes, specs),
+            *self._filter_fields(settings),
         ]
         if values.get("network_volume", NETWORK_VOLUME_CREATE) == NETWORK_VOLUME_CREATE:
             fields.append(
@@ -326,29 +343,36 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             return None
         return record.meta.get("data_center_id")
 
+    @staticmethod
+    def _pinned_volume(values: Dict[str, Any], volumes: List[NetworkVolume]) -> Optional[NetworkVolume]:
+        chosen = values.get("network_volume")
+        if not chosen or chosen in (NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE):
+            return None
+        return next((v for v in volumes if v.id == chosen), None)
+
+    async def _gpu_specs(
+        self, api_key: str, live_data_centers: List[LiveDataCenter]
+    ) -> Dict[Tuple[str, Optional[str]], GpuSpec]:
+        try:
+            return await catalog_client.get_gpu_specs(api_key, [dc.id for dc in live_data_centers])
+        except RunPodCatalogError as exc:
+            logger.warning("RunPod pod RAM/vCPU listing unavailable: %s", exc)
+            return {}
+
     def _gpu_type_field(
         self,
         settings: RunPodSettings,
         values: Dict[str, Any],
         live_data_centers: List[LiveDataCenter],
         volumes: List[NetworkVolume],
+        specs: Dict[Tuple[str, Optional[str]], GpuSpec],
     ) -> ComputeFieldDescriptorV1:
-        """The primary field: a RunPod Pod can float with no data center
-        pinned at all, so the GPU is what the admin actually chooses first -
-        `data_center_id` narrows *from* it, not the other way around.
-        Only ever called with a live catalog - `describe_fields` raises
-        before this point when the catalog is unreachable."""
-        # Union across every data center - a GPU only needs to be in stock
-        # somewhere to be offered; `_data_center_field` narrows by data
-        # center once one is picked.
-        chosen_volume_id = values.get("network_volume")
-        pinned_volume = None
-        if chosen_volume_id and chosen_volume_id not in (NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE):
-            pinned_volume = next((v for v in volumes if v.id == chosen_volume_id), None)
+        pinned_volume = self._pinned_volume(values, volumes)
+        scope_id = pinned_volume.data_center_id if pinned_volume is not None else (values.get("data_center_id") or None)
 
         scoped_data_centers = live_data_centers
-        if pinned_volume is not None:
-            scoped_data_centers = [dc for dc in live_data_centers if dc.id == pinned_volume.data_center_id]
+        if scope_id:
+            scoped_data_centers = [dc for dc in live_data_centers if dc.id == scope_id]
 
         by_gpu: Dict[str, List[GpuAvailability]] = {}
         for dc in scoped_data_centers:
@@ -361,8 +385,8 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             ComputeFieldOptionV1(
                 value=gpu_type_id,
                 label=entries[0].gpu_type_display_name,
-                detail=_gpu_union_detail(entries),
-                badges=_gpu_union_badges(entries),
+                detail=_gpu_union_detail(entries, scope_id),
+                badges=_gpu_union_badges(entries, specs.get((gpu_type_id, scope_id)) or specs.get((gpu_type_id, None))),
             )
             for gpu_type_id, entries in sorted(by_gpu.items(), key=lambda kv: kv[1][0].gpu_type_display_name)
         ]
@@ -373,14 +397,12 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         else:
             default_gpu = options[0].value if options else None
 
-        help_text = "The GPU RunPod starts the pod on."
-        depends_on: List[str] = []
-        if pinned_volume is not None:
-            depends_on = ["network_volume"]
-            if options:
-                help_text = f"Only GPUs in stock in {pinned_volume.data_center_id}, where the selected volume lives."
-            else:
-                help_text = f"No GPUs are in stock in {pinned_volume.data_center_id}, where the selected volume lives."
+        if scope_id and options:
+            help_text = f"Only GPUs in stock in {scope_id}."
+        elif scope_id:
+            help_text = f"No GPUs are in stock in {scope_id}."
+        else:
+            help_text = "The GPU RunPod starts the pod on."
 
         return ComputeFieldDescriptorV1(
             key="gpu_type_id",
@@ -389,24 +411,17 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             required=True,
             default=default_gpu,
             help_text=help_text,
-            depends_on=depends_on,
+            depends_on=["network_volume", "data_center_id"],
             options=options,
         )
 
     def _data_center_field(
         self,
-        settings: RunPodSettings,
         values: Dict[str, Any],
         live_data_centers: List[LiveDataCenter],
         volumes: List[NetworkVolume],
     ) -> ComputeFieldDescriptorV1:
-        """Only ever called with a live catalog - `describe_fields` raises
-        before this point when the catalog is unreachable."""
-        chosen_volume_id = values.get("network_volume")
-        pinned_volume = None
-        if chosen_volume_id and chosen_volume_id not in (NETWORK_VOLUME_CREATE, NETWORK_VOLUME_NONE):
-            pinned_volume = next((v for v in volumes if v.id == chosen_volume_id), None)
-
+        pinned_volume = self._pinned_volume(values, volumes)
         if pinned_volume is not None:
             return ComputeFieldDescriptorV1(
                 key="data_center_id",
@@ -415,35 +430,24 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 required=True,
                 default=pinned_volume.data_center_id,
                 help_text="Pinned by the selected volume.",
-                depends_on=["gpu_type_id", "network_volume"],
+                depends_on=["network_volume"],
                 options=[ComputeFieldOptionV1(value=pinned_volume.data_center_id, label=pinned_volume.data_center_id)],
-            )
-
-        chosen_gpu = values.get("gpu_type_id")
-        if not chosen_gpu:
-            return ComputeFieldDescriptorV1(
-                key="data_center_id",
-                label="Data Center",
-                type="select",
-                required=False,
-                default=None,
-                help_text="Choose a GPU first.",
-                depends_on=["gpu_type_id", "network_volume"],
-                options=[],
             )
 
         scoped = []
         for dc in live_data_centers:
-            gpu = next(
-                (
-                    g
-                    for g in dc.gpus
-                    if g.gpu_type_id == chosen_gpu and (g.stock_status or "").strip().lower() not in _OUT_OF_STOCK
-                ),
-                None,
-            )
-            if gpu is not None:
-                scoped.append(ComputeFieldOptionV1(value=dc.id, label=dc.id, badges=_gpu_badges(gpu.memory_gb, gpu.stock_status)))
+            in_stock = [
+                g for g in dc.gpus if (g.stock_status or "").strip().lower() not in _OUT_OF_STOCK
+            ]
+            if in_stock:
+                count = len(in_stock)
+                scoped.append(
+                    ComputeFieldOptionV1(
+                        value=dc.id,
+                        label=dc.id,
+                        badges=[ComputeFieldBadgeV1(label=f"{count} GPU type{'s' if count != 1 else ''}")],
+                    )
+                )
 
         return ComputeFieldDescriptorV1(
             key="data_center_id",
@@ -452,17 +456,47 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             required=False,
             default=None,
             help_text=(
-                "Automatic picks the best-stocked data center for this GPU. The network volume "
-                "(your models) is created there, and future pods for this backend stay there."
+                "Automatic picks the best-stocked data center for the GPU you choose. The network "
+                "volume (your models) is created there, and future pods for this backend stay there."
             ),
-            depends_on=["gpu_type_id", "network_volume"],
+            depends_on=["network_volume"],
             options=[
                 ComputeFieldOptionV1(
-                    value="", label="Automatic", detail="Picks the best-stocked data center for this GPU."
+                    value="", label="Automatic", detail="Picks the best-stocked data center for the GPU."
                 ),
-                *scoped,
+                *sorted(scoped, key=lambda option: option.value),
             ],
         )
+
+    def _filter_fields(self, settings: RunPodSettings) -> List[ComputeFieldDescriptorV1]:
+        return [
+            ComputeFieldDescriptorV1(
+                key="allowed_cuda_versions",
+                label="Allowed CUDA Versions",
+                type="text",
+                required=False,
+                default=", ".join(settings.allowed_cuda_versions),
+                help_text=(
+                    "Comma-separated host CUDA versions the pod may be placed on (13.0, 12.9 ... 11.8). "
+                    "Leave empty to accept any."
+                ),
+            ),
+            ComputeFieldDescriptorV1(
+                key="worker_image",
+                label="Worker Image",
+                type="text",
+                required=False,
+                default=settings.worker_image or "",
+                help_text="Container image the pod runs, including its tag.",
+            ),
+        ]
+
+    @staticmethod
+    def _requested_cuda_versions(values: Dict[str, Any], settings: RunPodSettings) -> Tuple[str, ...]:
+        raw = values.get("allowed_cuda_versions")
+        if raw is None:
+            return settings.allowed_cuda_versions
+        return parse_cuda_versions(str(raw))
 
     async def values_for_another(self, handle: str, values: Dict[str, Any]) -> Dict[str, Any]:
         if (values.get("network_volume") or NETWORK_VOLUME_CREATE) != NETWORK_VOLUME_CREATE:
@@ -483,7 +517,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
     async def provision(self, request: ProvisionRequest, report: ProgressReporter) -> ProvisionResult:
         settings = self._require_api_key()
 
-        image_ref = settings.worker_image
+        image_ref = (request.values.get("worker_image") or "").strip() or settings.worker_image
         if not image_ref:
             raise ComputeProvisionerError(
                 "No worker image configured - set 'worker_image' in the RunPod "
@@ -528,7 +562,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 worker_port=_WORKER_PORT,
                 container_disk_gb=_CONTAINER_DISK_GB,
                 container_registry_auth_id=settings.container_registry_auth_id,
-                allowed_cuda_versions=settings.allowed_cuda_versions,
+                allowed_cuda_versions=self._requested_cuda_versions(request.values, settings),
                 network_volume=network_volume,
             )
 

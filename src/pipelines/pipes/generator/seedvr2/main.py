@@ -22,7 +22,7 @@ from __future__ import annotations
 import random
 import time
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 import numpy as np
 import torch
@@ -271,6 +271,45 @@ def _discard_output(path: str) -> None:
             logger.warning("[GENERATOR SEEDVR2] could not remove %s: %s", candidate, exc)
 
 
+_BYTES_PER_GB = 1024 ** 3
+
+
+def _peak_tracking(device: "str | torch.device") -> bool:
+    try:
+        return bool(
+            profiling_enabled()
+            and torch.cuda.is_available()
+            and torch.device(device).type == "cuda"
+        )
+    except Exception:
+        return False
+
+
+def _reset_peak(device: "str | torch.device") -> None:
+    if _peak_tracking(device):
+        try:
+            torch.cuda.reset_peak_memory_stats(device)
+        except Exception:
+            pass
+
+
+def _peak_fields(device: "str | torch.device", **extra: Any) -> Dict[str, Any]:
+    if not _peak_tracking(device):
+        return {}
+    try:
+        return {
+            **extra,
+            "peak_alloc_gb": round(torch.cuda.max_memory_allocated(device) / _BYTES_PER_GB, 3),
+            "peak_reserved_gb": round(torch.cuda.max_memory_reserved(device) / _BYTES_PER_GB, 3),
+        }
+    except Exception:
+        return {}
+
+
+def _tile_cost_gb(tile: int, frames: int, mb_per_px: float) -> float:
+    return round((tile * 1.125) ** 2 * frames * mb_per_px / 1024.0, 3)
+
+
 def _sync_if_profiling(device: str) -> None:
     """Block on the CUDA stream so a ``time.perf_counter()`` delta measures actual
     kernel execution, not just async launch — but only when profiling is on (the
@@ -464,6 +503,7 @@ class SeedVR2NativeGenerator(NativeGenerator):
         try:
             for i, clip in enumerate(clips):
                 # 1. VAE-encode the whole (short) clip to a 5D conditioning latent.
+                _reset_peak(vae_device)
                 t_enc = time.perf_counter()
                 cond_latent = self._encode_clip(
                     clip, vae_device, tile_size=tile_size, tile_overlap=tile_overlap,
@@ -473,6 +513,7 @@ class SeedVR2NativeGenerator(NativeGenerator):
                     "seedvr2.encode", clip=i, seconds=time.perf_counter() - t_enc,
                     frames=int(clip.shape[0]), latent_frames=int(cond_latent.shape[2]),
                     height=int(clip.shape[1]), width=int(clip.shape[2]),
+                    **_peak_fields(vae_device),
                 )
 
                 # 2. Place the DiT once, from the first batch's latent geometry.
@@ -491,6 +532,7 @@ class SeedVR2NativeGenerator(NativeGenerator):
 
                 # 3. One forward -> v-prediction; x0 = z - v (one-step APT). The DiT
                 #    builds a fresh Cache per call, so nothing leaks across batches.
+                _reset_peak(device)
                 t_dit = time.perf_counter()
                 generator = torch.Generator(device=device).manual_seed(int(seed))
                 z = torch.randn(cond_latent.shape, generator=generator, device=device, dtype=dtype)
@@ -508,14 +550,19 @@ class SeedVR2NativeGenerator(NativeGenerator):
                     v = self.dit.module(vid, timestep, txt)
                 x0 = z - v
                 _sync_if_profiling(device)
-                profiler.mark("seedvr2.dit", clip=i, seconds=time.perf_counter() - t_dit)
+                profiler.mark(
+                    "seedvr2.dit", clip=i, seconds=time.perf_counter() - t_dit,
+                    **_peak_fields(device),
+                )
 
                 # 4. Decode the whole clip (self-normalizing; spatially tiled).
+                _reset_peak(vae_device)
                 t_dec = time.perf_counter()
                 decoded = self._decode_clip(x0, vae_device, tile_size=tile_size, tile_overlap=tile_overlap)
                 profiler.mark(
                     "seedvr2.decode", clip=i, seconds=time.perf_counter() - t_dec,
                     out_height=int(decoded.shape[1]), out_width=int(decoded.shape[2]),
+                    **_peak_fields(vae_device),
                 )
                 clips_done += 1
                 yield decoded
@@ -546,9 +593,10 @@ class SeedVR2NativeGenerator(NativeGenerator):
         pixels = self._clip_to_pixels(clip).to(device=device, dtype=self.vae.compute_dtype)
         h, w = pixels.shape[-2], pixels.shape[-1]
         frames = pixels.shape[2]
+        free_gb = effective_free_vram_gb(device)
         tile = _adaptive_tile_size(
             max(h, w), _MIN_ENCODE_TILE_PIXEL,
-            free_vram_gb_value=effective_free_vram_gb(device),
+            free_vram_gb_value=free_gb,
             mb_per_px=_CAUSAL3D_ENCODE_MB_PER_PIXEL, frames=frames + _TILE_COST_FIXED_FRAMES,
         )
         if tile_size and tile_size > 0:
@@ -566,6 +614,12 @@ class SeedVR2NativeGenerator(NativeGenerator):
                     get_profiler().mark(
                         "seedvr2.encode.tile", tile=tile, overlap=overlap,
                         shrinks=shrinks, whole_clip=tile >= max(h, w),
+                        **_peak_fields(
+                            device, effective_free_vram_gb=free_gb,
+                            estimate_gb=_tile_cost_gb(
+                                tile, frames + _TILE_COST_FIXED_FRAMES, _CAUSAL3D_ENCODE_MB_PER_PIXEL,
+                            ),
+                        ),
                     )
                     return out
                 except RuntimeError as exc:
@@ -603,9 +657,10 @@ class SeedVR2NativeGenerator(NativeGenerator):
         h, w = latent.shape[-2], latent.shape[-1]
         latent_frames = latent.shape[2] if latent.ndim == 5 else 1
         frames = 1 + 4 * (latent_frames - 1) if latent_frames > 1 else 1
+        free_gb = effective_free_vram_gb(device)
         tile = _adaptive_tile_size(
             max(h, w), _MIN_DECODE_TILE_LATENT,
-            free_vram_gb_value=effective_free_vram_gb(device),
+            free_vram_gb_value=free_gb,
             mb_per_px=_CAUSAL3D_DECODE_MB_PER_LATENT_PX, frames=frames + _TILE_COST_FIXED_FRAMES,
         )
         if tile_size and tile_size > 0:
@@ -625,6 +680,12 @@ class SeedVR2NativeGenerator(NativeGenerator):
                         "seedvr2.decode.tile", tile=tile, overlap=overlap,
                         shrinks=shrinks, evicted_foreign=freed_foreign_residents,
                         whole_clip=tile >= max(h, w),
+                        **_peak_fields(
+                            device, effective_free_vram_gb=free_gb,
+                            estimate_gb=_tile_cost_gb(
+                                tile, frames + _TILE_COST_FIXED_FRAMES, _CAUSAL3D_DECODE_MB_PER_LATENT_PX,
+                            ),
+                        ),
                     )
                     break
                 except RuntimeError as exc:

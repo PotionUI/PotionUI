@@ -6,7 +6,8 @@ import src.platform.runtime.model_lifecycle.lifecycle as lifecycle_module
 from src.pipelines.contracts import PipeInput
 from src.pipelines.pipes._shared.generation.loader_helpers import vram_budget
 from src.pipelines.pipes._shared.video.idle_encoder import release_idle_te
-from src.platform.runtime.model_lifecycle.lifecycle import ModelLifecycle
+from src.platform.runtime.gpu import GpuMonitor
+from src.platform.runtime.model_lifecycle.lifecycle import IDLE_EVICTED, IDLE_KEPT, ModelLifecycle
 from src.platform.runtime.native.memory.residency import get_residency_registry
 from src.platform.runtime.system_memory import SystemMemory
 
@@ -165,9 +166,9 @@ def test_release_idle_keeps_the_entry_cached_when_ram_has_room(lifecycle):
     te = FakeModel("te", 14.6, gpu)
     _load(lifecycle, "h3", "native/te/a", te)
 
-    freed = lifecycle.release_idle("native/te/a")
+    outcome = lifecycle.release_idle("native/te/a")
 
-    assert freed is False
+    assert outcome == IDLE_KEPT
     assert te.offloaded and not te.unloaded
     assert lifecycle.is_cached("native/te/a")
 
@@ -182,9 +183,9 @@ def test_release_idle_evicts_the_entry_under_ram_pressure(lifecycle, monkeypatch
     _load(lifecycle, "h3", "native/te/a", te)
     monkeypatch.setattr(lifecycle, "_evict_entry", lambda key: lifecycle._entries.pop(key) and True)
 
-    freed = lifecycle.release_idle("native/te/a")
+    outcome = lifecycle.release_idle("native/te/a")
 
-    assert freed is True
+    assert outcome == IDLE_EVICTED
     assert not lifecycle.is_cached("native/te/a")
     assert not te.offloaded
 
@@ -192,10 +193,107 @@ def test_release_idle_evicts_the_entry_under_ram_pressure(lifecycle, monkeypatch
 def test_release_idle_te_routes_through_the_keep_warm_path(lifecycle):
     gpu = FakeGpu(free_gb=0.0)
     te = FakeModel("te", 14.6, gpu)
+    te.module = SimpleNamespace(parameters=lambda: [SimpleNamespace(numel=lambda: 1 << 30, element_size=lambda: 4)])
     _load(lifecycle, "h3", "native/te/a", te)
     bundle = SimpleNamespace(te_cache_key="native/te/a", te=te)
 
-    release_idle_te(bundle, lifecycle, "T")
+    result = release_idle_te(bundle, lifecycle, "T")
 
     assert lifecycle.is_cached("native/te/a")
     assert te.offloaded
+    assert result.freed_ram_gb == 0.0
+    assert result.kept_in_ram_gb > 0.0
+
+
+def test_release_idle_te_reports_ram_freed_when_it_had_to_evict(lifecycle, monkeypatch):
+    monkeypatch.setattr(
+        lifecycle_module, "get_system_memory",
+        lambda: SystemMemory(available=20 * GB, total=32 * GB),
+    )
+    gpu = FakeGpu(free_gb=0.0)
+    te = FakeModel("te", 14.6, gpu)
+    te.module = SimpleNamespace(parameters=lambda: [SimpleNamespace(numel=lambda: 1 << 30, element_size=lambda: 4)])
+    _load(lifecycle, "h3", "native/te/a", te)
+    bundle = SimpleNamespace(te_cache_key="native/te/a", te=te)
+
+    result = release_idle_te(bundle, lifecycle, "T")
+
+    assert result.kept_in_ram_gb == 0.0
+    assert not lifecycle.is_cached("native/te/a")
+
+
+def test_untracked_resident_model_is_not_offloaded(lifecycle):
+    gpu = FakeGpu(free_gb=18.0)
+    untracked = FakeModel("uncached_vae", 3.0, gpu)
+    lifecycle.begin_generation("h3")
+
+    vram_budget(_pipe_input(lifecycle, gpu), None, "T")
+
+    assert not untracked.offloaded
+
+
+def test_offload_failure_does_not_credit_the_budget(lifecycle, monkeypatch):
+    monkeypatch.setattr(lifecycle_module, "runtime_flag", lambda name: "global")
+    gpu = FakeGpu(free_gb=18.0)
+    foreign = FakeModel("krea_te", 12.0, gpu)
+
+    def broken():
+        raise RuntimeError("pinned copy failed")
+
+    foreign.offload = broken
+    _load(lifecycle, "krea2", "native/te/a", foreign)
+    lifecycle.begin_generation("h3")
+
+    budget = vram_budget(_pipe_input(lifecycle, gpu), None, "T")
+
+    assert budget == pytest.approx(18.0 * 0.97)
+
+
+def test_idle_offload_failure_falls_back_to_eviction(lifecycle):
+    gpu = FakeGpu(free_gb=0.0)
+    te = FakeModel("te", 14.6, gpu)
+
+    def broken():
+        raise RuntimeError("copy failed")
+
+    te.offload = broken
+    _load(lifecycle, "h3", "native/te/a", te)
+
+    lifecycle.release_idle("native/te/a")
+
+    assert not lifecycle.is_cached("native/te/a")
+
+
+def test_a_model_acquired_during_reclaim_keeps_its_vram(lifecycle, monkeypatch):
+    monkeypatch.setattr(lifecycle_module, "runtime_flag", lambda name: "global")
+    gpu = FakeGpu(free_gb=10.0)
+    first = FakeModel("first", 8.0, gpu)
+    second = FakeModel("second", 8.0, gpu)
+    _load(lifecycle, "krea2", "native/a", first)
+    _load(lifecycle, "krea2", "native/b", second)
+    lifecycle.begin_generation("h3")
+    lifecycle.begin_lease("gen-h3")
+    original = first.offload
+
+    def offload_then_other_job_takes_second():
+        original()
+        lifecycle.acquire("native/b", "fp", lambda: None)
+
+    first.offload = offload_then_other_job_takes_second
+
+    lifecycle.reclaim_foreign_vram(DEVICE)
+
+    assert first.offloaded
+    assert not second.offloaded
+
+
+def test_budget_credit_never_exceeds_the_card(monkeypatch):
+    gpu = GpuMonitor.__new__(GpuMonitor)
+    gpu._vram_cap_gb = None
+    gpu.get_available_vram = lambda: 11.0
+    gpu.get_total_vram = lambda: 32 * 1024
+
+    budget = gpu.get_vram_budget(None, safety_margin=1.0, reclaimable_gb=60.0)
+
+    assert budget == pytest.approx(32.0)
+

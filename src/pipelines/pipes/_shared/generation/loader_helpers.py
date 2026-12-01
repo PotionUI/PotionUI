@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from src.platform.observability.profiling import get_profiler
-from src.platform.runtime.model_lifecycle.lifecycle import get_model_lifecycle
 from src.platform.runtime.native.engine import NativeModel
 from src.platform.runtime.native.io.safetensors_loader import load_torch_file
 from src.platform.runtime.native.lora import AdapterApplication, apply_loras_with_report, parse_lora_window
@@ -298,7 +297,7 @@ _NATIVE_SAFETY_MARGIN = 0.97
 
 def _lifecycle_for(pipe_input: PipeInput) -> Any:
     models = pipe_input.input.get("MODELS", None)
-    return models if hasattr(models, "reclaim_foreign_vram") else get_model_lifecycle()
+    return models if hasattr(models, "reclaim_foreign_vram") else None
 
 
 def _reclaim_for_budget(pipe_input: PipeInput, gpu: Any) -> float:
@@ -310,8 +309,8 @@ def _reclaim_for_budget(pipe_input: PipeInput, gpu: Any) -> float:
     try:
         lifecycle.reclaim_foreign_vram(device)
         idle = lifecycle.idle_resident_gb(device)
-    except Exception:
-        logger.warning("Reclaiming idle VRAM before the budget read failed; continuing", exc_info=True)
+    except Exception as exc:
+        logger.warning("Reclaiming idle VRAM before the budget read failed (%s); budget uses the VRAM actually free", exc, exc_info=True)
         return 0.0
     return float(idle) if isinstance(idle, (int, float)) and idle > 0 else 0.0
 

@@ -73,6 +73,12 @@ _MIN_FREE_RAM_FRACTION = 0.10  # of total system RAM
 _MAX_FREE_RAM_FRACTION = 0.25  # caps the floor so it can't eat an unreasonable share of a small host
 
 
+IDLE_KEPT = "kept"
+IDLE_EVICTED = "evicted"
+IDLE_UNCHANGED = "absent"
+_KEEP_WARM_SMALL_HOST_GB = 64.0
+
+
 def host_ram_reserve_gb(total_gb: Optional[float]) -> float:
     """RAM (GiB) that ``_make_room_for_ram`` keeps free on a host with
     ``total_gb`` of system RAM: ``min(max(8, 10% of total), 25% of total)``.
@@ -910,33 +916,69 @@ class ModelLifecycle:
             )
             self.cleanup(aggressive=True)
 
+    def _is_foreign_idle(self, key: str, entry: "_CacheEntry", owner: str) -> bool:
+        return (
+            entry.value is not None
+            and entry.owner is not None
+            and entry.owner != owner
+            and not entry.leased_by
+            and key not in self._acquiring
+        )
+
     def reclaim_foreign_vram(self, device: str = "cuda") -> float:
         owner = _cache_owner.get()
         if owner is None:
             return 0.0
         from src.platform.runtime.native.memory.residency import get_residency_registry
 
+        registry = get_residency_registry()
         with self._lock:
             if self._cache_scope() == "preset":
                 self._evict_foreign_owner(owner)
-            keep: List[Any] = []
+            candidates: Dict[int, str] = {}
             for key, entry in self._entries.items():
-                if entry.value is None:
-                    continue
-                if entry.leased_by or key in self._acquiring or entry.owner is None or entry.owner == owner:
-                    keep.append(entry.value)
+                if self._is_foreign_idle(key, entry, owner):
+                    candidates[id(entry.value)] = key
                     inner = getattr(entry.value, "module", None)
                     if inner is not None:
-                        keep.append(inner)
-        result = get_residency_registry().offload_all(device, exclude=keep)
-        del keep
-        if result:
+                        candidates[id(inner)] = key
+        orphans = registry.orphaned_ids(device)
+        freed_gb = 0.0
+        moved = 0
+        failed = 0
+        for model_id, size_gb in registry.resident_sizes(device).items():
+            key = candidates.get(model_id)
+            if key is None and model_id not in orphans:
+                continue
+            if key is not None:
+                with self._lock:
+                    entry = self._entries.get(key)
+                    if entry is None or not self._is_foreign_idle(key, entry, owner):
+                        continue
+                    self._acquiring.add(key)
+            try:
+                done = registry.offload_entry(model_id)
+            finally:
+                if key is not None:
+                    with self._lock:
+                        self._acquiring.discard(key)
+            if done:
+                freed_gb += size_gb
+                moved += 1
+            elif done is False:
+                failed += 1
+        if failed:
+            logger.warning(
+                f"[MODEL_LIFECYCLE] {failed} idle model(s) of other preset(s) could not be offloaded "
+                f"from {device}; the VRAM budget is taken from what is actually free"
+            )
+        if moved:
             logger.info(
-                f"[MODEL_LIFECYCLE] reclaimed ~{result.freed_gb:.2f}GB of VRAM from {len(result)} idle "
+                f"[MODEL_LIFECYCLE] reclaimed ~{freed_gb:.2f}GB of VRAM from {moved} idle "
                 f"model(s) of other preset(s) on {device} before placement"
             )
             self.cleanup()
-        return float(result.freed_gb)
+        return freed_gb
 
     def cleanup(self, aggressive: bool = False) -> None:
         """THE only gc.collect()/torch.cuda.empty_cache() call site."""
@@ -1006,32 +1048,43 @@ class ModelLifecycle:
             self.cleanup(aggressive=True)
         return unloaded
 
-    def release_idle(self, key: str) -> bool:
-        with self._lock:
-            entry = self._entries.get(key)
-            value = entry.value if entry is not None else None
-            size_gb = (entry.estimated_vram_gb or 0.0) if entry is not None else 0.0
-            offload = getattr(value, "offload", None)
-            if callable(offload) and size_gb > 0.0 and self._ram_room_gb() >= size_gb:
-                try:
-                    offload()
-                except Exception:
-                    logger.debug("[MODEL_LIFECYCLE] idle offload failed; evicting", exc_info=True)
-                else:
-                    logger.info(
-                        f"[MODEL_LIFECYCLE] key='{key}' (~{size_gb:.2f}GB) idle for the rest of this "
-                        f"generation: moved off the GPU and kept cached in RAM"
-                    )
-                    self.cleanup()
-                    return False
-        return self.evict_dead_weight(key)
-
-    def _ram_room_gb(self) -> float:
+    def _keep_warm_room_ok(self, size_gb: float) -> bool:
         try:
             mem = get_system_memory()
         except Exception:
-            return 0.0
-        return max(0.0, mem.available_gb - host_ram_reserve_gb(mem.total_gb))
+            return False
+        reserve = host_ram_reserve_gb(mem.total_gb)
+        headroom = reserve if mem.total_gb > _KEEP_WARM_SMALL_HOST_GB else max(reserve, size_gb)
+        return mem.available_gb - reserve >= size_gb + headroom
+
+    def release_idle(self, key: str) -> str:
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return IDLE_UNCHANGED
+            value = entry.value
+            size_gb = entry.estimated_vram_gb or 0.0
+            offload = getattr(value, "offload", None)
+            keep = callable(offload) and size_gb > 0.0 and key not in self._acquiring and self._keep_warm_room_ok(size_gb)
+            if keep:
+                self._acquiring.add(key)
+        if keep:
+            try:
+                offload()
+            except Exception as exc:
+                logger.warning(f"[MODEL_LIFECYCLE] idle offload of key='{key}' failed ({exc}); evicting it instead")
+                keep = False
+            finally:
+                with self._lock:
+                    self._acquiring.discard(key)
+            if keep:
+                logger.info(
+                    f"[MODEL_LIFECYCLE] key='{key}' (~{size_gb:.2f}GB) idle for the rest of this "
+                    f"generation: moved off the GPU and kept cached in RAM"
+                )
+                self.cleanup()
+                return IDLE_KEPT
+        return IDLE_EVICTED if self.evict_dead_weight(key) else IDLE_UNCHANGED
 
     def idle_resident_gb(self, device: str = "cuda") -> float:
         owner = _cache_owner.get()

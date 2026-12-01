@@ -470,6 +470,12 @@ class GpuResidencyRegistry:
                 if device_index(e.device) == idx and key not in skip
             }
 
+    def orphaned_ids(self, device: str | torch.device) -> set[int]:
+        idx = device_index(device)
+        with self._lock:
+            self._prune_dead()
+            return {key for key, e in self._entries.items() if e.orphaned and device_index(e.device) == idx}
+
     def offload_entry(self, key: int) -> bool | None:
         with self._lock:
             entry = self._entries.pop(key, None)

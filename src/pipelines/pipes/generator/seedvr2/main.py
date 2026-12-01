@@ -232,6 +232,25 @@ def _count_windows(total_frames: int, batch_size: int, temporal_overlap: int) ->
     return k_last if tail <= overlap else k_last + 1
 
 
+def _even_batch_size(
+    total_frames: int, cap: int, temporal_overlap: int, prepend_frames: int = 0,
+) -> int:
+    cap = max(1, int(cap))
+    if int(total_frames) <= 0:
+        return cap
+    total = int(total_frames) + max(0, int(prepend_frames))
+    if total <= cap:
+        return cap
+    overlap = max(0, int(temporal_overlap))
+    windows = _count_windows(total, cap, overlap)
+    if windows <= 1:
+        return cap
+    overlap = overlap if overlap < cap else 0
+    size = -(-(total + (windows - 1) * overlap) // windows)
+    snapped = 4 * (-(-(max(1, size) - 1) // 4)) + 1
+    return max(1, min(cap, snapped))
+
+
 def _oom_cause(exc: BaseException) -> str:
     lines = str(exc).strip().splitlines()
     return f"{type(exc).__name__}: {lines[0] if lines else ''}"
@@ -888,9 +907,13 @@ class GeneratorSeedVR2Pipe(BasePipe):
         if requested_batch <= 0 and _small_card(device):
             batch_size = B.snap_batch_size(_SMALL_CARD_BATCH_SIZE)
         elif requested_batch <= 0:
-            batch_size = B.snap_batch_size(_auto_batch_size(
-                free_gb, spatial_tokens_per_latent_frame=spatial_tokens, weights_gb=weights_gb,
-            ))
+            batch_size = _even_batch_size(
+                source.frame_count_hint,
+                B.snap_batch_size(_auto_batch_size(
+                    free_gb, spatial_tokens_per_latent_frame=spatial_tokens, weights_gb=weights_gb,
+                )),
+                temporal_overlap, prepend_frames,
+            )
         else:
             batch_size = B.snap_batch_size(requested_batch)
             # Surface what auto WOULD have picked so a stale explicit value (a

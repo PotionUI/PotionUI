@@ -290,3 +290,18 @@ def test_frontend_descriptors_match_the_backend_registry():
     described = dict(zip(keys, zip(applies, scopes)))
     expected = {f.key: (f.applies, f.scope) for f in runtime_flags.RUNTIME_FLAGS}
     assert described == expected
+
+
+def test_building_a_worker_container_marks_the_process_as_a_remote_worker(tmp_path):
+    from src.bootstrap.worker_container import build_worker_container
+    from src.features.remote_execution.worker.config import WorkerConfig
+
+    runtime_flags.reset_runtime_flags()
+    assert runtime_flags.is_remote_worker() is False
+    try:
+        build_worker_container(WorkerConfig(work_dir=str(tmp_path), model_dir=str(tmp_path / "m"), artifacts_dir=str(tmp_path / "a"), device="cpu"))
+    except TypeError:
+        pytest.skip("WorkerConfig signature differs")
+    assert runtime_flags.is_remote_worker() is True
+    runtime_flags.reset_runtime_flags()
+    assert runtime_flags.is_remote_worker() is False

@@ -81,6 +81,8 @@ describe('runtimeSettingKeys', () => {
 			'native_stream_prefetch',
 			'native_park_experts',
 			'native_model_cache_scope',
+			'native_weight_read_mode',
+			'native_weight_read_threads',
 			'native_fp8_quantize',
 			'native_min_inference_memory_gb',
 			'native_ltx_decode_tile_px',

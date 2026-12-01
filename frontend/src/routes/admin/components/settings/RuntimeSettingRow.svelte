@@ -44,7 +44,7 @@
 	class="py-4 flex items-start justify-between gap-6 {descriptor.parent ? 'pl-6' : ''}"
 	data-testid="runtime-setting-{descriptor.key}"
 >
-	<div class="min-w-0 {disabled ? 'opacity-60' : ''}">
+	<div class="flex-1 min-w-0 {disabled ? 'opacity-60' : ''}">
 		{#if descriptor.kind === 'choice' && descriptor.control !== 'select'}
 			<p class="text-sm font-medium text-fg mb-1">{descriptor.label}</p>
 		{:else}
@@ -74,7 +74,7 @@
 	{:else if descriptor.kind === 'choice' && descriptor.control === 'select'}
 		<select
 			{id}
-			class="input text-sm font-mono py-1 flex-shrink-0"
+			class="input w-48 max-w-full text-sm font-mono py-1 flex-shrink-0"
 			value={String(value)}
 			disabled={isDisabled}
 			onchange={(e) => onSettingChange(descriptor.key, (e.currentTarget as HTMLSelectElement).value)}

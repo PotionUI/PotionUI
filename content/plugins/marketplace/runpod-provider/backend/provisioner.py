@@ -88,6 +88,8 @@ def _stock_badge(status: Optional[str]) -> Optional[ComputeFieldBadgeV1]:
     status = (status or "").strip()
     if not status:
         return None
+    if status.lower() in _OUT_OF_STOCK:
+        return ComputeFieldBadgeV1(label="Out of stock", tone="danger")
     return ComputeFieldBadgeV1(label=f"{status} stock", tone=_STOCK_TONES.get(status.lower(), "neutral"))
 
 
@@ -139,6 +141,8 @@ def _gpu_union_badges(entries: List[GpuAvailability], spec: Optional[GpuSpec] = 
 def _best_stock_status(entries: List[GpuAvailability]) -> Optional[str]:
     ranked = [gpu for gpu in entries if (gpu.stock_status or "").strip().lower() in _STOCK_RANK]
     if not ranked:
+        if entries and all((gpu.stock_status or "").strip().lower() in _OUT_OF_STOCK for gpu in entries):
+            return "None"
         return None
     return max(ranked, key=lambda gpu: _STOCK_RANK[gpu.stock_status.strip().lower()]).stock_status
 
@@ -159,6 +163,11 @@ def _best_stocked_data_center(data_centers: List[LiveDataCenter], gpu_type_id: s
         return None
     candidates.sort(key=lambda pair: (-pair[0], pair[1]))
     return candidates[0][1]
+
+
+def _first_data_center_offering(data_centers: List[LiveDataCenter], gpu_type_id: str) -> Optional[str]:
+    offering = sorted(dc.id for dc in data_centers if any(g.gpu_type_id == gpu_type_id for g in dc.gpus))
+    return offering[0] if offering else None
 
 
 class RunpodComputeProvisioner(ComputeProvisioner):
@@ -339,6 +348,9 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             best = _best_stocked_data_center(live_data_centers, gpu_type_id)
             if best is not None:
                 return best
+            offering = _first_data_center_offering(live_data_centers, gpu_type_id)
+            if offering is not None:
+                return offering
 
         if settings.region:
             return settings.region
@@ -391,12 +403,17 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         by_gpu: Dict[str, List[GpuAvailability]] = {}
         for dc in scoped_data_centers:
             for gpu in dc.gpus:
-                if (gpu.stock_status or "").strip().lower() in _OUT_OF_STOCK:
-                    continue
                 by_gpu.setdefault(gpu.gpu_type_id, []).append(gpu)
 
+        def _in_stock(entries: List[GpuAvailability]) -> bool:
+            return any((g.stock_status or "").strip().lower() not in _OUT_OF_STOCK for g in entries)
+
         options = []
-        for gpu_type_id, entries in sorted(by_gpu.items(), key=lambda kv: kv[1][0].gpu_type_display_name):
+        in_stock_ids = set()
+        ordered = sorted(by_gpu.items(), key=lambda kv: (not _in_stock(kv[1]), kv[1][0].gpu_type_display_name))
+        for gpu_type_id, entries in ordered:
+            if _in_stock(entries):
+                in_stock_ids.add(gpu_type_id)
             spec = specs.get((gpu_type_id, scope_id)) or specs.get((gpu_type_id, None))
             badges = _gpu_union_badges(entries, spec)
             detail = _gpu_union_detail(entries, scope_id)
@@ -406,16 +423,15 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 detail = f"{detail} - may not have hosts with {shortfall}"
             options.append(ComputeFieldOptionV1(value=gpu_type_id, label=entries[0].gpu_type_display_name, detail=detail, badges=badges))
 
-        offered = {option.value for option in options}
-        if settings.gpu_type_id in offered:
+        if settings.gpu_type_id in in_stock_ids:
             default_gpu = settings.gpu_type_id
         else:
-            default_gpu = options[0].value if options else None
+            default_gpu = next((o.value for o in options if o.value in in_stock_ids), None)
 
         if scope_id and options:
-            help_text = f"Only GPUs in stock in {scope_id}."
+            help_text = f"Every GPU offered in {scope_id}, in stock first. Out-of-stock ones can wait for capacity."
         elif scope_id:
-            help_text = f"No GPUs are in stock in {scope_id}."
+            help_text = f"No GPUs are offered in {scope_id}."
         else:
             help_text = "The GPU RunPod starts the pod on."
 

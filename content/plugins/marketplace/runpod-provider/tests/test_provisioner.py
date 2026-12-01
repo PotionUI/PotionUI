@@ -333,14 +333,17 @@ async def test_describe_fields_gpu_type_options_are_unioned_across_data_centers(
     assert [(b.label, b.tone) for b in rtx.badges] == [("24 GB", "neutral"), ("High stock", "success")]
 
 
-async def test_describe_fields_gpu_type_excludes_a_gpu_with_no_stock_anywhere(provisioner, monkeypatch):
-    _fake_live_catalog(monkeypatch)  # H100 is "None" stock in the only data center listing it
+async def test_describe_fields_gpu_type_lists_a_gpu_with_no_stock_anywhere_last_with_an_out_of_stock_badge(
+    provisioner, monkeypatch
+):
+    _fake_live_catalog(monkeypatch)
 
     fields = await provisioner.describe_fields()
 
-    by_key = {f.key: f for f in fields}
-    values = {o.value for o in by_key["gpu_type_id"].options}
-    assert "NVIDIA H100 80GB HBM3" not in values
+    options = {f.key: f for f in fields}["gpu_type_id"].options
+    assert [o.value for o in options] == ["NVIDIA GeForce RTX 4090", "NVIDIA H100 80GB HBM3"]
+    h100 = options[1]
+    assert [(b.label, b.tone) for b in h100.badges] == [("80 GB", "neutral"), ("Out of stock", "danger")]
 
 
 async def test_describe_fields_data_center_options_list_every_data_center_with_stock(provisioner, monkeypatch):
@@ -591,7 +594,7 @@ async def test_describe_fields_gpu_options_follow_the_classic_volumes_data_cente
     assert gpu_field.default == "NVIDIA GeForce RTX 4090"
 
 
-async def test_describe_fields_gpu_options_are_empty_when_the_volumes_data_center_has_no_stock(
+async def test_describe_fields_gpu_options_are_all_out_of_stock_when_the_volumes_data_center_has_no_stock(
     provisioner, monkeypatch
 ):
     _fake_two_dc_catalog(monkeypatch, texas_stock="None")
@@ -602,9 +605,9 @@ async def test_describe_fields_gpu_options_are_empty_when_the_volumes_data_cente
     fields = await provisioner.describe_fields({"network_volume": "vol-tx"})
 
     gpu_field = next(f for f in fields if f.key == "gpu_type_id")
-    assert gpu_field.options == []
+    assert [o.value for o in gpu_field.options] == ["NVIDIA A100 80GB"]
+    assert gpu_field.options[0].badges[-1].label == "Out of stock"
     assert gpu_field.default is None
-    assert "No GPUs are in stock" in gpu_field.help_text
     assert "US-TX-3" in gpu_field.help_text
 
 
@@ -1344,3 +1347,52 @@ async def test_the_clone_provisions_onto_the_source_volume_under_its_own_name(pr
     assert client.create_pod_calls[-1]["network_volume_id"] == "vol-source"
     assert client.create_pod_calls[-1]["data_center_ids"] == ["EU-NL-1"]
     assert resources.get("prof-2", "network_volume").runpod_id == "vol-source"
+
+
+async def test_describe_fields_gpu_options_put_in_stock_gpus_before_out_of_stock_ones(provisioner, monkeypatch):
+    data_centers = [
+        LiveDataCenter(
+            id="EU-NL-1",
+            name="Amsterdam",
+            location="Netherlands",
+            gpus=[
+                GpuAvailability("A-out", "AAA out", "None", 24),
+                GpuAvailability("B-low", "BBB low", "Low", 24),
+                GpuAvailability("C-high", "CCC high", "High", 24),
+                GpuAvailability("D-out", "DDD out", None, 24),
+            ],
+        )
+    ]
+
+    async def _get_catalog(api_key, **kwargs):
+        return data_centers
+
+    monkeypatch.setattr(provisioner_module.catalog_client, "get_catalog", _get_catalog)
+
+    fields = await provisioner.describe_fields({"data_center_id": "EU-NL-1"})
+
+    gpu_field = next(f for f in fields if f.key == "gpu_type_id")
+    assert [o.value for o in gpu_field.options] == ["B-low", "C-high", "A-out", "D-out"]
+    labels = {o.value: [(b.label, b.tone) for b in o.badges][-1] for o in gpu_field.options}
+    assert labels["A-out"] == labels["D-out"] == ("Out of stock", "danger")
+    assert labels["B-low"] == ("Low stock", "danger")
+    assert gpu_field.default == "B-low"
+
+
+async def test_provision_of_an_out_of_stock_gpu_with_automatic_data_center_raises_a_capacity_error(
+    provisioner, monkeypatch
+):
+    _fake_multi_stock_catalog(monkeypatch, [("US-TX-3", "None"), ("EU-NL-1", "None")])
+
+    async def _raise(self, **kwargs):
+        raise RunPodPlacementError(400, "There are no longer any instances available with the requested specifications.")
+
+    monkeypatch.setattr(FakeRunPodClient, "create_pod", _raise)
+
+    with pytest.raises(ComputeCapacityError):
+        await provisioner.provision(
+            ProvisionRequest(profile_name="prof-1", values={"gpu_type_id": "NVIDIA GeForce RTX 4090"}), _noop_report
+        )
+
+    client = FakeRunPodClient.instances[-1]
+    assert client.create_network_volume_calls[-1]["data_center_id"] == "EU-NL-1"

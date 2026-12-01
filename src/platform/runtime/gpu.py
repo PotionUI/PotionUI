@@ -269,9 +269,10 @@ class GpuMonitor:
         self,
         max_vram_gb: Optional[float] = None,
         safety_margin: float = 0.85,
+        reclaimable_gb: float = 0.0,
     ) -> Optional[float]:
         available = self.get_available_vram()
-        available_vram = None if available is None else available * safety_margin
+        available_vram = None if available is None else (available + max(0.0, reclaimable_gb)) * safety_margin
         budget = effective_vram_budget_gb(self._vram_cap_gb, max_vram_gb, available_vram)
         logger.debug(
             f"[GPU_MANAGER] VRAM Budget: {budget}GB "

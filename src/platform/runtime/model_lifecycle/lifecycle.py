@@ -910,6 +910,34 @@ class ModelLifecycle:
             )
             self.cleanup(aggressive=True)
 
+    def reclaim_foreign_vram(self, device: str = "cuda") -> float:
+        owner = _cache_owner.get()
+        if owner is None:
+            return 0.0
+        from src.platform.runtime.native.memory.residency import get_residency_registry
+
+        with self._lock:
+            if self._cache_scope() == "preset":
+                self._evict_foreign_owner(owner)
+            keep: List[Any] = []
+            for key, entry in self._entries.items():
+                if entry.value is None:
+                    continue
+                if entry.leased_by or key in self._acquiring or entry.owner is None or entry.owner == owner:
+                    keep.append(entry.value)
+                    inner = getattr(entry.value, "module", None)
+                    if inner is not None:
+                        keep.append(inner)
+        result = get_residency_registry().offload_all(device, exclude=keep)
+        del keep
+        if result:
+            logger.info(
+                f"[MODEL_LIFECYCLE] reclaimed ~{result.freed_gb:.2f}GB of VRAM from {len(result)} idle "
+                f"model(s) of other preset(s) on {device} before placement"
+            )
+            self.cleanup()
+        return float(result.freed_gb)
+
     def cleanup(self, aggressive: bool = False) -> None:
         """THE only gc.collect()/torch.cuda.empty_cache() call site."""
         gc.collect()
@@ -977,6 +1005,51 @@ class ModelLifecycle:
         if unloaded:
             self.cleanup(aggressive=True)
         return unloaded
+
+    def release_idle(self, key: str) -> bool:
+        with self._lock:
+            entry = self._entries.get(key)
+            value = entry.value if entry is not None else None
+            size_gb = (entry.estimated_vram_gb or 0.0) if entry is not None else 0.0
+            offload = getattr(value, "offload", None)
+            if callable(offload) and size_gb > 0.0 and self._ram_room_gb() >= size_gb:
+                try:
+                    offload()
+                except Exception:
+                    logger.debug("[MODEL_LIFECYCLE] idle offload failed; evicting", exc_info=True)
+                else:
+                    logger.info(
+                        f"[MODEL_LIFECYCLE] key='{key}' (~{size_gb:.2f}GB) idle for the rest of this "
+                        f"generation: moved off the GPU and kept cached in RAM"
+                    )
+                    self.cleanup()
+                    return False
+        return self.evict_dead_weight(key)
+
+    def _ram_room_gb(self) -> float:
+        try:
+            mem = get_system_memory()
+        except Exception:
+            return 0.0
+        return max(0.0, mem.available_gb - host_ram_reserve_gb(mem.total_gb))
+
+    def idle_resident_gb(self, device: str = "cuda") -> float:
+        owner = _cache_owner.get()
+        if owner is None:
+            return 0.0
+        from src.platform.runtime.native.memory.residency import get_residency_registry
+
+        with self._lock:
+            idle_ids = set()
+            for key, entry in self._entries.items():
+                if entry.value is None or entry.owner != owner or entry.leased_by or key in self._acquiring:
+                    continue
+                idle_ids.add(id(entry.value))
+                inner = getattr(entry.value, "module", None)
+                if inner is not None:
+                    idle_ids.add(id(inner))
+        sizes = get_residency_registry().resident_sizes(device)
+        return float(sum(gb for model_id, gb in sizes.items() if model_id in idle_ids))
 
     def begin_lease(self, lease_id: str) -> None:
         """Begin a generation lease: models acquired while this lease is active

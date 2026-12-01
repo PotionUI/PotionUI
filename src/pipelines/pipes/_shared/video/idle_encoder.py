@@ -19,7 +19,7 @@ def release_idle_te(bundle: Any, models: Any, log_prefix: str) -> float:
     key = getattr(bundle, "te_cache_key", None)
     if not key or models is None:
         return 0.0
-    evict = getattr(models, "evict_dead_weight", None)
+    evict = getattr(models, "release_idle", None) or getattr(models, "evict_dead_weight", None)
     if not callable(evict):
         return 0.0
     te_gb = te_ram_gb(getattr(bundle, "te", None))

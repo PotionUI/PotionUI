@@ -6,6 +6,7 @@ from src.platform.database.rows import dt_column, dt_iso, json_column
 
 MODE_KIND = "mode"
 MODEL_KIND = "model"
+LINK_KIND = "link"
 
 
 def normalize_item(item: Dict[str, Any]) -> Dict[str, Any]:

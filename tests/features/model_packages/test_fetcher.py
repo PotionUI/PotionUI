@@ -443,3 +443,197 @@ async def test_progress_lines_are_throttled_for_large_packages(monkeypatch):
     counts = [line for line in rig.lines if line.startswith("Fetching model packages")]
     assert len(counts) <= 12
     assert counts[-1] == "Fetching model packages: 40 of 40 files"
+
+
+class FakeSession:
+    def __init__(self, disposition=None, final_url="https://dl.example/blob"):
+        self.disposition = disposition
+        self.final_url = final_url
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def head(self, url, allow_redirects=True):
+        outer = self
+
+        class _Response:
+            headers = {"Content-Disposition": outer.disposition} if outer.disposition else {}
+            url = outer.final_url
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Response()
+
+
+class FakeProvider:
+    provider_id = "civitai"
+
+    def __init__(self, name=None):
+        self.name = name
+
+    async def resolve_download_filename(self, session, url):
+        return self.name
+
+
+class FakeProviders:
+    def __init__(self, provider=None):
+        self.provider = provider
+
+    def find_provider_for_url(self, url):
+        return self.provider if self.provider and "civitai" in url else None
+
+    def get_provider_metadata(self, provider_id):
+        return SimpleNamespace(name="CivitAI", website="https://civitai.com")
+
+    def get_provider_secret_keys(self, provider_id):
+        return ["api_key"]
+
+    def get_provider_current_settings(self, provider_id):
+        return {}
+
+
+def _link(url="https://files.example/custom-vae.safetensors", model_type="vae", **extra):
+    return {"kind": "link", "url": url, "model_type": model_type, **extra}
+
+
+def _with_registry(rig, registry, session=None):
+    async def factory():
+        return registry
+
+    rig.fetcher._provider_registry_factory = factory
+    if session is not None:
+        rig.fetcher._session_factory = lambda: session
+
+
+async def test_a_link_item_queues_a_download_onto_the_worker_with_its_type_name_and_digest(monkeypatch):
+    item = _link(filename="my-vae.safetensors", sha256=SHA_B)
+    rig = Rig(monkeypatch, packages=[_package(items=[item])])
+
+    await rig.apply(["pkg-1"])
+
+    assert len(rig.downloads.queued) == 1
+    queued = rig.downloads.queued[0]
+    assert queued["url"] == item["url"]
+    assert queued["model_type"] == "vae"
+    assert queued["filename"] == "my-vae.safetensors"
+    assert queued["checksum_sha256"] == SHA_B
+    assert queued["destination_backend_id"] == BACKEND
+    assert rig.lines[-1] == "Model packages: all 1 files ready"
+
+
+async def test_a_link_without_a_name_takes_it_from_the_url_path(monkeypatch):
+    rig = Rig(monkeypatch, packages=[_package(items=[_link()])])
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued[0]["filename"] == "custom-vae.safetensors"
+    assert rig.downloads.queued[0]["checksum_sha256"] is None
+
+
+async def test_a_link_without_a_name_asks_the_provider(monkeypatch):
+    url = "https://civitai.example/api/download/models/123"
+    rig = Rig(monkeypatch, packages=[_package(items=[_link(url)])])
+    _with_registry(rig, FakeProviders(FakeProvider("From Provider.safetensors")), FakeSession())
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued[0]["filename"] == "From Provider.safetensors"
+    assert rig.downloads.queued[0]["provider_id"] == "civitai"
+
+
+async def test_a_link_without_a_name_reads_content_disposition(monkeypatch):
+    rig = Rig(monkeypatch, packages=[_package(items=[_link("https://dl.example/get?id=7")])])
+    _with_registry(rig, None, FakeSession(disposition='attachment; filename="served.safetensors"'))
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued[0]["filename"] == "served.safetensors"
+
+
+async def test_a_link_whose_name_cannot_be_found_reports_it_instead_of_guessing(monkeypatch):
+    rig = Rig(monkeypatch, packages=[_package(items=[_link("https://dl.example/get?id=7")])])
+    _with_registry(rig, None, FakeSession())
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued == []
+    assert any("add one" in line and line.startswith("Could not fetch") for line in rig.lines)
+    assert "1 failed" in rig.lines[-1]
+
+
+async def test_a_gated_link_names_where_to_add_the_key(monkeypatch):
+    url = "https://civitai.example/api/download/models/9"
+    downloads = FakeDownloads()
+    downloads.outcome = DownloadStatus.FAILED
+    downloads.error = "Access denied (HTTP 403) fetching 'x'"
+    rig = Rig(monkeypatch, packages=[_package(items=[_link(url, filename="gated.safetensors")])], downloads=downloads)
+    _with_registry(rig, FakeProviders(FakeProvider()))
+
+    await rig.apply(["pkg-1"])
+
+    assert any("HTTP 403" in line and "add your CivitAI API key" in line for line in rig.lines)
+
+
+async def test_a_model_item_with_a_link_downloads_that_file_instead_of_the_recorded_source(monkeypatch):
+    models = FakeModels(by_id={"m-1": _model("lora.safetensors", model_type="lora")})
+    package = _package(items=[{"kind": "model", "model_id": "m-1", "url": "https://mine.example/other.safetensors"}])
+    rig = Rig(monkeypatch, packages=[package], models=models)
+
+    await rig.apply(["pkg-1"])
+
+    queued = rig.downloads.queued[0]
+    assert queued["url"] == "https://mine.example/other.safetensors"
+    assert queued["filename"] == "lora.safetensors"
+    assert queued["model_type"] == "lora"
+    assert queued["checksum_sha256"] == SHA_M
+    assert rig.stager.ensured == []
+
+
+async def test_a_link_overrides_a_preset_file_with_the_same_name_and_duplicate_links_queue_once(monkeypatch):
+    planner = FakePlanner(files={("flux", "txt2img"): [_entry("vae.safetensors", model_type="vae")]})
+    items = [
+        {"kind": "mode", "preset_id": "flux", "modes": ["txt2img"]},
+        _link("https://mine.example/vae.safetensors", filename="vae.safetensors"),
+        _link("https://mine.example/vae.safetensors", filename="VAE.safetensors"),
+        _link("https://mine.example/a/blob"),
+        _link("https://mine.example/a/blob"),
+    ]
+    rig = Rig(monkeypatch, packages=[_package(items=items)], planner=planner)
+    _with_registry(rig, None, FakeSession(disposition='attachment; filename="blob.safetensors"'))
+
+    await rig.apply(["pkg-1"])
+
+    urls = sorted(q["url"] for q in rig.downloads.queued)
+    assert urls == ["https://mine.example/a/blob", "https://mine.example/vae.safetensors"]
+
+
+async def test_a_running_download_for_the_linked_file_is_adopted(monkeypatch):
+    stager = FakeStager()
+    stager.adopted = SimpleNamespace(id="dl-existing")
+    downloads = FakeDownloads()
+    downloads.rows["dl-existing"] = SimpleNamespace(
+        id="dl-existing", status=DownloadStatus.COMPLETED, error_message=None, downloaded_bytes=1, progress=1,
+    )
+    rig = Rig(monkeypatch, packages=[_package(items=[_link()])], stager=stager, downloads=downloads)
+
+    await rig.apply(["pkg-1"])
+
+    assert downloads.queued == []
+    assert rig.lines[-1] == "Model packages: all 1 files ready"
+
+
+async def test_a_model_item_without_a_link_still_goes_through_the_library_path(monkeypatch):
+    models = FakeModels(by_id={"m-1": _model()})
+    rig = Rig(monkeypatch, packages=[_package(items=[{"kind": "model", "model_id": "m-1"}])], models=models)
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued == []
+    assert rig.stager.ensured == [(BACKEND, ["loras/lora.safetensors"])]

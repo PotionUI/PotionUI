@@ -1,4 +1,4 @@
-from typing import Annotated, Any, List, Literal, Union
+from typing import Annotated, Any, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -27,12 +27,42 @@ class ModePackageItem(BaseModel):
         return cleaned
 
 
+def _blank_to_none(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.strip() or None
+    return value
+
+
 class ModelPackageItem(BaseModel):
     kind: Literal["model"]
     model_id: str = Field(min_length=1)
+    url: Optional[str] = None
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _clean_url(cls, value: Any) -> Any:
+        return _blank_to_none(value)
 
 
-PackageItem = Annotated[Union[ModePackageItem, ModelPackageItem], Field(discriminator="kind")]
+class LinkPackageItem(BaseModel):
+    kind: Literal["link"]
+    url: str = Field(min_length=1)
+    model_type: str = Field(min_length=1)
+    filename: Optional[str] = None
+    sha256: Optional[str] = None
+
+    @field_validator("url", "model_type", mode="before")
+    @classmethod
+    def _strip(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("filename", "sha256", mode="before")
+    @classmethod
+    def _clean_optional(cls, value: Any) -> Any:
+        return _blank_to_none(value)
+
+
+PackageItem = Annotated[Union[ModePackageItem, ModelPackageItem, LinkPackageItem], Field(discriminator="kind")]
 
 
 class ModelPackageRequest(BaseModel):

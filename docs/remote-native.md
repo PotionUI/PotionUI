@@ -645,8 +645,29 @@ An item is one of:
   items for the same preset merges their modes. The older single-`mode` form is
   still accepted on input and in stored packages, and is always returned as
   `modes`.
-- `{"kind": "model", "model_id": "..."}` - one model from this installation's
-  library, fetched from its recorded source.
+- `{"kind": "model", "model_id": "...", "url": "https://..."}` - one model from
+  this installation's library, fetched from its recorded source. With the
+  optional `url` the worker downloads that library model's file from your link
+  instead (the file name and type still come from the library entry).
+- `{"kind": "link", "url": "https://...", "model_type": "vae", "filename": "...",
+  "sha256": "..."}` - a file that is not in the library, such as a custom VAE.
+  `url` must be `http` or `https`. `model_type` is one of the model types the
+  library knows (`GET /api/models/types`) and decides which model folder on the
+  worker the file goes into. `filename` is optional and must be a bare name with
+  no folders; when it is empty the name is found when the package is fetched,
+  the way the Downloads queue finds it: from the link itself (a name in the path
+  or in a `response-content-disposition` query), else from the provider that owns
+  the link (CivitAI, Hugging Face), else from the `Content-Disposition` header
+  the server answers with. If none of those yields a name the file is reported
+  as not fetched and asks for a file name. `sha256` is optional, 64 hex digits;
+  when given the worker checks the download against it.
+
+Links to a provider (CivitAI, Hugging Face) are resolved with the provider keys
+set in Administration -> Plugins, and the worker only ever receives a URL with no
+credential in it. A gated or private file with no valid key is reported as a
+warning line that names where to add the key. A link that names the same type and
+file name as a file a preset needs replaces it; two links to the same file are
+downloaded once.
 
 Admin API (admin only; responses use the usual `{success, data}` envelope):
 
@@ -654,8 +675,9 @@ Admin API (admin only; responses use the usual `{success, data}` envelope):
 - `POST /api/admin/model-packages` and `PUT /api/admin/model-packages/{id}` take
   `{name, description?, items}` and return the package
   `{id, name, description, items, created_at, updated_at}`. A name already in
-  use, a preset or mode that does not exist, or a model that does not exist is
-  refused with `422` and a message saying which.
+  use, a preset or mode that does not exist, a model that does not exist, a link
+  that is not `http(s)`, an unknown model type, a file name with folders in it or
+  a malformed SHA-256 is refused with `422` and a message saying which.
 - `DELETE /api/admin/model-packages/{id}` answers `204`.
 
 Renting takes an optional `package_ids` list (`POST /api/admin/provisioning/rent`

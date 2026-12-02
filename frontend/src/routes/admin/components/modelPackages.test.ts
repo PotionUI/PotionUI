@@ -2,11 +2,19 @@ import { describe, expect, it } from 'vitest';
 import type { ModelPackage, ModelPackageItem } from '$lib/services/admin-api';
 import {
 	addPackageItem,
+	buildLinkItem,
 	buildPackagePayload,
+	canAddLink,
 	canSavePackage,
 	describePackageItem,
 	draftFromPackage,
+	emptyLinkForm,
 	emptyPackageDraft,
+	isDraftChanged,
+	linkHostAndTail,
+	packageItemKey,
+	packageSummary,
+	setModelLink,
 	packageItemCountLabel,
 	packageNamesFor,
 	removePackageItem,
@@ -140,5 +148,82 @@ describe('package selection helpers', () => {
 	it('labels counts', () => {
 		expect(packageItemCountLabel(1)).toBe('1 item');
 		expect(packageItemCountLabel(3)).toBe('3 items');
+	});
+});
+
+describe('download links', () => {
+	const form = { ...emptyLinkForm(), url: ' https://huggingface.co/acme/vae/resolve/main/custom.safetensors ', modelType: 'vae' };
+
+	it('needs an http(s) link and a type before it can be added', () => {
+		expect(canAddLink(emptyLinkForm())).toBe(false);
+		expect(canAddLink({ ...form, url: 'ftp://x.example/a' })).toBe(false);
+		expect(canAddLink({ ...form, url: 'not a url' })).toBe(false);
+		expect(canAddLink({ ...form, modelType: '' })).toBe(false);
+		expect(canAddLink(form)).toBe(true);
+	});
+
+	it('builds the payload item with only the optional fields that were filled', () => {
+		expect(buildLinkItem(form)).toEqual({
+			kind: 'link',
+			url: 'https://huggingface.co/acme/vae/resolve/main/custom.safetensors',
+			model_type: 'vae'
+		});
+		expect(buildLinkItem({ ...form, filename: ' my.safetensors ', sha256: ' ABC ' })).toMatchObject({
+			filename: 'my.safetensors',
+			sha256: 'abc'
+		});
+	});
+
+	it('labels a link by its filename, else host and last path segment, with its type', () => {
+		const context = { presetNames: {}, modeLabels: {}, modelNames: {}, modelTypes: {}, typeLabels: { vae: 'VAE' } };
+		const named = buildLinkItem({ ...form, filename: 'my.safetensors' });
+		expect(describePackageItem(named, context)).toEqual({ title: 'my.safetensors', detail: 'VAE · huggingface.co' });
+		expect(describePackageItem(buildLinkItem(form), context)).toEqual({
+			title: 'huggingface.co/custom.safetensors',
+			detail: 'VAE'
+		});
+		expect(linkHostAndTail('https://civitai.com/api/download/models/123')).toBe('civitai.com/123');
+		expect(linkHostAndTail('https://example.com/')).toBe('example.com');
+	});
+
+	it('keys links by type and name so the same file twice is one row', () => {
+		const a = buildLinkItem({ ...form, filename: 'A.safetensors' });
+		const b = buildLinkItem({ ...form, filename: 'a.safetensors', url: 'https://other.example/x' });
+		expect(packageItemKey(a)).toBe(packageItemKey(b));
+		expect(addPackageItem([a], b)).toEqual([a]);
+	});
+});
+
+describe('model download link', () => {
+	it('sets and clears the link on one library model only', () => {
+		const items: ModelPackageItem[] = [model, { kind: 'model', model_id: 'm2' }];
+		const set = setModelLink(items, 'm1', ' https://x.example/f ');
+		expect(set[0]).toEqual({ kind: 'model', model_id: 'm1', url: 'https://x.example/f' });
+		expect(set[1]).toEqual({ kind: 'model', model_id: 'm2' });
+		expect(setModelLink(set, 'm1', '  ')[0]).toEqual({ kind: 'model', model_id: 'm1' });
+	});
+});
+
+describe('package summary and dirtiness', () => {
+	it('counts presets, models and links', () => {
+		const link = buildLinkItem({ ...emptyLinkForm(), url: 'https://x.example/a', modelType: 'lora' });
+		expect(packageSummary([])).toBe('0 presets · 0 models · 0 links');
+		expect(packageSummary([mode, model, link])).toBe('1 preset · 1 model · 1 link');
+		expect(packageSummary([mode, { ...mode, preset_id: 'b' }, link, link])).toBe('2 presets · 0 models · 2 links');
+	});
+
+	it('is changed only when the saved fields differ', () => {
+		const base = { name: 'A', description: '', items: [mode] };
+		expect(isDraftChanged({ ...base, name: ' A ' }, base)).toBe(false);
+		expect(isDraftChanged({ ...base, items: [...base.items, model] }, base)).toBe(true);
+		expect(isDraftChanged({ ...base, description: 'x' }, base)).toBe(true);
+	});
+});
+
+describe('canSavePackage with links', () => {
+	it('refuses a model link that is not http(s)', () => {
+		const draft = { name: 'A', description: '', items: [{ kind: 'model', model_id: 'm1', url: 'ftp://x' } as ModelPackageItem] };
+		expect(canSavePackage(draft)).toBe(false);
+		expect(canSavePackage({ ...draft, items: [{ kind: 'model', model_id: 'm1', url: 'https://x.example/f' }] })).toBe(true);
 	});
 });

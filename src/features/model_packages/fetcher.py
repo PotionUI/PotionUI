@@ -1,10 +1,18 @@
 import asyncio
 import time
 from dataclasses import dataclass
+from urllib.parse import urlparse
+
+import aiohttp
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.features.downloads.models import DownloadStatus
-from src.features.model_packages.records import MODE_KIND, MODEL_KIND, ModelPackage, normalize_item
+from src.features.downloads.utils import (
+    derived_download_name,
+    extract_filename_from_content_disposition,
+    extract_filename_from_url,
+)
+from src.features.model_packages.records import LINK_KIND, MODE_KIND, MODEL_KIND, ModelPackage, normalize_item
 from src.features.model_packages.repository import ModelPackageRepository
 from src.features.recipes.executors._provider_credentials import credential_prompt_for_provider
 from src.features.recipes.executors.artifacts_fetch import AUTH_FAILURE_SIGNALS, PlanSource, resolve_download_url
@@ -16,12 +24,16 @@ from src.features.remote_execution.model_bundle_builder import (
 )
 from src.features.remote_execution.model_bundle_staging import find_unstaged_entries
 from src.features.remote_execution.ops import resolve_remote_backend_config, transport_for
+from src.platform.http.tls import aiohttp_connector
 from src.platform.observability.logger import logger
 
 DEFAULT_STALL_SECONDS = 900.0
 _MILESTONES = 10
 
 Report = Callable[[str], Awaitable[None]]
+
+def _default_session() -> Any:
+    return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30, connect=15), connector=aiohttp_connector())
 
 
 @dataclass
@@ -31,10 +43,14 @@ class _PackageFile:
     display_name: str
     entry: Optional[Dict[str, Any]] = None
     bundle_entry: Any = None
+    url: Optional[str] = None
+    sha256: Optional[str] = None
 
     @property
     def key(self) -> Tuple[str, str]:
-        return (self.model_type, self.filename.lower())
+        if self.filename:
+            return (self.model_type, self.filename.lower())
+        return (self.model_type, f"url:{self.url}")
 
 
 class ModelPackageFetcher:
@@ -56,6 +72,7 @@ class ModelPackageFetcher:
         stall_seconds: float = DEFAULT_STALL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        session_factory: Callable[[], Any] = _default_session,
     ) -> None:
         self._packages = repository
         self._planner = mode_planner
@@ -72,6 +89,7 @@ class ModelPackageFetcher:
         self._stall_seconds = stall_seconds
         self._clock = clock
         self._sleep = sleep
+        self._session_factory = session_factory
 
     async def apply(self, backend_id: str, package_ids: Sequence[str], report: Report) -> None:
         packages: List[ModelPackage] = []
@@ -154,6 +172,8 @@ class ModelPackageFetcher:
                         found = await self._expand_mode(backend_id, item, notes)
                     elif item.get("kind") == MODEL_KIND:
                         found = [await self._expand_model(item)]
+                    elif item.get("kind") == LINK_KIND:
+                        found = [self._expand_link(item)]
                     else:
                         raise ValueError(f"unknown item kind '{item.get('kind')}'")
                 except asyncio.CancelledError:
@@ -162,13 +182,16 @@ class ModelPackageFetcher:
                     problems.append(f"{package.name}: {self._describe_item(item)} ({str(exc) or type(exc).__name__})")
                     continue
                 for package_file in found:
-                    files.setdefault(package_file.key, package_file)
+                    if package_file.url or package_file.key not in files:
+                        files[package_file.key] = package_file
         return list(files.values()), problems, notes
 
     @staticmethod
     def _describe_item(item: Dict[str, Any]) -> str:
         if item.get("kind") == MODE_KIND:
             return f"{item.get('preset_id')} / {', '.join(normalize_item(item)['modes'])}"
+        if item.get("kind") == LINK_KIND:
+            return f"link {item.get('filename') or item.get('url')}"
         return f"model {item.get('model_id')}"
 
     async def _expand_mode(self, backend_id: str, item: Dict[str, Any], notes: List[str]) -> List[_PackageFile]:
@@ -205,14 +228,33 @@ class ModelPackageFetcher:
         model = await asyncio.to_thread(self._models.get_by_id, item["model_id"], True, False)
         if model is None:
             raise ValueError("the model no longer exists")
-        bundle_entry = await asyncio.to_thread(
-            resolve_bundle_entry, model, self._models, self._locator, self._digests,
-        )
+        url = item.get("url")
+        try:
+            bundle_entry = await asyncio.to_thread(
+                resolve_bundle_entry, model, self._models, self._locator, self._digests,
+            )
+        except ModelBundleResolutionError:
+            if not url:
+                raise
+            bundle_entry = None
         return _PackageFile(
             model_type=model.model_type or "",
             filename=model.filename,
             display_name=model.filename,
             bundle_entry=bundle_entry,
+            url=url,
+            sha256=getattr(model, "sha256", None) if url else None,
+        )
+
+    @staticmethod
+    def _expand_link(item: Dict[str, Any]) -> _PackageFile:
+        filename = item.get("filename") or ""
+        return _PackageFile(
+            model_type=item["model_type"],
+            filename=filename,
+            display_name=filename or _link_label(item["url"]),
+            url=item["url"],
+            sha256=item.get("sha256"),
         )
 
     async def _still_missing(self, files: List[_PackageFile], transport: Any) -> List[_PackageFile]:
@@ -226,6 +268,8 @@ class ModelPackageFetcher:
         ]
 
     async def _obtain(self, backend_id: str, package_file: _PackageFile, transport: Any, registry: Any) -> Optional[str]:
+        if package_file.url:
+            return await self._download_link(backend_id, package_file, registry)
         if package_file.bundle_entry is not None:
             return await self._push_or_fetch(backend_id, package_file, package_file.bundle_entry, transport)
         return await self._download_with_fallback(backend_id, package_file, transport, registry)
@@ -254,6 +298,74 @@ class ModelPackageFetcher:
         if bundle_entry is None:
             return f"{package_file.display_name}: {reason}{self._credential_hint(registry, source, reason)}"
         return await self._push_or_fetch(backend_id, package_file, bundle_entry, transport)
+
+    async def _download_link(self, backend_id: str, package_file: _PackageFile, registry: Any) -> Optional[str]:
+        url = package_file.url
+        provider_id = self._provider_id(registry, url)
+        try:
+            filename = package_file.filename or await self._link_filename(url, registry)
+            source = PlanSource({
+                "filename": filename,
+                "model_type": package_file.model_type,
+                "sha256": package_file.sha256,
+                "provider_hint": {"source": provider_id} if provider_id else {},
+            })
+            await self._download(backend_id, source, url)
+            return None
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            reason = str(exc) or type(exc).__name__
+            hint = self._credential_hint(registry, PlanSource({"provider_hint": {"source": provider_id}}), reason)
+            return f"{package_file.display_name}: {reason}{hint}"
+
+    @staticmethod
+    def _provider_id(registry: Any, url: str) -> Optional[str]:
+        if registry is None:
+            return None
+        try:
+            provider = registry.find_provider_for_url(url)
+            return provider.provider_id if provider else None
+        except Exception:
+            return None
+
+    async def _link_filename(self, url: str, registry: Any) -> str:
+        named = extract_filename_from_url(url)
+        if named:
+            return named
+        async with self._session_factory() as session:
+            provider = self._provider_for(registry, url)
+            if provider is not None:
+                try:
+                    named = derived_download_name(await provider.resolve_download_filename(session, url))
+                except Exception as exc:
+                    logger.warning(f"[MODEL_PACKAGES] Provider file name lookup failed for {url}: {exc}")
+                if named:
+                    return named
+            named = await self._head_filename(session, url)
+        if named:
+            return named
+        raise ValueError("the file name could not be read from this link, so add one")
+
+    @staticmethod
+    def _provider_for(registry: Any, url: str) -> Any:
+        if registry is None:
+            return None
+        try:
+            return registry.find_provider_for_url(url)
+        except Exception:
+            return None
+
+    @staticmethod
+    async def _head_filename(session: Any, url: str) -> Optional[str]:
+        try:
+            async with session.head(url, allow_redirects=True) as response:
+                header = response.headers.get("Content-Disposition", "")
+                named = derived_download_name(extract_filename_from_content_disposition(header))
+                return named or extract_filename_from_url(str(response.url))
+        except Exception as exc:
+            logger.warning(f"[MODEL_PACKAGES] Reading the file name from {url} failed: {exc}")
+            return None
 
     async def _host_entry(self, package_file: _PackageFile) -> Any:
         try:
@@ -315,6 +427,12 @@ class ModelPackageFetcher:
         if info:
             return f" - add your {info['name']} API key in Administration -> Plugins -> {info['name']}"
         return " - add an API key for this download's provider in Administration -> Plugins"
+
+
+def _link_label(url: str) -> str:
+    parsed = urlparse(url)
+    tail = parsed.path.rstrip("/").rsplit("/", 1)[-1]
+    return f"{parsed.hostname or url}/{tail}" if tail else (parsed.hostname or url)
 
 
 def _discard(_output: Any) -> None:

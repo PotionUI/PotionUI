@@ -11,6 +11,18 @@ export interface ItemLabelContext {
 	modeLabels: Record<string, Record<string, string>>;
 	modelNames: Record<string, string>;
 	modelTypes: Record<string, string>;
+	typeLabels?: Record<string, string>;
+}
+
+export type ModeItem = Extract<ModelPackageItem, { kind: 'mode' }>;
+export type ModelItem = Extract<ModelPackageItem, { kind: 'model' }>;
+export type LinkItem = Extract<ModelPackageItem, { kind: 'link' }>;
+
+export interface LinkForm {
+	url: string;
+	modelType: string;
+	filename: string;
+	sha256: string;
 }
 
 export interface ItemLabel {
@@ -27,7 +39,89 @@ export function draftFromPackage(pkg: ModelPackage): ModelPackageDraft {
 }
 
 export function packageItemKey(item: ModelPackageItem): string {
-	return item.kind === 'mode' ? `mode:${item.preset_id}` : `model:${item.model_id}`;
+	if (item.kind === 'mode') return `mode:${item.preset_id}`;
+	if (item.kind === 'model') return `model:${item.model_id}`;
+	return `link:${item.model_type}:${(item.filename || item.url).toLowerCase()}`;
+}
+
+export function modeItems(items: readonly ModelPackageItem[]): ModeItem[] {
+	return items.filter((item): item is ModeItem => item.kind === 'mode');
+}
+
+export function modelItems(items: readonly ModelPackageItem[]): ModelItem[] {
+	return items.filter((item): item is ModelItem => item.kind === 'model');
+}
+
+export function linkItems(items: readonly ModelPackageItem[]): LinkItem[] {
+	return items.filter((item): item is LinkItem => item.kind === 'link');
+}
+
+export function packageSummary(items: readonly ModelPackageItem[]): string {
+	const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+	return [
+		count(modeItems(items).length, 'preset', 'presets'),
+		count(modelItems(items).length, 'model', 'models'),
+		count(linkItems(items).length, 'link', 'links')
+	].join(' · ');
+}
+
+export function linkHost(url: string): string {
+	try {
+		return new URL(url).hostname;
+	} catch {
+		return url;
+	}
+}
+
+export function linkHostAndTail(url: string): string {
+	try {
+		const parsed = new URL(url);
+		const tail = parsed.pathname.split('/').filter(Boolean).pop() ?? '';
+		return tail ? `${parsed.hostname}/${tail}` : parsed.hostname;
+	} catch {
+		return url;
+	}
+}
+
+export function isHttpUrl(value: string): boolean {
+	try {
+		const parsed = new URL(value.trim());
+		return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+	} catch {
+		return false;
+	}
+}
+
+export function emptyLinkForm(): LinkForm {
+	return { url: '', modelType: '', filename: '', sha256: '' };
+}
+
+export function canAddLink(form: LinkForm): boolean {
+	return isHttpUrl(form.url) && form.modelType !== '';
+}
+
+export function buildLinkItem(form: LinkForm): LinkItem {
+	const filename = form.filename.trim();
+	const sha256 = form.sha256.trim().toLowerCase();
+	return {
+		kind: 'link',
+		url: form.url.trim(),
+		model_type: form.modelType,
+		...(filename ? { filename } : {}),
+		...(sha256 ? { sha256 } : {})
+	};
+}
+
+export function setModelLink(items: ModelPackageItem[], modelId: string, url: string): ModelPackageItem[] {
+	const trimmed = url.trim();
+	return items.map((item) => {
+		if (item.kind !== 'model' || item.model_id !== modelId) return item;
+		return trimmed ? { kind: 'model', model_id: modelId, url: trimmed } : { kind: 'model', model_id: modelId };
+	});
+}
+
+export function isDraftChanged(draft: ModelPackageDraft, baseline: ModelPackageDraft): boolean {
+	return JSON.stringify(buildPackagePayload(draft)) !== JSON.stringify(buildPackagePayload(baseline));
 }
 
 export function addPackageItem(items: ModelPackageItem[], item: ModelPackageItem): ModelPackageItem[] {
@@ -61,6 +155,13 @@ export function describePackageItem(item: ModelPackageItem, context: ItemLabelCo
 			detail: everyMode ? 'all modes' : item.modes.map((mode) => labels?.[mode] || mode).join(', ')
 		};
 	}
+	if (item.kind === 'link') {
+		const typeLabel = context.typeLabels?.[item.model_type] || item.model_type;
+		return {
+			title: item.filename || linkHostAndTail(item.url),
+			detail: item.filename ? `${typeLabel} · ${linkHost(item.url)}` : typeLabel
+		};
+	}
 	return { title: context.modelNames[item.model_id] || 'Library model', detail: context.modelTypes[item.model_id] || 'Model' };
 }
 
@@ -74,7 +175,8 @@ export function buildPackagePayload(draft: ModelPackageDraft): ModelPackageInput
 }
 
 export function canSavePackage(draft: ModelPackageDraft): boolean {
-	return draft.name.trim() !== '' && draft.items.length > 0;
+	const linksValid = draft.items.every((item) => item.kind === 'mode' || !item.url || isHttpUrl(item.url));
+	return draft.name.trim() !== '' && draft.items.length > 0 && linksValid;
 }
 
 export function packageItemCountLabel(count: number): string {

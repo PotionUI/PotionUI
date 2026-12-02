@@ -1,8 +1,15 @@
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
+from src.features.downloads.exceptions import UnsafeFilenameException
+from src.features.downloads.utils import safe_download_name
 from src.features.model_packages.dto import ModelPackageRequest
-from src.features.model_packages.records import MODE_KIND, MODEL_KIND, ModelPackage, merge_items
+from src.features.model_packages.records import LINK_KIND, MODE_KIND, MODEL_KIND, ModelPackage, merge_items
 from src.features.model_packages.repository import ModelPackageNameTaken, ModelPackageRepository
+from src.platform.filesystem.model_types import is_model_type
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class ModelPackageNotFound(LookupError):
@@ -50,13 +57,39 @@ class ModelPackageManager:
             raise ModelPackageNotFound(f"No model package with id '{package_id}'")
 
     def _checked_items(self, request: ModelPackageRequest) -> List[Dict[str, Any]]:
-        items = merge_items([item.model_dump() for item in request.items])
+        items = merge_items([item.model_dump(exclude_none=True) for item in request.items])
         for data in items:
             if data["kind"] == MODE_KIND:
                 self._check_modes(data["preset_id"], data["modes"])
             elif data["kind"] == MODEL_KIND:
                 self._check_model(data["model_id"])
+                if "url" in data:
+                    self._check_url(data["url"])
+            elif data["kind"] == LINK_KIND:
+                self._check_link(data)
         return items
+
+    def _check_link(self, data: Dict[str, Any]) -> None:
+        self._check_url(data["url"])
+        if not is_model_type(data["model_type"]):
+            raise ModelPackageInvalid(f"'{data['model_type']}' is not a model type")
+        filename = data.get("filename")
+        if filename:
+            try:
+                safe_download_name(filename)
+            except UnsafeFilenameException as exc:
+                raise ModelPackageInvalid(f"'{filename}' is not a usable file name") from exc
+        sha256 = data.get("sha256")
+        if sha256:
+            data["sha256"] = sha256.lower()
+            if not _SHA256.match(data["sha256"]):
+                raise ModelPackageInvalid("The SHA-256 must be 64 hexadecimal characters")
+
+    @staticmethod
+    def _check_url(url: Optional[str]) -> None:
+        parsed = urlparse(url or "")
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ModelPackageInvalid(f"'{url}' is not an http or https link")
 
     def _check_modes(self, preset_id: str, modes: List[str]) -> None:
         plan = self._planner.slot_plan(preset_id)

@@ -1986,7 +1986,7 @@ JSON body, `ModelPackageRequest`:
 
 - `name` (string, required)
 - `description` (string, optional, default '')
-- `items` (array of ModePackageItem or ModelPackageItem, optional)
+- `items` (array of ModePackageItem or ModelPackageItem or LinkPackageItem, optional)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
@@ -2004,7 +2004,7 @@ JSON body, `ModelPackageRequest`:
 
 - `name` (string, required)
 - `description` (string, optional, default '')
-- `items` (array of ModePackageItem or ModelPackageItem, optional)
+- `items` (array of ModePackageItem or ModelPackageItem or LinkPackageItem, optional)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 

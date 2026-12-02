@@ -210,3 +210,53 @@ def test_a_mode_item_without_any_mode_is_rejected():
 
     for item in ({"kind": "mode", "preset_id": "flux/dev", "modes": []}, {"kind": "mode", "preset_id": "flux/dev", "modes": [""]}):
         assert client.post("/api/admin/model-packages", json={**GOOD, "items": [item]}).status_code == 422
+
+
+def _post(items):
+    return _admin_client().post("/api/admin/model-packages", json={"name": "Links", "items": items})
+
+
+def test_a_link_item_is_stored_with_its_type_name_and_lowercased_digest():
+    link = {
+        "kind": "link", "url": " https://files.example/vae.safetensors ", "model_type": "vae",
+        "filename": "custom-vae.safetensors", "sha256": "A" * 64,
+    }
+
+    created = _post([link]).json()["data"]
+
+    assert created["items"] == [{
+        "kind": "link", "url": "https://files.example/vae.safetensors", "model_type": "vae",
+        "filename": "custom-vae.safetensors", "sha256": "a" * 64,
+    }]
+
+
+def test_a_link_without_a_name_or_digest_stores_neither():
+    created = _post([{"kind": "link", "url": "https://x.example/f", "model_type": "lora", "filename": " ", "sha256": ""}])
+
+    assert created.json()["data"]["items"] == [{"kind": "link", "url": "https://x.example/f", "model_type": "lora"}]
+
+
+@pytest.mark.parametrize("link,fragment", [
+    ({"url": "ftp://x.example/a.safetensors", "model_type": "vae"}, "http or https"),
+    ({"url": "file:///etc/passwd", "model_type": "vae"}, "http or https"),
+    ({"url": "https://x.example/a", "model_type": "not_a_type"}, "not a model type"),
+    ({"url": "https://x.example/a", "model_type": "vae", "filename": "../evil.safetensors"}, "not a usable file name"),
+    ({"url": "https://x.example/a", "model_type": "vae", "filename": "a/b.safetensors"}, "not a usable file name"),
+    ({"url": "https://x.example/a", "model_type": "vae", "filename": "..\\evil.safetensors"}, "not a usable file name"),
+    ({"url": "https://x.example/a", "model_type": "vae", "sha256": "abc"}, "64 hexadecimal"),
+])
+def test_bad_links_are_refused(link, fragment):
+    response = _post([{"kind": "link", **link}])
+
+    assert response.status_code == 422
+    assert fragment in response.json()["detail"]["message"]
+
+
+def test_a_model_item_takes_an_optional_link_and_refuses_a_bad_one():
+    ok = _post([{"kind": "model", "model_id": "m-1", "url": "https://x.example/m.safetensors"}])
+    bad = _post([{"kind": "model", "model_id": "m-1", "url": "gopher://x"}])
+    plain = _post([{"kind": "model", "model_id": "m-1", "url": ""}])
+
+    assert ok.json()["data"]["items"] == [{"kind": "model", "model_id": "m-1", "url": "https://x.example/m.safetensors"}]
+    assert bad.status_code == 422
+    assert plain.json()["data"]["items"] == [{"kind": "model", "model_id": "m-1"}]

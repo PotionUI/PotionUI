@@ -59,6 +59,21 @@ export function writeBackendsSection(url: URL, section: BackendLibrarySection): 
 	const next = new URL(url);
 	if (section === 'all') next.searchParams.delete(SECTION_PARAM);
 	else next.searchParams.set(SECTION_PARAM, section);
+	next.searchParams.delete(PACKAGE_PARAM);
+	return next;
+}
+
+const PACKAGE_PARAM = 'package';
+export const NEW_PACKAGE_ID = 'new';
+
+export function readPackageParam(searchParams: URLSearchParams): string | null {
+	return searchParams.get(PACKAGE_PARAM) || null;
+}
+
+export function writePackageParam(url: URL, packageId: string | null): URL {
+	const next = new URL(url);
+	if (packageId) next.searchParams.set(PACKAGE_PARAM, packageId);
+	else next.searchParams.delete(PACKAGE_PARAM);
 	return next;
 }
 

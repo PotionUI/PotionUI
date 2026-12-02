@@ -18,8 +18,12 @@
 		setDefaultBackend,
 		testBackend,
 		listProvisionedCompute,
+		getComputeSpend,
 	getComputeProviders
 	} from '$lib/services/admin-api';
+	import { createVisiblePoll } from '$lib/utils/visiblePoll';
+	import { costCell, shortGpuName, spendStrip, type SpendTotals } from './computeCost';
+	import ComputeSpendStrip from './ComputeSpendStrip.svelte';
 	import { toasts } from '$lib/stores/toast';
 	import { confirmDialog } from '$lib/stores/confirm';
 	import { adminWebSocket } from '$lib/services/adminWebsocket';
@@ -108,6 +112,10 @@
 	let backends = $state<Backend[]>([]);
 	let backendsHealth = $state<BackendHealth[]>([]);
 	let computeByBackend = $state<Record<string, ProvisionedCompute>>({});
+	let spendTotals = $state<SpendTotals | null>(null);
+	let clockNow = $state(Date.now());
+	const SPEND_POLL_MS = 60000;
+	const CLOCK_TICK_MS = 20000;
 	let computeBusyId = $state<string | null>(null);
 	let computePending = $state<{ kind: ComputeActionKind; row: ProvisionedCompute } | null>(null);
 	let cloneTarget = $state<ProvisionedCompute | null>(null);
@@ -325,6 +333,41 @@
 	onMount(loadCompute);
 	onMount(loadRentProviders);
 
+	const spendPoll = createVisiblePoll(loadSpend, SPEND_POLL_MS);
+	const clockPoll = createVisiblePoll(() => {
+		clockNow = Date.now();
+	}, CLOCK_TICK_MS);
+	onMount(() => {
+		void loadSpend();
+		spendPoll.start();
+		clockPoll.start();
+	});
+	onDestroy(() => {
+		spendPoll.stop();
+		clockPoll.stop();
+	});
+
+	async function loadSpend() {
+		try {
+			const response = await getComputeSpend();
+			if (response.success && response.data) spendTotals = response.data;
+		} catch (e: unknown) {
+			logger.warn('Failed to load compute spend:', getErrorMessage(e));
+		}
+	}
+
+	function providerLabelFor(providerId: string): string {
+		return rentProviders?.find((provider) => provider.provider_id === providerId)?.label ?? providerId;
+	}
+
+	function computeSubtitle(compute: ProvisionedCompute): string {
+		const gpu = shortGpuName(compute.gpu_type_id);
+		const provider = providerLabelFor(compute.provider_id);
+		return gpu ? `${gpu} · ${provider}` : provider;
+	}
+
+	let strip = $derived(spendStrip(Object.values(computeByBackend), spendTotals));
+
 	async function loadRentProviders() {
 		try {
 			const response = await getComputeProviders();
@@ -477,6 +520,7 @@
 		}
 		loadBackends();
 		loadBackendsHealth();
+		void loadSpend();
 	});
 	onDestroy(unsubscribeComputeRemoved);
 
@@ -854,7 +898,8 @@
 		{ key: 'hostPort', label: 'Host:port', width: '88px', mono: true, priority: 1, accessor: hostPortLabel },
 		{ key: 'health', label: 'Health', width: '74px', cell: healthCell },
 		{ key: 'enabled', label: 'Enabled', width: '76px', priority: 1, cell: enabledCell },
-		{ key: 'compute', label: 'Compute', width: '104px', priority: 1, cell: computeCell },
+		{ key: 'compute', label: 'Compute', width: 'minmax(150px,1.4fr)', priority: 1, cell: computeCell },
+		{ key: 'cost', label: 'Cost', width: 'minmax(104px,1fr)', priority: 1, cell: costCellView },
 		{ key: 'actions', label: '', width: '140px', align: 'right', cell: rowActions }
 	]);
 </script>
@@ -895,7 +940,25 @@
 {#snippet computeCell(backend: Backend)}
 	{@const compute = computeByBackend[backend.id]}
 	{#if compute}
-		<Badge variant={statusVariant(compute.status)} size="sm" dot class="uppercase">{compute.status}</Badge>
+		<div class="min-w-0">
+			<Badge variant={statusVariant(compute.status)} size="sm" dot class="uppercase">{compute.status}</Badge>
+			<div class="mt-1 truncate text-xs text-fg-subtle">{computeSubtitle(compute)}</div>
+		</div>
+	{:else}
+		<span class="text-fg-subtle">—</span>
+	{/if}
+{/snippet}
+
+{#snippet costCellView(backend: Backend)}
+	{@const compute = computeByBackend[backend.id]}
+	{@const cell = compute ? costCell(compute, clockNow) : null}
+	{#if cell && (cell.primary || cell.secondary)}
+		<div class="min-w-0">
+			<div class="truncate font-mono text-sm font-semibold tabular-nums text-fg">{cell.primary ?? '—'}</div>
+			{#if cell.secondary}
+				<div class="mt-1 truncate text-xs text-fg-subtle">{cell.secondary}</div>
+			{/if}
+		</div>
 	{:else}
 		<span class="text-fg-subtle">—</span>
 	{/if}
@@ -907,6 +970,20 @@
 		<StatusCell tone={healthStatusCellTone(healthStatusFor(backend))} label={healthLabelFor(backend)} />
 		<span class="font-mono text-2xs text-fg-subtle">{formatEngineName(backend.engine)}</span>
 	</div>
+	{@const compute = computeByBackend[backend.id]}
+	{#if compute}
+		{@const cell = costCell(compute, clockNow)}
+		<div class="mt-2 flex items-center gap-2 min-w-0">
+			<Badge variant={statusVariant(compute.status)} size="sm" dot class="uppercase">{compute.status}</Badge>
+			<span class="truncate text-xs text-fg-subtle">{computeSubtitle(compute)}</span>
+		</div>
+		{#if cell.primary || cell.secondary}
+			<div class="mt-1 flex items-center gap-2 min-w-0">
+				<span class="font-mono text-sm font-semibold tabular-nums text-fg">{cell.primary ?? '—'}</span>
+				{#if cell.secondary}<span class="truncate text-xs text-fg-subtle">{cell.secondary}</span>{/if}
+			</div>
+		{/if}
+	{/if}
 	<div class="mt-2">
 		{@render rowActions(backend)}
 	</div>
@@ -1317,6 +1394,10 @@
 				<Alert variant="danger" icon title="Error">
 					{loadError}
 				</Alert>
+			{/if}
+
+			{#if strip}
+				<ComputeSpendStrip {strip} />
 			{/if}
 
 			<DataTable

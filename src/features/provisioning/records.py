@@ -1,8 +1,9 @@
 import json
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from src.features.provisioning.billing import accrued_between, billing_rate, parse_moment
 from src.platform.database.rows import dt_column, dt_iso, json_column, row_get
 
 
@@ -28,6 +29,15 @@ class ProvisionedCompute:
     updated_at: Optional[datetime] = None
     submitted_values: Dict[str, Any] = field(default_factory=dict)
     package_ids: List[str] = field(default_factory=list)
+    price_per_hour: Optional[float] = None
+    stopped_price_per_hour: Optional[float] = None
+    started_at: Optional[datetime] = None
+    billed_since: Optional[datetime] = None
+    accrued_cost: float = 0.0
+    idle_stop_minutes: Optional[int] = None
+    idle_since: Optional[datetime] = None
+    idle_stop_at: Optional[datetime] = None
+    package_progress: Optional[Dict[str, Any]] = None
 
     @classmethod
     def from_row(cls, row) -> "ProvisionedCompute":
@@ -51,9 +61,26 @@ class ProvisionedCompute:
             updated_at=dt_column(row_get(row, "updated_at")),
             submitted_values=json.loads(raw_values) if raw_values else {},
             package_ids=json_column(row_get(row, "package_ids"), []),
+            price_per_hour=row_get(row, "price_per_hour"),
+            stopped_price_per_hour=row_get(row, "stopped_price_per_hour"),
+            started_at=parse_moment(row_get(row, "started_at")),
+            billed_since=parse_moment(row_get(row, "billed_since")),
+            accrued_cost=float(row_get(row, "accrued_cost") or 0.0),
+            idle_stop_minutes=row_get(row, "idle_stop_minutes"),
+            idle_since=parse_moment(row_get(row, "idle_since")),
+            idle_stop_at=parse_moment(row_get(row, "idle_stop_at")),
+            package_progress=json_column(row_get(row, "package_progress"), None),
         )
 
+    def current_rate(self) -> float:
+        return billing_rate(self.status, bool(self.handle), self.price_per_hour, self.stopped_price_per_hour)
+
+    def accrued_cost_at(self, now: datetime) -> float:
+        return self.accrued_cost + accrued_between(self.current_rate(), self.billed_since, now)
+
     def to_dict(self) -> dict:
+        now = datetime.now(timezone.utc)
+        priced = self.price_per_hour is not None or self.stopped_price_per_hour is not None
         return {
             "id": self.id,
             "provider_id": self.provider_id,
@@ -73,4 +100,14 @@ class ProvisionedCompute:
             "package_ids": list(self.package_ids),
             "rental_type": self.submitted_values.get("rental_type"),
             "bid_price": self.submitted_values.get("bid_price"),
+            "price_per_hour": self.price_per_hour,
+            "stopped_price_per_hour": self.stopped_price_per_hour,
+            "billing_rate": self.current_rate() if priced else None,
+            "started_at": dt_iso(self.started_at),
+            "billed_since": dt_iso(self.billed_since),
+            "accrued_cost": self.accrued_cost_at(now) if priced else None,
+            "idle_stop_minutes": self.idle_stop_minutes,
+            "idle_since": dt_iso(self.idle_since),
+            "idle_stop_at": dt_iso(self.idle_stop_at),
+            "package_progress": self.package_progress,
         }

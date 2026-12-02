@@ -39,7 +39,10 @@ from src.features.provisioning.contracts import (
     STAGE_PREPARING,
     ComputeCapacityError,
     ComputeFieldDescriptorV1,
+    ComputeFieldOptionV1,
     ComputeProvisioner,
+    ComputeProvisionerError,
+    ConnectionTestResult,
     ProgressReporter,
     ProvisionProgress,
     ProvisionRequest,
@@ -115,6 +118,10 @@ class ComputeBidNotSupportedError(ValueError):
     pass
 
 
+class ConnectionTestNotSupportedError(ValueError):
+    pass
+
+
 class ComputeNotStartableError(ValueError):
     """Raised when `start_compute` is asked to start a row that is not in one
     of `STARTABLE_STATES` (already running, still being brought up, gone on
@@ -180,6 +187,25 @@ async def broadcast_compute_status(hub, row: ProvisionedCompute) -> None:
         await hub.broadcast({"type": COMPUTE_STATUS_MESSAGE_TYPE, "row": row.to_dict()})
     except Exception as exc:
         logger.warning("Failed to broadcast %s for row %s: %s", COMPUTE_STATUS_MESSAGE_TYPE, row.id, exc)
+
+
+def record_reported_billing(repository: ProvisionedComputeRepository, row_id: str, status) -> None:
+    repository.update_billing(
+        row_id,
+        price_per_hour=status.price_per_hour,
+        stopped_price_per_hour=status.stopped_price_per_hour,
+        started_at=status.started_at,
+    )
+
+
+async def set_idle_stop(
+    repository: ProvisionedComputeRepository, hub, row_id: str, minutes: Optional[int]
+) -> ProvisionedCompute:
+    _get_row(repository, row_id)
+    repository.set_idle_stop_minutes(row_id, minutes)
+    row = _get_row(repository, row_id)
+    await broadcast_compute_status(hub, row)
+    return row
 
 
 async def broadcast_compute_removed(hub, row: ProvisionedCompute) -> None:
@@ -391,6 +417,12 @@ class ComputeProvisioningJobs:
             return
         self._repository.update_handle(row_id, result.handle, result.resource_ref)
         self._repository.merge_submitted_values(row_id, result.values)
+        self._repository.update_billing(
+            row_id,
+            price_per_hour=result.price_per_hour,
+            stopped_price_per_hour=result.stopped_price_per_hour,
+            started_at=result.started_at,
+        )
 
         backend = self._backend_registry.backend_config_store.get_backend(row.backend_id) if row.backend_id else None
         if backend is None:
@@ -431,8 +463,18 @@ class ComputeProvisioningJobs:
         async def report(message: str) -> None:
             await self._report(row_id, ProvisionProgress(STAGE_MODEL_PACKAGES, message))
 
+        async def progress(snapshot: Dict[str, Any]) -> None:
+            try:
+                self._repository.set_package_progress(row_id, snapshot)
+            except Exception as exc:
+                logger.warning("Failed to record package progress for row %s: %s", row_id, exc)
+                return
+            row = self._repository.get_by_id(row_id)
+            if row is not None:
+                await broadcast_compute_status(self._hub, row)
+
         try:
-            await self._package_fetcher.apply(backend_id, package_ids, report)
+            await self._package_fetcher.apply(backend_id, package_ids, report, progress=progress)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -444,6 +486,24 @@ class ComputeProvisioningJobs:
         row = self._repository.get_by_id(row_id)
         if row is not None:
             await broadcast_compute_status(self._hub, row)
+
+
+async def check_connection(registry: ComputeProvisionerRegistry, provider_id: str) -> ConnectionTestResult:
+    provisioner = _get_provisioner(registry, provider_id)
+    if not provisioner.supports_connection_test:
+        raise ConnectionTestNotSupportedError(
+            f"Provider '{provider_id}' does not support testing the connection"
+        )
+    try:
+        return await provisioner.test_connection()
+    except ComputeProvisionerError as e:
+        return ConnectionTestResult(ok=False, summary=str(e))
+
+
+async def setting_options(
+    registry: ComputeProvisionerRegistry, provider_id: str, name: str
+) -> List[ComputeFieldOptionV1]:
+    return await _get_provisioner(registry, provider_id).setting_options(name)
 
 
 def list_providers(registry: ComputeProvisionerRegistry) -> List[ComputeProvisioner]:
@@ -470,6 +530,7 @@ async def provision_compute(
     profile_name: Optional[str] = None,
     created_by: Optional[str] = None,
     package_ids: Optional[List[str]] = None,
+    idle_stop_minutes: Optional[int] = None,
 ) -> ProvisionedCompute:
     """Start filling an existing `native.remote` backend (`backend_id`)
     through `provider_id`: validate `values` against the provider's own field
@@ -528,6 +589,7 @@ async def provision_compute(
         created_by=created_by,
         submitted_values=dict(values),
         package_ids=list(package_ids or []),
+        idle_stop_minutes=idle_stop_minutes,
     )
     jobs.start(row.id, provisioner, ProvisionRequest(profile_name=resolved_profile_name, values=values))
     return row
@@ -605,6 +667,7 @@ async def clone_compute(
         values=values,
         created_by=created_by,
         package_ids=list(source.package_ids),
+        idle_stop_minutes=source.idle_stop_minutes,
     )
 
 
@@ -619,6 +682,7 @@ async def _create_backend_and_provision(
     values: Dict[str, Any],
     created_by: Optional[str],
     package_ids: Optional[List[str]] = None,
+    idle_stop_minutes: Optional[int] = None,
 ) -> ProvisionedCompute:
     created = await backend_lifecycle.create_backend(backend_registry, backend_data)
     try:
@@ -632,6 +696,7 @@ async def _create_backend_and_provision(
             values=values,
             created_by=created_by,
             package_ids=package_ids,
+            idle_stop_minutes=idle_stop_minutes,
         )
     except (Exception, asyncio.CancelledError):
         await backend_lifecycle.delete_backend(backend_registry, created.id)
@@ -649,6 +714,7 @@ async def rent_compute(
     name: Optional[str] = None,
     created_by: Optional[str] = None,
     package_ids: Optional[List[str]] = None,
+    idle_stop_minutes: Optional[int] = None,
 ) -> ProvisionedCompute:
     provisioner = _get_provisioner(registry, provider_id)
     taken = _taken_names(repository, backend_registry)
@@ -677,6 +743,7 @@ async def rent_compute(
         values=values,
         created_by=created_by,
         package_ids=package_ids,
+        idle_stop_minutes=idle_stop_minutes,
     )
 
 
@@ -696,6 +763,7 @@ async def refresh_status(
     provisioner = _get_provisioner(registry, row.provider_id)
     previous_state = row.status
     status = await provisioner.status(row.handle)
+    record_reported_billing(repository, row_id, status)
     repository.update_status(row_id, status.state, detail=status.detail, checked_at=_now())
     if backend_registry is not None:
         await follow_backend_to_state(backend_registry, row.backend_id, previous_state, status.state)

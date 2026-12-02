@@ -64,7 +64,7 @@ import from those — the names are identical, so it is purely a matter of taste
 | **Presets** — finding a preset, starting a generation | `.presets` | `PresetCollaborators`, `preset_operations`, `FilePresetRepository`, `GenerationRequest`, `PromptPair`, `PresetMedia`, `GalleryItem`, `lint_preset_dir`, `PRESET_MEDIA_MAX_BYTES` and `PRESET_COVER_VIDEO_MAX_BYTES` (the byte budgets the preset linter warns above for any preset media file and for a video cover), `downscale_and_save_webp`, `preset_template(preset_id)` (a deep copy of a loaded preset as its loader built it, a `PresetTemplate` whose fields follow the loader and are not yet a stable contract, or `None`), `resolve_preset_path(preset_id, reference)` (a path the preset names, with its `{{ paths.preset }}` and `{{ paths._shared }}` variables filled and resolved; `None` unless it stays inside the preset's folder or the shared presets folder), `preset_install_state(preset_id)` (a `PresetInstallState`: whether the preset is `installed` and `assigned` to anyone), `describe_preset` (a loaded preset's name, `vars` and modes, each with its default form and every form's fields as `type` + `required` + `multi`, and its `engine`, `category` and `requires`; `None` when no preset with that id is loaded, installed or not), `list_presets(user)` (a `PresetDescription` of each installed preset the user may run, the only one of these preset reads scoped to a user: `describe_preset`, `preset_template`, `resolve_preset_path` and `preset_install_state` take no user; see [Reading presets](#reading-presets)), `PresetDescription`, `ModeDescription`, `FieldDescription`, `bind_director_media(request, role, media, segment_id=None, promote=False, *, at=None, capabilities=None, field=None)` (puts a resolved image, from `resolve_media_ref` or `extract_frame`, into the request's Video Director document, keeping the rest of it. A single-shot document takes it as its `first` or `last` frame; with `promote=True` a first frame turns a text-only shot into a start-image shot and a last frame turns a start-image shot into a first-and-last shot. A `director` document takes `first` or `last` on `segment_id`, or a `keyframe` at `at` seconds from the start of that segment, as the preset's director mode allows: see [`media`](video-director.md#media) in docs/video-director.md. Role `reference` adds one media or a list of them (images, videos, audio tracks) to the reference pool of the preset mode, the form field `field` or the first of its `reference_fields`, and with `segment_id` cites them in that segment's prompt: see [`references`](video-director.md#references-segment). `capabilities` defaults to the preset's `vars.video_director` for the request's mode, read from the running application: a `director` document or a `reference` bound before the application has started, such as in a plugin's own unit tests, raises the container's `RuntimeError` unless `capabilities` is given. Raises `DirectorBindingError` with a `code`), `RequirementBackendInfo` (the resolved backend a `RequirementContext` carries: `id`, `engine`, `driver`, `config`) |
 | **Forms** — the field types core ships | `.forms` | `core_field_type_names()` (the names of every core non-container field type, e.g. to validate a `field_type` a form-building tool is handed) |
 | **Generation** — submitting, previewing, following and reading generations | `.generation` | `submit_generation`, `preview_memory`, `cancel_generation`, `generation_state`, `generation_record`, `generation_failure` (administrators only), `generation_active`, `list_generation_files`, `resolve_media_ref`, `get_session`, `get_session_snapshot`, `GenerationRequest`, `MediaRefError`, `SessionNotFoundError`, `IdempotencyKeyConflict`, and the errors `submit_generation` and `preview_memory` let through, to catch by type: `FormBindingError` (a `ValueError`: the form does not bind), `FormNotFoundException` (no form of that name), `NoBackendForEngineError` and `NoEligibleBackendError` (both `RuntimeError`: no backend can run the request) |
-| **Compute** — renting GPU compute for a Remote Native worker | `.compute` | `ComputeProvisioner`, `ComputeProvisionerError`, `ComputeCapacityError`, `ComputeStatus`, `ProvisionRequest`, `ProvisionResult`, `ProvisionProgress`, `ProgressReporter`, `ComputeFieldDescriptorV1`, `ComputeFieldOptionV1`, `ComputeFieldBadgeV1`, `WorkerTls`, `generate_worker_tls`, `worker_ssl_context`, `COMPUTE_STATES`, `STATE_*`, `STAGE_*`, `COMPUTE_HOOKS` |
+| **Compute** — renting GPU compute for a Remote Native worker | `.compute` | `ComputeProvisioner`, `ComputeProvisionerError`, `ComputeCapacityError`, `ComputeStatus`, `ProvisionRequest`, `ProvisionResult`, `ProvisionProgress`, `ProgressReporter`, `ComputeFieldDescriptorV1`, `ComputeFieldOptionV1`, `ComputeFieldBadgeV1`, `ComputeFieldColumnV1`, `ComputeFieldGroupV1`, `WorkerTls`, `generate_worker_tls`, `worker_ssl_context`, `COMPUTE_STATES`, `STATE_*`, `STAGE_*`, `COMPUTE_HOOKS` |
 | **Storage** — keeping data | `.storage` | `db`, `generate_ulid`, `plugin_settings`, `Settings`, `SettingRepository`, `PluginRepository` |
 | **Testing** — running your plugin's tests against a scratch database | `.testing` | `scratch_database(path, *, core_schema=True)` (a new database in the file `path`, created on the spot: `FileExistsError` when the file already exists, `ValueError` for the application's own database file even before it exists; it carries the tables of every core migration, or no table at all with `core_schema=False`, and it is not the application's database until `use_database` makes it so), `use_database(database)` (a `with` block during which `db` and every repository behind this API read and write `database`; the database in place before comes back when the block ends, even when it raises). Both are loaded the first time a test asks for them, never by importing `src.plugin_api`. See [Testing your plugin against a scratch database](#testing-your-plugin-against-a-scratch-database) |
 | **Media** | `.media` | `convert_image_to_base64`, `BackgroundMattingModel`, `probe_video` (a `VideoProbe` from ffprobe, or `None`), `transcode_video(src, dest, TranscodeSpec(...), max_bytes=None)` (ffmpeg re-encode to webm VP9 or mp4 H.264: constant frame rate, even dimensions, no audio unless `keep_audio`; steps down a quality ladder to fit `max_bytes`; raises `VideoTranscodeError`, or `FfmpegUnavailableError` before writing anything when ffmpeg is missing), `find_ffmpeg`, `TranscodeSpec`, `VideoProbe`, `StreamingMp4Writer(out_path, width, height, fps)` (pipes RGB uint8 frames to ffmpeg into a video-only MP4; `write`, `close`, `abort`, or a `with` block; raises `FFmpegNotFoundError` when ffmpeg is missing), `has_audio_stream(path)`, `mux_audio_from_source(video_only, source, out_path)` (video of one file plus audio of another, stream-copied or AAC; returns `False` and leaves no partial file when there is no audio or ffmpeg fails), the frame schedule of frame interpolation, the one `interpolator/rife` uses: `source_per_output(src_fps, factor=2, target_fps=0.0)` (source frames per output frame, an exact `Fraction`: `1/factor`, or `src_fps/target_fps` with both rates as fractions), `output_fps(src_fps, factor=2, target_fps=0.0)`, `output_count(n_source, ratio)` (output frames for `n_source` source frames, the duration kept) and `slot(index, ratio)` (a `Slot`: output frame `index` lies between source frames `left` and `left + 1` at `t` in [0, 1), `t` snapped to 0 within 1e-3), so two interpolators given the same clip place the same frames, NTSC rates on long clips included; `extract_frame(user, ref, at="last", purpose="user_upload")` and `save_user_media(user, path, purpose="user_upload")` (async; one frame of a video the user may see, or a file the plugin wrote, stored as the user's upload and returned as a `StoredMedia`; see [Working with the user's media](#working-with-the-users-media)), `delete_user_media(user, ref)` (async; deletes one of the user's helper files, `purpose="derived_artifact"`), `media_local_path(user, ref)` (the path on this server of the file of a media the user may see, or `None` when the storage keeps it elsewhere), `copy_media_file(user, ref, target)` (streams that file into a file of the plugin), `upload_formats()` (the file extensions the Library takes, by `media_type`), `StoredMedia`, and the media reference names of `.generation`: `resolve_media_ref`, `MediaRefError`, `HistoryMediaRef`, `LibraryMediaRef`, `ResolvedMedia`; and the image models of the application, for images the plugin holds: `image_embedder()` and `embed_images(images)` (SigLIP vectors, L2-normalized), `face_detector()` and `detect_faces(images, min_score=0.5)` (YuNet face boxes with five landmarks), `face_embedder()` and `embed_faces(faces)` (AuraFace identity vectors of faces given with their landmarks; see [Image vectors and faces](#image-vectors-and-faces)) |
@@ -391,6 +391,55 @@ settings:
 
 `href` and `link_label` are optional. `/admin?tab=settings&view=<group>` opens Admin →
 Settings on that group.
+
+### Grouping and richer controls
+
+A settings form with many entries can be organised without changing any stored key. All of
+these keys are optional, and a manifest that uses none of them renders exactly as before.
+
+| Key | On | Effect |
+|---|---|---|
+| `group` | any entry | Entries sharing a `group` render under one heading, in order of first appearance. Entries without one stay in a leading unlabelled block. |
+| `help` | any entry | One short line shown under the label. When it is set, `description` moves into an info tooltip beside the label; without it, `description` shows inline as before. |
+| `unit` | `string`, `number` | A short unit (`GB`, `Mbps`, `$/hr`) shown beside the input. |
+| `widget: chips` | `string` | A comma-separated value rendered as removable chips with a free-text add box. `suggestions` (a list of strings) adds one-click chips. The stored value stays the comma-separated string. |
+| `widget: range` | `number` | A slider. Needs numeric `min` and `max`; `step` is optional. |
+| `widget: live_select` | `string` | A dropdown whose options are fetched from the plugin's compute provisioner. `live_options` names the provisioner's `provider_id`. When the list cannot be loaded the field falls back to a plain text input. |
+| `test_connection` | secret entry | Adds a **Test connection** button under the field and shows the result next to it. The value is the compute provider id. The button is disabled while the key has unsaved changes, because the test uses the saved key. |
+
+An invalid combination (a `range` without `min`/`max`, a `live_select` without `live_options`,
+`test_connection` on a non-secret entry, an unknown `widget`) makes the manifest fail
+validation.
+
+```yaml
+settings:
+  - name: "api_key"
+    type: "string"
+    label: "API Key"
+    group: "Connection"
+    is_secret: true
+    test_connection: "runpod"
+  - name: "gpu_type_id"
+    type: "string"
+    label: "Default GPU"
+    group: "Defaults"
+    widget: "live_select"
+    live_options: "runpod"
+  - name: "allowed_cuda_versions"
+    type: "string"
+    label: "CUDA versions"
+    group: "Placement"
+    widget: "chips"
+    suggestions: ["13.0", "12.9"]
+  - name: "min_reliability"
+    type: "number"
+    label: "Minimum reliability"
+    group: "Machine filters"
+    widget: "range"
+    min: 0
+    max: 1
+    step: 0.01
+```
 
 ## API keys on plugin routes
 
@@ -2978,6 +3027,37 @@ class VastAiComputeProvisioner(ComputeProvisioner):
     async def terminate(self, handle: str) -> None: ...
 ```
 
+### Reporting what a resource costs
+
+Cost is optional and additive. `ProvisionResult` (from `provision()` and `start()`)
+and `ComputeStatus` (from `status()`) each accept three more fields, all `None` by
+default, so a provisioner that reports nothing keeps working and its rows simply
+show no prices:
+
+| Field | Meaning |
+|---|---|
+| `price_per_hour` | what the resource bills per hour while it runs |
+| `stopped_price_per_hour` | what keeps billing while it is stopped or paused (storage) |
+| `started_at` | a timezone-aware `datetime`: when the current run began, as the provider knows it |
+
+Report `price_per_hour` and `started_at` from `status()` as well: core stores whatever
+the provider reports on every heartbeat, so a rate that changes at the provider (or
+a start that happened in its console) is picked up. Core multiplies the rate by the
+elapsed time to accrue each rental's cost; do not report an accrued total yourself.
+
+### Testing the connection and live settings options
+
+A provisioner can opt in to two optional capabilities used by the settings form above:
+
+- `supports_connection_test = True` with `async def test_connection(self) -> ConnectionTestResult`
+  returns `ConnectionTestResult(ok, summary)`, for example `"Connected · balance $12.50 · 1 running"`.
+  Raise `ComputeProvisionerError` for a rejected key; its message is shown as the failed summary.
+  Core exposes it as `POST /api/admin/provisioning/providers/{provider_id}/test-connection`
+  (409 for a provider that does not opt in).
+- `async def setting_options(self, name) -> List[ComputeFieldOptionV1]` returns the live options
+  for a `live_select` setting called `name`; the default returns none. Core exposes it as
+  `GET /api/admin/provisioning/providers/{provider_id}/settings/{name}/options`.
+
 ### The lifecycle core drives
 
 `POST /api/admin/provisioning` validates the form against `describe_fields()`,
@@ -3034,6 +3114,42 @@ A `select` option (`ComputeFieldOptionV1`) takes `value`, `label`, an optional s
 shown as small chips next to the label, such as a VRAM size or a stock level. `tone` is one of
 `neutral`, `success`, `warning`, `danger`, `info` or `signal`; anything else renders as
 `neutral`. Options without badges render as before.
+
+### Offer tables
+
+A `select` field can render as a priced, filterable offer table instead of a dropdown. Set
+`display="offers"` and describe the table:
+
+- `columns`: a list of `ComputeFieldColumnV1(key, label, kind)`. `kind` is one of `text`, `gb`
+  (a number of gigabytes), `money_hr` (dollars per hour, the column the table sorts by first),
+  `stock` (`high`, `medium`, `low` or `out`, drawn as a meter and a word), `chips` (a list of
+  short strings, such as data centers or countries; two show and the rest collapse into
+  "+N"), `percent` (a fraction, `0.989` is "98.9%") and `rate` (megabits per second, shown as
+  Mbps or Gbps). An unknown kind renders as `text`.
+- each option's `cells`: a dict from column `key` to its value. The first column is the row's
+  name (the option's `label` is the fallback), and a missing or `None` cell shows as a dash.
+  `label`, `detail` and `badges` stay as the fallback for clients that do not know offer tables.
+- `groups`: optional `ComputeFieldGroupV1(key, label, detail)` headings, with each option's
+  `group` naming the one it sits under. Order the options in-stock first; rows are sorted by
+  price within a group and the operator can sort by any column. A `stock` column also turns on
+  the "In stock only" switch, and a `gb` column the minimum-VRAM chips.
+
+A `stock` cell of `out` shows the row as out of stock but still selectable. Picking one turns on
+core's "keep trying" fields (see below) and the button reads "Rent when available": the rental
+waits for capacity and nothing bills until the provider places it.
+
+Cells with keys no column names are free for the form's "Your rental" summary. `storage_gb_month`
+(dollars per gigabyte-month) on an offer, or on the selected storage option, prices what keeps
+billing while the machine is stopped, and `size_gb` on a storage option gives an existing
+volume's size.
+
+Other fields take a `group` that decides where the offers form places them: `mode` (a segmented
+control above the table, such as on-demand or interruptible), `filter` (the row above the table:
+a `select` becomes a region-style dropdown, a `boolean` a switch, a `number` a "max" input),
+`storage` (a `select` becomes choice cards, a `number` an input), `summary` (the "Your rental"
+pane, such as a maximum bid) and `advanced` (collapsed). Fields without a `group` render in the
+main flow. Without any `display="offers"` field the form is the plain list of fields it always
+was, and `columns`, `groups`, `cells` and `group` are left out of the response entirely.
 
 ### No capacity and "keep trying"
 

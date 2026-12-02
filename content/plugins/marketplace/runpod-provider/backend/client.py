@@ -67,6 +67,15 @@ class RunPodFeatureUnavailable(Exception):
     pass
 
 
+def _number(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class Pod:
     id: str
@@ -79,6 +88,9 @@ class Pod:
     cost_per_hr: Optional[float]
     network_volume_id: Optional[str]
     global_volume_id: Optional[str] = None
+    last_started_at: Optional[str] = None
+    container_disk_gb: float = 0.0
+    volume_gb: float = 0.0
 
     @classmethod
     def from_api(cls, data: Dict[str, Any]) -> "Pod":
@@ -95,9 +107,12 @@ class Pod:
             public_ip=next((item["ip"] for item in public_ports if item.get("ip")), None),
             port_mappings={str(item["private"]): item["public"] for item in public_ports if "private" in item},
             ports=data.get("ports") or [],
-            cost_per_hr=data.get("cost"),
+            cost_per_hr=_number(data.get("cost")),
             network_volume_id=network_mounts[0].get("volumeId") if network_mounts else None,
             global_volume_id=global_mounts[0].get("volumeId") if global_mounts else None,
+            last_started_at=data.get("startedAt") or None,
+            container_disk_gb=_number(data.get("disk")) or 0.0,
+            volume_gb=_number((mounts.get("persistent") or {}).get("size")) or 0.0,
         )
 
 
@@ -357,6 +372,9 @@ class RunPodClient:
                     raise
                 last_error = RunPodPlacementError(400, exc.message)
         raise last_error or RunPodAPIError(0, "no GPU type given for the pod")
+
+    async def get_balance(self) -> Dict[str, Any]:
+        return await self._request("GET", "/billing/balance")
 
     async def list_pods(self) -> List[Pod]:
         items = await self._list("/pods", "pods")

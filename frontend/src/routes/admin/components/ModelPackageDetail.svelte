@@ -4,8 +4,8 @@
 	import { page } from '$app/stores';
 	import { api } from '$lib/services/api';
 	import { refreshModelTypes } from '$lib/stores/modelTypesLoader';
-	import { createModelPackage, deleteModelPackage, updateModelPackage } from '$lib/services/admin-api';
-	import type { ModelPackage, ModelPackageItem } from '$lib/services/admin-api';
+	import { createModelPackage, deleteModelPackage, getModelPackageSummary, updateModelPackage } from '$lib/services/admin-api';
+	import type { ModelPackage, ModelPackageItem, PackageSummary } from '$lib/services/admin-api';
 	import type { PresetInfo, PresetModeInfo } from '$lib/types/api';
 	import { getApiErrorMessage } from '$lib/utils/logger';
 	import { modelDisplayName } from '$lib/utils/modelDisplay';
@@ -14,11 +14,12 @@
 	import { toasts } from '$lib/stores/toast';
 	import { confirmDialog } from '$lib/stores/confirm';
 	import { Alert, Badge, Button, IconButton, Input, ModelPickTrigger } from '$lib/components/ui';
-	import { DetailBody, DetailHeader, DetailLayout, DetailSection } from '$lib/components/detail';
+	import { DetailBody, DetailHeader, DetailLayout, DetailSection, KVGrid, KVItem } from '$lib/components/detail';
 	import PresetPicker from '$lib/components/preset/PresetPicker.svelte';
 	import PickerSelect from '$lib/components/preset/PickerSelect.svelte';
 	import ModelAssignmentModal from '$lib/components/modals/ModelAssignmentModal.svelte';
 	import { adminSectionIcon } from '../adminSections';
+	import { statusVariant } from './provisionedComputeView';
 	import { writePackageParam } from './backendsUrlState';
 	import {
 		addPackageItem,
@@ -28,6 +29,8 @@
 		canSavePackage,
 		describePackageItem,
 		draftFromPackage,
+		DOWNLOAD_MBPS_FAST,
+		DOWNLOAD_MBPS_SLOW,
 		emptyLinkForm,
 		emptyPackageDraft,
 		isDraftChanged,
@@ -35,9 +38,15 @@
 		linkItems,
 		modeItems,
 		modelItems,
+		formatPackageSize,
+		gpuClassLabel,
+		itemSizesByKey,
+		packageDownloadTime,
 		packageItemKey,
 		packageSummary,
+		sectionSizeTotals,
 		removePackageItem,
+		rentalBackendHref,
 		setModelLink,
 		setPresetModes,
 		type ModelPackageDraft
@@ -79,6 +88,9 @@
 	let linkMore = $state(false);
 	let linkForm = $state(emptyLinkForm());
 
+	let summary = $state<PackageSummary | null>(null);
+	let summaryItems = $state<ModelPackageItem[]>([]);
+
 	let highlightKey = $state('');
 	let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 	let listsEl = $state<HTMLElement | null>(null);
@@ -98,6 +110,11 @@
 	const modes = $derived(modeItems(draft.items));
 	const models = $derived(modelItems(draft.items));
 	const links = $derived(linkItems(draft.items));
+	const itemSizes = $derived(itemSizesByKey(summary ? { items: summaryItems, item_sizes: summary.item_sizes } : null));
+	const modeTotals = $derived(sectionSizeTotals(modes, itemSizes));
+	const modelTotals = $derived(sectionSizeTotals(models, itemSizes));
+	const linkTotals = $derived(sectionSizeTotals(links, itemSizes));
+	const gpuClasses = $derived(Object.keys(summary?.by_gpu ?? {}).sort((a, b) => Number(a) - Number(b)));
 	const allPicked = $derived(pickModes.length > 0 && pickModes.every((mode) => pickSelected.includes(mode.name)));
 	const modeOptions = $derived(pickModes.map((mode) => ({ value: mode.name, label: mode.label || mode.name })));
 	const pickSummary = $derived(
@@ -116,6 +133,7 @@
 	onMount(() => {
 		void loadPresets();
 		void resolveLabels(draft.items);
+		if (pkg) void loadSummary(pkg.id, pkg.items);
 		if (!modelTypesLoaded()) void refreshModelTypes();
 		return () => clearTimeout(highlightTimer);
 	});
@@ -141,6 +159,16 @@
 			if (response.success && response.data) presets = response.data;
 		} catch {
 			presets = [];
+		}
+	}
+
+	async function loadSummary(packageId: string, items: ModelPackageItem[]) {
+		try {
+			const loaded = await getModelPackageSummary(packageId);
+			summary = loaded;
+			summaryItems = items.map((item) => ({ ...item }));
+		} catch {
+			summary = null;
 		}
 	}
 
@@ -270,6 +298,7 @@
 			draft = draftFromPackage(saved);
 			toasts.success('Package saved');
 			onSaved(saved);
+			void loadSummary(saved.id, saved.items);
 		} catch (e: unknown) {
 			saveError = getApiErrorMessage(e, 'Failed to save the package');
 		} finally {
@@ -295,6 +324,11 @@
 		}
 	}
 
+	function rowSize(key: string): string {
+		const size = itemSizes[key];
+		return size ? formatPackageSize(size) : '';
+	}
+
 	function back() {
 		void goto(writePackageParam($page.url, null), { keepFocus: true, noScroll: true });
 	}
@@ -307,7 +341,7 @@
 		backLabel="Model packages"
 		onBack={back}
 	>
-		{#snippet subtitle()}{packageSummary(draft.items)}{/snippet}
+		{#snippet subtitle()}{packageSummary(draft.items)}{#if summary && summary.size_bytes !== null} · {formatPackageSize(summary)}{/if}{/snippet}
 		{#snippet actions()}
 			{#if !dirty && pkg}
 				<span class="text-xs text-fg-subtle">Saved</span>
@@ -343,6 +377,7 @@
 					</DetailSection>
 
 					<DetailSection label="Preset modes" icon="sliders">
+							{#snippet headerExtra()}{#if modeTotals}<span class="font-mono text-xs text-fg-subtle tabular-nums">{formatPackageSize(modeTotals)}</span>{/if}{/snippet}
 						{#if modes.length === 0}
 							<p class="text-xs text-fg-subtle">No presets yet. Each one brings the files its modes need.</p>
 						{:else}
@@ -359,6 +394,7 @@
 												{/each}
 											</span>
 										</span>
+										<span class="font-mono text-xs text-fg-subtle tabular-nums">{rowSize(key)}</span>
 										<IconButton icon="edit" label="Edit modes" size="xs" onclick={() => editModes(item)} />
 										<IconButton icon="close" label="Remove preset" size="xs" onclick={() => removeItem(item)} />
 									</li>
@@ -408,6 +444,7 @@
 					</DetailSection>
 
 					<DetailSection label="Library models" icon="box">
+							{#snippet headerExtra()}{#if modelTotals}<span class="font-mono text-xs text-fg-subtle tabular-nums">{formatPackageSize(modelTotals)}</span>{/if}{/snippet}
 						{#if models.length === 0}
 							<p class="text-xs text-fg-subtle">No library models yet. Add a LoRA, upscaler or any model you own.</p>
 						{:else}
@@ -422,6 +459,7 @@
 												<span class="text-fg-subtle">·</span>
 												<span class="text-fg-muted">{label.detail}</span>
 											</span>
+											<span class="font-mono text-xs text-fg-subtle tabular-nums">{rowSize(key)}</span>
 											<IconButton icon="close" label="Remove model" size="xs" onclick={() => removeItem(item)} />
 										</div>
 										<Input
@@ -455,6 +493,7 @@
 					</DetailSection>
 
 					<DetailSection label="Download links" icon="download">
+							{#snippet headerExtra()}{#if linkTotals}<span class="font-mono text-xs text-fg-subtle tabular-nums">{formatPackageSize(linkTotals)}</span>{/if}{/snippet}
 						{#if links.length === 0}
 							<p class="text-xs text-fg-subtle">No links yet. Add one for a file that is not in your library.</p>
 						{:else}
@@ -468,6 +507,7 @@
 											<span class="text-fg-subtle">·</span>
 											<span class="text-fg-muted">{label.detail}</span>
 										</span>
+										<span class="font-mono text-xs text-fg-subtle tabular-nums">{rowSize(key)}</span>
 										<IconButton icon="close" label="Remove link" size="xs" onclick={() => removeItem(item)} />
 									</li>
 								{/each}
@@ -529,6 +569,48 @@
 						</div>
 					</DetailSection>
 				</div>
+			{/snippet}
+			{#snippet aside()}
+				{#if summary}
+					<DetailSection label="Download">
+						<div class="space-y-3">
+							<div>
+								<div class="font-mono text-xl font-semibold tabular-nums text-fg">{formatPackageSize(summary)}</div>
+								<div class="text-xs text-fg-subtle">in {summary.files} {summary.files === 1 ? 'file' : 'files'}</div>
+							</div>
+							<KVGrid>
+								<KVItem label="At {DOWNLOAD_MBPS_SLOW} Mbps" mono>{packageDownloadTime(summary, DOWNLOAD_MBPS_SLOW) || '—'}</KVItem>
+								<KVItem label="At 1 Gbps" mono>{packageDownloadTime(summary, DOWNLOAD_MBPS_FAST) || '—'}</KVItem>
+								{#each gpuClasses as vram (vram)}
+									<KVItem label={gpuClassLabel(vram)} mono>{formatPackageSize(summary.by_gpu[vram])}</KVItem>
+								{/each}
+							</KVGrid>
+							<p class="text-xs text-fg-subtle">
+								Estimates from the file sizes, not measured speeds. Preset files change with the GPU you rent: smaller GPUs get lighter weights.
+							</p>
+						</div>
+					</DetailSection>
+					<DetailSection label="Used by">
+						{#if summary.used_by.length === 0}
+							<p class="text-xs text-fg-subtle">No rented GPU uses this package yet.</p>
+						{:else}
+							<ul class="space-y-2">
+								{#each summary.used_by as rental (rental.id)}
+									<li class="flex items-center justify-between gap-2">
+										{#if rental.backend_id}
+											<a class="min-w-0 truncate text-sm text-signal hover:underline" href={rentalBackendHref($page.url.pathname, rental.backend_id)}>
+												{rental.backend_id}
+											</a>
+										{:else}
+											<span class="min-w-0 truncate text-sm text-fg-muted">{rental.profile_name}</span>
+										{/if}
+										<Badge variant={statusVariant(rental.status)} size="sm" dot class="uppercase">{rental.status}</Badge>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</DetailSection>
+				{/if}
 			{/snippet}
 		</DetailLayout>
 	</DetailBody>

@@ -15,7 +15,7 @@ from src.platform.security.user import User
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning import operations
 from src.features.provisioning.contracts import ComputeProvisionerError
-from src.features.provisioning.dto import ChangeBidRequest, CloneComputeRequest, ProviderFieldsRequest, ProvisionComputeRequest, RentComputeRequest
+from src.features.provisioning.dto import ChangeBidRequest, CloneComputeRequest, IdleStopRequest, ProviderFieldsRequest, ProvisionComputeRequest, RentComputeRequest
 from src.features.provisioning.operations import (
     BackendAlreadyProvisionedError,
     BackendNotFoundError,
@@ -24,6 +24,7 @@ from src.features.provisioning.operations import (
     ComputeNotCloneableError,
     ComputeNotStartableError,
     ComputeProvisioningJobs,
+    ConnectionTestNotSupportedError,
     InvalidProvisionValuesError,
     NotARemoteBackendError,
     ProvisionedComputeNotFoundError,
@@ -36,8 +37,22 @@ if TYPE_CHECKING:
     from src.bootstrap.container import AppContainer
 
 
+def _option_dict(option) -> dict:
+    data = {
+        "value": option.value,
+        "label": option.label,
+        "detail": option.detail,
+        "badges": [{"label": b.label, "tone": b.tone} for b in option.badges],
+    }
+    if option.cells is not None:
+        data["cells"] = dict(option.cells)
+    if option.group is not None:
+        data["group"] = option.group
+    return data
+
+
 def _field_dict(descriptor) -> dict:
-    return {
+    data = {
         "key": descriptor.key,
         "label": descriptor.label,
         "type": descriptor.type,
@@ -48,16 +63,17 @@ def _field_dict(descriptor) -> dict:
         "visible_when": descriptor.visible_when,
         "min": descriptor.min_value,
         "unit": descriptor.unit,
-        "options": [
-            {
-                "value": o.value,
-                "label": o.label,
-                "detail": o.detail,
-                "badges": [{"label": b.label, "tone": b.tone} for b in o.badges],
-            }
-            for o in descriptor.options
-        ] if descriptor.options else None,
+        "options": [_option_dict(o) for o in descriptor.options] if descriptor.options else None,
     }
+    if descriptor.display is not None:
+        data["display"] = descriptor.display
+    if descriptor.columns is not None:
+        data["columns"] = [{"key": c.key, "label": c.label, "kind": c.kind} for c in descriptor.columns]
+    if descriptor.groups is not None:
+        data["groups"] = [{"key": g.key, "label": g.label, "detail": g.detail} for g in descriptor.groups]
+    if descriptor.group is not None:
+        data["group"] = descriptor.group
+    return data
 
 
 class ProvisioningController(BaseController):
@@ -99,9 +115,45 @@ class ProvisioningController(BaseController):
             return self.error_api_response(error="provider_unavailable", message=str(e))
         return self.success_response(data={"fields": [_field_dict(f) for f in fields]})
 
+    async def check_connection(self, provider_id: str) -> APIResponse:
+        try:
+            result = await operations.check_connection(self.registry, provider_id)
+        except UnknownProviderError as e:
+            return self.error_api_response(error="unknown_provider", message=str(e))
+        except ConnectionTestNotSupportedError as e:
+            return self.error_response(error="connection_test_not_supported", message=str(e), status_code=409)
+        return self.success_response(data={"ok": result.ok, "summary": result.summary})
+
+    async def setting_options(self, provider_id: str, name: str) -> APIResponse:
+        try:
+            options = await operations.setting_options(self.registry, provider_id, name)
+        except UnknownProviderError as e:
+            return self.error_api_response(error="unknown_provider", message=str(e))
+        except ComputeProvisionerError as e:
+            return self.error_api_response(error="provider_unavailable", message=str(e))
+        return self.success_response(data={"options": [
+            {
+                "value": o.value,
+                "label": o.label,
+                "detail": o.detail,
+                "badges": [{"label": b.label, "tone": b.tone} for b in o.badges],
+            }
+            for o in options
+        ]})
+
     async def list_provisioned(self) -> APIResponse:
         rows = self.repository.list_all()
         return self.success_response(data={"items": [row.to_dict() for row in rows]})
+
+    async def spend(self) -> APIResponse:
+        return self.success_response(data={**self.repository.spend_totals(), "currency": "USD"})
+
+    async def set_idle_stop(self, row_id: str, request: IdleStopRequest) -> APIResponse:
+        try:
+            row = await operations.set_idle_stop(self.repository, self.hub, row_id, request.idle_stop_minutes)
+        except ProvisionedComputeNotFoundError as e:
+            return self.error_api_response(error="not_found", message=str(e))
+        return self.success_response(data=row.to_dict())
 
     async def get_by_backend(self, backend_id: str) -> APIResponse:
         row = self.repository.get_by_backend_id(backend_id)
@@ -125,6 +177,7 @@ class ProvisioningController(BaseController):
                 profile_name=request.name,
                 values=request.values,
                 package_ids=request.package_ids,
+                idle_stop_minutes=request.idle_stop_minutes,
                 created_by=user.id,
             )
         except UnknownProviderError as e:
@@ -161,6 +214,7 @@ class ProvisioningController(BaseController):
                 provider_id=request.provider_id,
                 values=request.values,
                 package_ids=request.package_ids,
+                idle_stop_minutes=request.idle_stop_minutes,
                 name=request.name,
                 created_by=user.id,
             )
@@ -291,9 +345,21 @@ def build_admin_router(container: "AppContainer") -> APIRouter:
     async def describe_fields(provider_id: str, body: ProviderFieldsRequest) -> APIResponse:
         return await controller.describe_fields(provider_id, body.values)
 
+    @router.post("/providers/{provider_id}/test-connection", response_model=APIResponse, summary="Test A Provider Connection")
+    async def check_connection(provider_id: str) -> APIResponse:
+        return await controller.check_connection(provider_id)
+
+    @router.get("/providers/{provider_id}/settings/{name}/options", response_model=APIResponse, summary="List Live Options For A Provider Setting")
+    async def setting_options(provider_id: str, name: str) -> APIResponse:
+        return await controller.setting_options(provider_id, name)
+
     @router.get("", response_model=APIResponse, summary="List Provisioned Compute")
     async def list_provisioned() -> APIResponse:
         return await controller.list_provisioned()
+
+    @router.get("/spend", response_model=APIResponse, summary="Rented GPU Spend Today And This Month")
+    async def spend() -> APIResponse:
+        return await controller.spend()
 
     @router.get("/by-backend/{backend_id}", response_model=APIResponse, summary="Get Provisioned Compute By Backend")
     async def get_by_backend(backend_id: str) -> APIResponse:
@@ -332,6 +398,10 @@ def build_admin_router(container: "AppContainer") -> APIRouter:
     @router.post("/{row_id}/start", response_model=APIResponse, summary="Start Provisioned Compute (background)")
     async def start(row_id: str) -> APIResponse:
         return await controller.start(row_id)
+
+    @router.put("/{row_id}/idle-stop", response_model=APIResponse, summary="Set Or Clear The Stop-When-Idle Override")
+    async def set_idle_stop(row_id: str, body: IdleStopRequest) -> APIResponse:
+        return await controller.set_idle_stop(row_id, body)
 
     @router.post("/{row_id}/bid", response_model=APIResponse, summary="Change The Bid Of Interruptible Compute")
     async def change_bid(row_id: str, body: ChangeBidRequest) -> APIResponse:

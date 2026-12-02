@@ -29,6 +29,16 @@ export interface PluginSettingSchema {
 	required?: boolean;
 	default?: unknown;
 	is_secret?: boolean;
+	group?: string | null;
+	widget?: 'chips' | 'range' | 'live_select' | null;
+	help?: string | null;
+	unit?: string | null;
+	step?: number | null;
+	min?: number;
+	max?: number;
+	suggestions?: string[];
+	live_options?: string | null;
+	test_connection?: string | null;
 }
 
 export interface Plugin {

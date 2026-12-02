@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from src.features.model_packages.manager import ModelPackageManager
 from src.features.model_packages.records import ModelPackage
 from src.features.model_packages.repository import ModelPackageNameTaken
+from src.features.model_packages.sizes import PackageSizeManager
 from src.features.model_packages.routes import ModelPackageController, build_admin_router
 from src.platform.security.current_user import get_current_active_user
 from src.platform.security.user import AccountType, User
@@ -70,7 +71,7 @@ def _client():
     )
 
     class _Container:
-        model_package_controller = ModelPackageController(manager)
+        model_package_controller = ModelPackageController(manager, PackageSizeManager(FakePlanner({}), FakeModels([]), lambda package_id: []))
 
     app = FastAPI()
     app.include_router(build_admin_router(_Container()))

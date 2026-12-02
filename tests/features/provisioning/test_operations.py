@@ -221,6 +221,45 @@ class FakeRepository:
             row.status_checked_at = checked_at
         return True
 
+    def update_billing(self, row_id, *, price_per_hour=None, stopped_price_per_hour=None, started_at=None):
+        row = self._rows.get(row_id)
+        if row is None:
+            return False
+        if price_per_hour is not None:
+            row.price_per_hour = price_per_hour
+        if stopped_price_per_hour is not None:
+            row.stopped_price_per_hour = stopped_price_per_hour
+        if started_at is not None:
+            row.started_at = started_at
+        return True
+
+    def set_idle(self, row_id, idle_since, idle_stop_at):
+        row = self._rows.get(row_id)
+        if row is None:
+            return False
+        row.idle_since = idle_since
+        row.idle_stop_at = idle_stop_at
+        return True
+
+    def set_idle_stop_minutes(self, row_id, minutes):
+        row = self._rows.get(row_id)
+        if row is None:
+            return False
+        row.idle_stop_minutes = minutes
+        row.idle_since = None
+        row.idle_stop_at = None
+        return True
+
+    def spend_totals(self, now=None):
+        return {"today": 1.25, "month": 12.5}
+
+    def set_package_progress(self, row_id, snapshot):
+        row = self._rows.get(row_id)
+        if row is None:
+            return False
+        row.package_progress = snapshot
+        return True
+
     def delete(self, row_id):
         return self._rows.pop(row_id, None) is not None
 

@@ -24,6 +24,7 @@ class ProvisionComputeRequest(BaseModel):
     name: Optional[str] = None
     values: Dict[str, Any] = Field(default_factory=dict)
     package_ids: List[str] = Field(default_factory=list)
+    idle_stop_minutes: Optional[int] = Field(default=None, ge=0)
 
 
 class RentComputeRequest(BaseModel):
@@ -31,6 +32,11 @@ class RentComputeRequest(BaseModel):
     name: Optional[str] = None
     values: Dict[str, Any] = Field(default_factory=dict)
     package_ids: List[str] = Field(default_factory=list)
+    idle_stop_minutes: Optional[int] = Field(default=None, ge=0)
+
+
+class IdleStopRequest(BaseModel):
+    idle_stop_minutes: Optional[int] = Field(default=None, ge=0)
 
 
 class CloneComputeRequest(BaseModel):
@@ -68,3 +74,13 @@ class ProvisionedComputeResponse(BaseModel):
     package_ids: List[str] = Field(default_factory=list)
     rental_type: Optional[str] = None
     bid_price: Optional[float] = None
+    price_per_hour: Optional[float] = None
+    stopped_price_per_hour: Optional[float] = None
+    billing_rate: Optional[float] = None
+    started_at: Optional[str] = None
+    billed_since: Optional[str] = None
+    accrued_cost: Optional[float] = None
+    idle_stop_minutes: Optional[int] = None
+    idle_since: Optional[str] = None
+    idle_stop_at: Optional[str] = None
+    package_progress: Optional[Dict[str, Any]] = None

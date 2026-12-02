@@ -32,6 +32,8 @@ DEFAULT_STALL_SECONDS = 900.0
 _MILESTONES = 10
 
 Report = Callable[[str], Awaitable[None]]
+ProgressSink = Callable[[Dict[str, Any]], Awaitable[None]]
+PROGRESS_INTERVAL_SECONDS = 1.0
 
 def _default_session() -> Any:
     return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30, connect=15), connector=aiohttp_connector())
@@ -46,12 +48,99 @@ class _PackageFile:
     bundle_entry: Any = None
     url: Optional[str] = None
     sha256: Optional[str] = None
+    state: str = "pending"
+    downloaded_bytes: int = 0
+    total_bytes: Optional[int] = None
+    speed_bytes_per_sec: Optional[float] = None
+    watch: Optional[Callable[[Any], Awaitable[None]]] = None
 
     @property
     def key(self) -> Tuple[str, str]:
         if self.filename:
             return (self.model_type, self.filename.lower())
         return (self.model_type, f"url:{self.url}")
+
+
+class _ProgressTracker:
+    def __init__(self, files: List[_PackageFile], sink: Optional[ProgressSink], clock: Callable[[], float]) -> None:
+        self._files = files
+        self._sink = sink
+        self._clock = clock
+        self._emitted_at: Optional[float] = None
+        for package_file in files:
+            package_file.total_bytes = _planned_size(package_file)
+            package_file.watch = self._watcher(package_file)
+
+    def snapshot(self, complete: bool = False) -> Dict[str, Any]:
+        known = [package_file.total_bytes for package_file in self._files if package_file.total_bytes]
+        speeds = [
+            package_file.speed_bytes_per_sec or 0.0
+            for package_file in self._files if package_file.state == "active"
+        ]
+        return {
+            "total": len(self._files),
+            "finished": sum(1 for package_file in self._files if package_file.state in ("done", "failed")),
+            "failed": sum(1 for package_file in self._files if package_file.state == "failed"),
+            "downloaded_bytes": sum(package_file.downloaded_bytes for package_file in self._files),
+            "total_bytes": sum(known) if known else None,
+            "speed_bytes_per_sec": sum(speeds) if speeds else None,
+            "complete": complete,
+            "files": [
+                {
+                    "name": package_file.display_name,
+                    "state": package_file.state,
+                    "downloaded_bytes": package_file.downloaded_bytes,
+                    "total_bytes": package_file.total_bytes,
+                    "speed_bytes_per_sec": package_file.speed_bytes_per_sec if package_file.state == "active" else None,
+                }
+                for package_file in self._files
+            ],
+        }
+
+    async def emit(self, *, force: bool = False, complete: bool = False) -> None:
+        if self._sink is None:
+            return
+        now = self._clock()
+        if not force and self._emitted_at is not None and now - self._emitted_at < PROGRESS_INTERVAL_SECONDS:
+            return
+        self._emitted_at = now
+        try:
+            await self._sink(self.snapshot(complete))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(f"[MODEL_PACKAGES] Reporting file progress failed: {exc}")
+
+    async def begin(self, package_file: _PackageFile) -> None:
+        package_file.state = "active"
+        await self.emit(force=True)
+
+    async def end(self, package_file: _PackageFile, failed: bool) -> None:
+        package_file.state = "failed" if failed else "done"
+        package_file.speed_bytes_per_sec = None
+        if not failed and package_file.total_bytes:
+            package_file.downloaded_bytes = package_file.total_bytes
+        await self.emit(force=True)
+
+    def _watcher(self, package_file: _PackageFile) -> Callable[[Any], Awaitable[None]]:
+        async def watch(download: Any) -> None:
+            package_file.downloaded_bytes = int(getattr(download, "downloaded_bytes", 0) or 0)
+            reported_total = getattr(download, "total_bytes", None)
+            if isinstance(reported_total, int) and reported_total > 0:
+                package_file.total_bytes = reported_total
+            speed = getattr(download, "speed_bytes_per_sec", None)
+            package_file.speed_bytes_per_sec = float(speed) if isinstance(speed, (int, float)) else None
+            await self.emit()
+
+        return watch
+
+
+def _planned_size(package_file: _PackageFile) -> Optional[int]:
+    if package_file.bundle_entry is not None:
+        size = getattr(package_file.bundle_entry, "size_bytes", None)
+    else:
+        size = (package_file.entry or {}).get("size_bytes")
+    return size if isinstance(size, int) and size > 0 else None
 
 
 class ModelPackageFetcher:
@@ -92,7 +181,9 @@ class ModelPackageFetcher:
         self._sleep = sleep
         self._session_factory = session_factory
 
-    async def apply(self, backend_id: str, package_ids: Sequence[str], report: Report) -> None:
+    async def apply(
+        self, backend_id: str, package_ids: Sequence[str], report: Report, progress: Optional[ProgressSink] = None,
+    ) -> None:
         packages: List[ModelPackage] = []
         for package_id in dict.fromkeys(package_ids):
             package = await asyncio.to_thread(self._packages.get_by_id, package_id)
@@ -102,9 +193,11 @@ class ModelPackageFetcher:
                 packages.append(package)
         if not packages:
             return
-        await self._push_tracker.track(backend_id, self._apply(backend_id, packages, report))
+        await self._push_tracker.track(backend_id, self._apply(backend_id, packages, report, progress))
 
-    async def _apply(self, backend_id: str, packages: List[ModelPackage], report: Report) -> None:
+    async def _apply(
+        self, backend_id: str, packages: List[ModelPackage], report: Report, progress: Optional[ProgressSink] = None,
+    ) -> None:
         try:
             await self._index_backend(backend_id)
         except Exception as exc:
@@ -117,14 +210,17 @@ class ModelPackageFetcher:
         for note in notes:
             await report(note)
         total = len(files)
+        tracker = _ProgressTracker(files, progress, self._clock)
         if total:
             await report(f"Fetching model packages: 0 of {total} files")
+            await tracker.emit(force=True)
         step = max(1, total // _MILESTONES)
         finished = 0
         failures: List[str] = []
 
         async def one(package_file: _PackageFile) -> None:
             nonlocal finished
+            await tracker.begin(package_file)
             try:
                 error = await self._obtain(backend_id, package_file, transport, registry)
             except asyncio.CancelledError:
@@ -132,6 +228,7 @@ class ModelPackageFetcher:
             except Exception as exc:
                 error = f"{package_file.display_name}: {str(exc) or type(exc).__name__}"
             finished += 1
+            await tracker.end(package_file, bool(error))
             if error:
                 failures.append(error)
                 logger.warning(f"[MODEL_PACKAGES] {error}")
@@ -140,6 +237,8 @@ class ModelPackageFetcher:
                 await report(f"Fetching model packages: {finished} of {total} files")
 
         await asyncio.gather(*(one(package_file) for package_file in files))
+        if total:
+            await tracker.emit(force=True, complete=True)
         for problem in problems:
             logger.warning(f"[MODEL_PACKAGES] {problem}")
             await report(f"Skipped {problem}")
@@ -324,7 +423,7 @@ class ModelPackageFetcher:
         url, note = await asyncio.to_thread(resolve_download_url, source, lambda: registry)
         if url:
             try:
-                await self._download(backend_id, source, url)
+                await self._download(backend_id, source, url, package_file.watch)
                 return None
             except asyncio.CancelledError:
                 raise
@@ -349,7 +448,7 @@ class ModelPackageFetcher:
                 "sha256": package_file.sha256,
                 "provider_hint": {"source": provider_id} if provider_id else {},
             })
-            await self._download(backend_id, source, url)
+            await self._download(backend_id, source, url, package_file.watch)
             return None
         except asyncio.CancelledError:
             raise
@@ -419,7 +518,9 @@ class ModelPackageFetcher:
         except ModelBundleResolutionError:
             return None
 
-    async def _download(self, backend_id: str, source: PlanSource, url: str) -> None:
+    async def _download(
+        self, backend_id: str, source: PlanSource, url: str, watch: Optional[Callable[[Any], Awaitable[None]]] = None,
+    ) -> None:
         download = await self._stager.adopt_download(backend_id, source.filename)
         if download is None:
             download = await self._downloads.queue_model_download(
@@ -430,14 +531,16 @@ class ModelPackageFetcher:
                 provider_id=source.provider_hint.get("source"),
                 destination_backend_id=backend_id,
             )
-        await self._wait(download.id)
+        await self._wait(download.id, watch)
 
-    async def _wait(self, download_id: str) -> None:
+    async def _wait(self, download_id: str, watch: Optional[Callable[[Any], Awaitable[None]]] = None) -> None:
         mark: Any = None
         changed_at = self._clock()
         while True:
             current = await asyncio.to_thread(self._downloads.get_download, download_id)
             status = current.status
+            if watch is not None:
+                await watch(current)
             if status == DownloadStatus.COMPLETED:
                 return
             if status == DownloadStatus.FAILED:

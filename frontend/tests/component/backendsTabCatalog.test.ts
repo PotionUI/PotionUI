@@ -21,6 +21,7 @@ vi.mock('$lib/services/admin-api', () => ({
 vi.mock('$lib/services/adminWebsocket', () => ({
 	adminWebSocket: {
 		onComputeStatus: () => () => {},
+		onComputeRemoved: () => () => {},
 		onIndexingStatus: () => () => {},
 		onConnected: () => () => {},
 		isConnected: () => true,

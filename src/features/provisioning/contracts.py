@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Awaitable, Callable, ClassVar, Dict, List, Optional
 
 #: Every state a `ProvisionedCompute` row can be in. `provisioning`, `starting`
@@ -76,6 +77,30 @@ class ComputeFieldBadgeV1:
         object.__setattr__(self, "tone", normalize_badge_tone(self.tone))
 
 
+COLUMN_KINDS = ("text", "gb", "money_hr", "stock", "chips", "percent", "rate")
+
+
+def normalize_column_kind(kind: Any) -> str:
+    return kind if isinstance(kind, str) and kind in COLUMN_KINDS else "text"
+
+
+@dataclass(frozen=True)
+class ComputeFieldColumnV1:
+    key: str
+    label: str
+    kind: str = "text"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", normalize_column_kind(self.kind))
+
+
+@dataclass(frozen=True)
+class ComputeFieldGroupV1:
+    key: str
+    label: str
+    detail: Optional[str] = None
+
+
 @dataclass(frozen=True)
 class ComputeFieldOptionV1:
     """One choice in a `ComputeFieldDescriptorV1` of type "select"."""
@@ -83,6 +108,8 @@ class ComputeFieldOptionV1:
     label: str
     detail: Optional[str] = None
     badges: List[ComputeFieldBadgeV1] = field(default_factory=list)
+    cells: Optional[Dict[str, Any]] = None
+    group: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +131,16 @@ class ComputeFieldDescriptorV1:
     visible_when: Optional[Dict[str, Any]] = None
     min_value: Optional[float] = None
     unit: Optional[str] = None
+    display: Optional[str] = None
+    columns: Optional[List[ComputeFieldColumnV1]] = None
+    groups: Optional[List[ComputeFieldGroupV1]] = None
+    group: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ConnectionTestResult:
+    ok: bool
+    summary: str
 
 
 @dataclass(frozen=True)
@@ -137,6 +174,9 @@ class ProvisionResult:
     resource_ref: Optional[str] = None
     tls_certificate: Optional[str] = None
     values: Dict[str, Any] = field(default_factory=dict)
+    price_per_hour: Optional[float] = None
+    stopped_price_per_hour: Optional[float] = None
+    started_at: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +187,9 @@ class ComputeStatus:
     the admin."""
     state: str
     detail: Optional[str] = None
+    price_per_hour: Optional[float] = None
+    stopped_price_per_hour: Optional[float] = None
+    started_at: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -190,6 +233,7 @@ class ComputeProvisioner(ABC):
     signup_note: ClassVar[str] = ""
 
     supports_bid_change: ClassVar[bool] = False
+    supports_connection_test: ClassVar[bool] = False
 
     @abstractmethod
     async def describe_fields(
@@ -206,6 +250,12 @@ class ComputeProvisioner(ABC):
         declare `depends_on` uses it to resolve a dependent field's options
         (e.g. narrowing `gpu_type_id`'s choices once `data_center` is
         picked). A provisioner with no dependent fields ignores it."""
+
+    async def test_connection(self) -> ConnectionTestResult:
+        raise ComputeProvisionerError("This provider does not support testing the connection")
+
+    async def setting_options(self, name: str) -> List[ComputeFieldOptionV1]:
+        return []
 
     async def change_bid(self, handle: str, price: float) -> Dict[str, Any]:
         raise ComputeProvisionerError("This provider does not support changing a bid")

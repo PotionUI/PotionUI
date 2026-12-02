@@ -346,6 +346,88 @@ async def test_describe_fields_gpu_type_lists_a_gpu_with_no_stock_anywhere_last_
     assert [(b.label, b.tone) for b in h100.badges] == [("80 GB", "neutral"), ("Out of stock", "danger")]
 
 
+async def test_describe_fields_gpu_type_is_an_offer_table_with_columns_and_groups(provisioner, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+
+    gpu_field = {f.key: f for f in await provisioner.describe_fields()}["gpu_type_id"]
+
+    assert gpu_field.display == "offers"
+    assert [(c.key, c.kind) for c in gpu_field.columns] == [
+        ("gpu", "text"),
+        ("vram_gb", "gb"),
+        ("price", "money_hr"),
+        ("stock", "stock"),
+        ("data_centers", "chips"),
+    ]
+    assert [(g.key, g.label) for g in gpu_field.groups] == [
+        ("in_stock", "In stock"),
+        ("out_of_stock", "Out of stock"),
+    ]
+
+
+async def test_describe_fields_gpu_offers_carry_cells_in_stock_first(provisioner, monkeypatch):
+    data_centers = _fake_live_catalog(monkeypatch)
+    data_centers[0] = LiveDataCenter(
+        id="EU-NL-1",
+        name="Amsterdam",
+        location=None,
+        gpus=[
+            GpuAvailability("NVIDIA GeForce RTX 4090", "NVIDIA GeForce RTX 4090", "High", 24, 0.69),
+            GpuAvailability("NVIDIA H100 80GB HBM3", "H100 80GB", "None", 80, 2.99),
+        ],
+    )
+    data_centers[1] = LiveDataCenter(
+        id="US-TX-3",
+        name="Texas",
+        location=None,
+        gpus=[GpuAvailability("NVIDIA GeForce RTX 4090", "NVIDIA GeForce RTX 4090", "Low", 24, 0.34)],
+    )
+
+    gpu_field = {f.key: f for f in await provisioner.describe_fields()}["gpu_type_id"]
+
+    assert [o.value for o in gpu_field.options] == ["NVIDIA GeForce RTX 4090", "NVIDIA H100 80GB HBM3"]
+    rtx, h100 = gpu_field.options
+    assert rtx.group == "in_stock"
+    assert rtx.cells == {
+        "gpu": "RTX 4090",
+        "vram_gb": 24,
+        "price": 0.34,
+        "stock": "high",
+        "data_centers": ["EU-NL-1", "US-TX-3"],
+    }
+    assert h100.group == "out_of_stock"
+    assert h100.cells["stock"] == "out"
+    assert h100.cells["data_centers"] == ["EU-NL-1"]
+    assert h100.cells["price"] == 2.99
+
+
+async def test_describe_fields_sections_the_form_for_the_offer_dialog(provisioner, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+
+    by_key = {f.key: f for f in await provisioner.describe_fields()}
+
+    assert by_key["gpu_type_id"].group is None
+    assert by_key["data_center_id"].group == "filter"
+    assert by_key["network_volume"].group == "storage"
+    assert by_key["volume_size_gb"].group == "storage"
+    assert by_key["volume_size_gb"].unit == "GB"
+    for key in ("min_ram_per_gpu_gb", "min_vcpu_per_gpu", "allowed_cuda_versions", "worker_image"):
+        assert by_key[key].group == "advanced"
+
+
+async def test_describe_fields_storage_options_price_the_volume_for_the_summary(provisioner, monkeypatch):
+    _fake_live_catalog(monkeypatch)
+    FakeRunPodClient.network_volumes = [
+        NetworkVolume(id="vol-1", name="my-models", size_gb=200, data_center_id="EU-NL-1")
+    ]
+
+    options = {o.value: o for o in {f.key: f for f in await provisioner.describe_fields()}["network_volume"].options}
+
+    assert options["__create__"].cells == {"storage_gb_month": 0.07}
+    assert options["__none__"].cells is None
+    assert options["vol-1"].cells == {"size_gb": 200, "data_center": "EU-NL-1", "storage_gb_month": 0.07}
+
+
 async def test_describe_fields_data_center_options_list_every_data_center_with_stock(provisioner, monkeypatch):
     _fake_live_catalog(monkeypatch)
 
@@ -1418,3 +1500,23 @@ async def test_provision_of_an_out_of_stock_gpu_with_automatic_data_center_raise
 
     client = FakeRunPodClient.instances[-1]
     assert client.create_network_volume_calls[-1]["data_center_id"] == "EU-NL-1"
+
+
+async def test_status_passes_the_pods_rate_and_start_time_through(provisioner, resources, repo, monkeypatch):
+    resources.record("prof-1", "pod", "pod-1", meta={"worker_port": 8100})
+    repo.set_plugin_setting(PLUGIN_ID, "worker_token:prof-1", "tok", is_secret=True)
+
+    class PricedClient(FakeRunPodClient):
+        async def get_pod(self, pod_id):
+            return Pod(
+                id=pod_id, name="", image="", desired_status="RUNNING", public_ip="1.2.3.4",
+                port_mappings={}, ports=[], cost_per_hr=0.69, network_volume_id=None,
+                last_started_at="2026-06-01T12:02:00Z",
+            )
+
+    monkeypatch.setattr(provisioner_module, "RunPodClient", PricedClient)
+
+    status = await provisioner.status("prof-1")
+
+    assert status.price_per_hour == 0.69
+    assert status.started_at.isoformat() == "2026-06-01T12:02:00+00:00"

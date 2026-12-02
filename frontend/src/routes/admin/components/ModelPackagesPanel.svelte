@@ -5,8 +5,7 @@
 	import { deleteModelPackage, listModelPackages } from '$lib/services/admin-api';
 	import type { ModelPackage } from '$lib/services/admin-api';
 	import { getApiErrorMessage } from '$lib/utils/logger';
-	import { timeAgo } from '$lib/utils/relativeTime';
-	import { toasts } from '$lib/stores/toast';
+		import { toasts } from '$lib/stores/toast';
 	import { confirmDialog } from '$lib/stores/confirm';
 	import { Button, EmptyState, IconButton, LoadErrorState, Spinner } from '$lib/components/ui';
 	import LibraryShell from '$lib/components/library/LibraryShell.svelte';
@@ -15,7 +14,7 @@
 	import type { BackendLibrarySection } from './backends/backendsLibrarySections';
 	import ModelPackageDetail from './ModelPackageDetail.svelte';
 	import { NEW_PACKAGE_ID, readPackageParam, writePackageParam } from './backendsUrlState';
-	import { packageItemCountLabel } from './modelPackages';
+	import { DOWNLOAD_MBPS_SLOW, formatPackageSize, packageDownloadTime, packageSummary } from './modelPackages';
 
 	let {
 		sections,
@@ -39,8 +38,16 @@
 
 	const columns: DataTableColumn<ModelPackage>[] = [
 		{ key: 'name', label: 'Name', width: 'minmax(140px,2fr)', cell: nameCell },
-		{ key: 'items', label: 'Items', width: '90px', mono: true, accessor: (pkg) => packageItemCountLabel(pkg.items.length) },
-		{ key: 'updated', label: 'Updated', width: '110px', priority: 1, accessor: (pkg) => (pkg.updated_at ? timeAgo(pkg.updated_at) : '') },
+		{ key: 'contents', label: 'Contents', width: 'minmax(160px,1.4fr)', priority: 1, accessor: (pkg) => packageSummary(pkg.items) },
+		{ key: 'size', label: 'Size', width: '100px', mono: true, priority: 1, accessor: (pkg) => formatPackageSize(pkg) },
+		{
+			key: 'download',
+			label: 'Download',
+			width: '110px',
+			mono: true,
+			priority: 1,
+			accessor: (pkg) => packageDownloadTime(pkg, DOWNLOAD_MBPS_SLOW)
+		},
 		{ key: 'actions', label: '', width: '84px', align: 'right', cell: rowActions }
 	];
 
@@ -68,6 +75,7 @@
 		const known = packages.some((pkg) => pkg.id === saved.id);
 		packages = known ? packages.map((pkg) => (pkg.id === saved.id ? saved : pkg)) : [...packages, saved];
 		if (packageParam === NEW_PACKAGE_ID) openDetail(saved.id, true);
+		void loadPackages();
 	}
 
 	function handleDeleted(deleted: ModelPackage) {
@@ -144,6 +152,9 @@
 		<LoadErrorState message={loadError} onRetry={loadPackages} retrying={loading} />
 	{:else}
 		<div class="flex flex-col gap-3 p-4">
+			{#if packages.length > 0}
+				<p class="text-xs text-fg-subtle">Download time is an estimate at {DOWNLOAD_MBPS_SLOW} Mbps, the slowest machine you allow.</p>
+			{/if}
 			<DataTable {columns} rows={packages} getRowId={(pkg) => pkg.id} onRowClick={(pkg) => openDetail(pkg.id)} loading={loading && packages.length === 0}>
 				{#snippet emptyState()}
 					<EmptyState

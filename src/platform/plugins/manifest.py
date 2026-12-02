@@ -464,6 +464,32 @@ class SettingSpec(BaseModel):
     required: bool = False
     default: Optional[Any] = None
     is_secret: bool = False
+    group: Optional[str] = None
+    widget: Optional[Literal["chips", "range", "live_select"]] = None
+    help: Optional[str] = None
+    unit: Optional[str] = None
+    step: Optional[float] = None
+    suggestions: List[str] = Field(default_factory=list)
+    live_options: Optional[str] = None
+    test_connection: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _check_widget(self) -> "SettingSpec":
+        extra = self.model_extra or {}
+
+        def numeric(key: str) -> bool:
+            value = extra.get(key)
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+        if self.widget == "chips" and self.type != "string":
+            raise ValueError(f"setting '{self.name}': widget 'chips' needs type 'string'")
+        if self.widget == "range" and (self.type != "number" or not numeric("min") or not numeric("max")):
+            raise ValueError(f"setting '{self.name}': widget 'range' needs type 'number' with numeric min and max")
+        if self.widget == "live_select" and (self.type != "string" or not self.live_options):
+            raise ValueError(f"setting '{self.name}': widget 'live_select' needs type 'string' and live_options")
+        if self.test_connection and not self.is_secret:
+            raise ValueError(f"setting '{self.name}': test_connection belongs on the secret setting")
+        return self
 
 
 # ---------------------------------------------------------------------------

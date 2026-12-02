@@ -625,6 +625,16 @@ name. A name already in use is refused with `409`.
   background, so there is no separate "add a backend, then provision it" stage.
   With no name the provider's label is used, numbered ("RunPod 2") when taken.
   The backend is created disabled and is enabled once the worker answers.
+- **The Rent GPU dialog.** The dialog is two panes. The left pane is the decision: a
+  provider switch, filters (minimum VRAM, in stock only, and whatever filters the
+  provider declares, such as a region), the provider's offer table with price and
+  availability per GPU, then storage, model packages and a collapsed Advanced section.
+  The right pane, "Your rental", shows the running price per hour and per day, the
+  chosen location and storage, what keeps billing while the machine is stopped and
+  the optional name. A provider without an offer table keeps the plain list of
+  fields. An out-of-stock GPU stays selectable: choosing it turns on "Keep trying"
+  below and the button reads "Rent when available". See "Offer tables" in
+  `docs/plugin-api.md` for how a provider describes its offers.
 - **Rent another on the same storage.** `POST /api/admin/provisioning/{row_id}/clone`
   rents a second pod with the same options as an existing one. The provider may
   adjust them: the RunPod provider attaches the first pod's existing network
@@ -649,6 +659,34 @@ name. A name already in use is refused with `409`.
   many minutes. It is `0` (off) by default. The stop is the normal Stop action,
   so the backend is disabled and the volume is kept. A model transfer to the pod
   counts as work: a pod that is receiving models is never stopped as idle.
+  A single rental can override the setting: `idle_stop_minutes` on
+  `POST /api/admin/provisioning/rent` and `POST /api/admin/provisioning` sets it at
+  rent time, and `PUT /api/admin/provisioning/{row_id}/idle-stop` with
+  `{"idle_stop_minutes": 15}` changes it later (`0` never stops this rental, `null`
+  goes back to the system setting). While a rental is idle the row carries
+  `idle_since` and `idle_stop_at`, which the Infrastructure tab shows as a live
+  countdown.
+- **Cost, uptime and spend.** A provider may report the rate it bills. A row carries
+  `price_per_hour` (while the resource runs), `stopped_price_per_hour` (what keeps
+  billing while it is stopped or paused, usually storage), `started_at`,
+  `billing_rate` (what the row bills right now), `billed_since` and `accrued_cost`.
+  Every one of them is `null` when the provider reported nothing, and the pages hide
+  what is `null`. Core accrues the cost itself: each status update charges the time
+  since the last one at the rate of the state the row was in, so a stopped row
+  accrues only its storage rate and a failed row that never got a machine accrues
+  nothing. The same amounts are added to a small per-day ledger that outlives the
+  rows, so `GET /api/admin/provisioning/spend` can answer
+  `{"today": 1.25, "month": 12.5, "currency": "USD"}` even after a rental was
+  terminated (days follow the server's local time). The Backends list shows a Cost
+  column and a Rented / Billing now / Today / This month strip from these fields.
+  The accrued figure is an estimate from the provider-reported rate: it does not
+  include a network volume's storage while the pod runs.
+- **Model download progress.** While a rent's model packages are fetched onto the
+  worker the row carries `package_progress`, replaced whole and broadcast on every
+  change: `{total, finished, failed, downloaded_bytes, total_bytes,
+  speed_bytes_per_sec, complete, files: [{name, state, downloaded_bytes, total_bytes,
+  speed_bytes_per_sec}]}` with `state` one of `pending`, `active`, `done`, `failed`.
+  The Infrastructure tab turns it into the step list and per-file bars.
 - **Remote GPUs fetch their own models.** The system setting
   `remote.auto_fetch_models` (on by default) lets a generation get the models a
   worker is missing onto it, instead of failing; see "A worker gets the models a
@@ -701,7 +739,13 @@ gives a sha256 and the worker reports one for that file, a different digest down
 
 Admin API (admin only; responses use the usual `{success, data}` envelope):
 
-- `GET /api/admin/model-packages` returns `{"packages": [...]}`.
+- `GET /api/admin/model-packages` returns `{"packages": [...]}`. Each package also carries its
+  sizes: `size_bytes` (the largest of the GPU classes below, `null` when nothing in it has a
+  known size), `files`, `complete` (false when some file's size is unknown, so `size_bytes` is a
+  lower bound), `by_gpu` (the same three numbers per GPU class, keyed by VRAM in GB) and
+  `item_sizes`, one entry per item in `items` order. Create and update responses do not carry sizes.
+- `GET /api/admin/model-packages/{id}/summary` returns the same size fields plus `used_by`, the
+  rented compute rows that picked the package (`id`, `backend_id`, `profile_name`, `status`).
 - `POST /api/admin/model-packages` and `PUT /api/admin/model-packages/{id}` take
   `{name, description?, items}` and return the package
   `{id, name, description, items, created_at, updated_at}`. A name already in
@@ -709,6 +753,13 @@ Admin API (admin only; responses use the usual `{success, data}` envelope):
   that is not `http(s)`, an unknown model type, a file name with folders in it or
   a malformed SHA-256 is refused with `422` and a message saying which.
 - `DELETE /api/admin/model-packages/{id}` answers `204`.
+
+Sizes are estimates. A library model uses its recorded file size. A preset's files are sized by
+the same variant choice the fetcher makes, evaluated for a 24 GB and a 48 GB GPU, so a smaller
+GPU shows the lighter weights; files shared by several modes or items count once. A link is
+sized by a `HEAD` request for its `Content-Length`, cached for an hour (a failed lookup is
+retried after a minute); a link that does not report a length is unknown. The admin page shows
+download time at 200 Mbps and 1 Gbps from these sizes, not from a measured speed.
 
 Renting takes an optional `package_ids` list (`POST /api/admin/provisioning/rent`
 and `POST /api/admin/provisioning`); a request without it behaves as before. The

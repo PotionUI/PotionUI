@@ -1,4 +1,5 @@
-import type { ModelPackage, ModelPackageInput, ModelPackageItem } from '$lib/services/admin-api';
+import type { ModelPackage, ModelPackageInput, ModelPackageItem, PackageSizeTotals } from '$lib/services/admin-api';
+import { formatBytesShort } from '$lib/utils/format';
 
 export interface ModelPackageDraft {
 	name: string;
@@ -196,4 +197,64 @@ export function packageNamesFor(ids: readonly string[] | undefined, packages: re
 export function selectablePackageIds(ids: readonly string[], packages: readonly ModelPackage[]): string[] {
 	const known = new Set(packages.map((pkg) => pkg.id));
 	return ids.filter((id) => known.has(id));
+}
+
+export const DOWNLOAD_MBPS_SLOW = 200;
+export const DOWNLOAD_MBPS_FAST = 1000;
+
+export function downloadSeconds(bytes: number, megabitsPerSecond: number): number {
+	if (!(bytes > 0) || !(megabitsPerSecond > 0)) return 0;
+	return (bytes * 8) / (megabitsPerSecond * 1_000_000);
+}
+
+export function formatDownloadTime(seconds: number): string {
+	if (!(seconds > 0)) return '';
+	if (seconds < 60) return '≈ under 1 min';
+	const minutes = Math.round(seconds / 60);
+	if (minutes < 60) return `≈ ${minutes} min`;
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	return rest === 0 ? `≈ ${hours} h` : `≈ ${hours} h ${rest} min`;
+}
+
+export function formatPackageSize(totals: { size_bytes?: number | null; complete?: boolean } | null | undefined): string {
+	if (!totals || totals.size_bytes === null || totals.size_bytes === undefined) return 'Unknown';
+	const text = formatBytesShort(totals.size_bytes);
+	return totals.complete !== false ? text : `≥ ${text}`;
+}
+
+export function packageDownloadTime(totals: { size_bytes?: number | null } | null | undefined, megabitsPerSecond: number): string {
+	if (!totals || !totals.size_bytes) return '';
+	return formatDownloadTime(downloadSeconds(totals.size_bytes, megabitsPerSecond));
+}
+
+export function itemSizesByKey(pkg: Pick<ModelPackage, 'items' | 'item_sizes'> | null | undefined): Record<string, PackageSizeTotals> {
+	const sizes = pkg?.item_sizes;
+	if (!pkg || !sizes) return {};
+	const result: Record<string, PackageSizeTotals> = {};
+	pkg.items.forEach((item, index) => {
+		const size = sizes[index];
+		if (size) result[packageItemKey(item)] = size;
+	});
+	return result;
+}
+
+export function sectionSizeTotals(items: readonly ModelPackageItem[], sizes: Record<string, PackageSizeTotals>): PackageSizeTotals | null {
+	const known = items.map((item) => sizes[packageItemKey(item)]).filter((size): size is PackageSizeTotals => !!size);
+	if (known.length === 0) return null;
+	const withSize = known.filter((size) => size.size_bytes !== null);
+	if (withSize.length === 0) return { size_bytes: null, files: 0, complete: false };
+	return {
+		size_bytes: withSize.reduce((sum, size) => sum + (size.size_bytes ?? 0), 0),
+		files: known.reduce((sum, size) => sum + size.files, 0),
+		complete: known.length === items.length && known.every((size) => size.complete)
+	};
+}
+
+export function gpuClassLabel(vramGb: string): string {
+	return `On a ${vramGb} GB GPU`;
+}
+
+export function rentalBackendHref(pathname: string, backendId: string): string {
+	return `${pathname}?${new URLSearchParams({ tab: 'backends', backend: backendId }).toString()}`;
 }

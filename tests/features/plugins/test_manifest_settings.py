@@ -137,3 +137,52 @@ def test_the_json_schema_is_derived_from_the_manifest():
     assert schema["properties"]["port"] == {"type": "number", "default": 8188, "minimum": 1, "maximum": 65535}
     assert schema["properties"]["level"]["enum"] == ["1", "2"]
     assert settings_json_schema(Registry(), "other") is None
+
+
+def test_old_setting_without_layout_keys_parses_unchanged():
+    spec = SettingSpec.model_validate({"name": "host", "type": "string", "default": "x", "label": "Host"})
+
+    assert spec.group is None
+    assert spec.widget is None
+    assert spec.suggestions == []
+    assert spec.live_options is None
+    assert spec.test_connection is None
+
+
+def test_layout_keys_parse_and_dump():
+    spec = SettingSpec.model_validate({
+        "name": "reliability", "type": "number", "default": 0.98, "min": 0, "max": 1,
+        "group": "Machine filters", "widget": "range", "step": 0.01, "unit": "score", "help": "One line.",
+    })
+
+    dumped = spec.model_dump()
+    assert dumped["group"] == "Machine filters"
+    assert dumped["widget"] == "range"
+    assert dumped["step"] == 0.01
+    assert dumped["min"] == 0
+    assert dumped["max"] == 1
+
+
+@pytest.mark.parametrize("raw", [
+    {"name": "a", "type": "number", "widget": "chips"},
+    {"name": "a", "type": "string", "widget": "range"},
+    {"name": "a", "type": "number", "widget": "range", "min": 0},
+    {"name": "a", "type": "string", "widget": "live_select"},
+    {"name": "a", "type": "string", "widget": "dropdown"},
+    {"name": "a", "type": "string", "test_connection": "runpod"},
+])
+def test_invalid_layout_combinations_are_rejected(raw):
+    with pytest.raises(ValueError):
+        SettingSpec.model_validate(raw)
+
+
+def test_layout_keys_do_not_change_resolved_values():
+    registry = SimpleNamespace(get_plugin=lambda plugin_id: SimpleNamespace(settings=[
+        {"name": "cuda", "type": "string", "default": "13.0", "allow_empty": True,
+         "widget": "chips", "group": "Placement", "suggestions": ["13.0", "12.9"]},
+        {"name": "rel", "type": "number", "default": 0.98, "min": 0, "max": 1, "widget": "range"},
+    ]))
+
+    values = resolve_plugin_settings(Repo(cuda="12.9,12.8", rel="0.5"), registry, "demo")
+
+    assert values == {"cuda": "12.9,12.8", "rel": 0.5}

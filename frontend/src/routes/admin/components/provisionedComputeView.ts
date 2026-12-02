@@ -1,5 +1,6 @@
 import type { ProvisionProgressEntry } from '$lib/services/admin-api';
 import { parseServerDate } from '$lib/utils/relativeTime';
+import { stopConsequence, terminateConsequence } from './computeCost';
 
 const STAGE_LABELS: Record<string, string> = {
 	preparing: 'Preparing',
@@ -117,9 +118,18 @@ export function confirmTitle(kind: ComputeActionKind): string {
 	return kind === 'terminate' ? 'Terminate compute' : 'Stop compute';
 }
 
-export function confirmMessage(kind: ComputeActionKind, row: { status: string; profile_name: string }): string {
+type ConfirmRow = {
+	status: string;
+	profile_name: string;
+	handle?: string;
+	price_per_hour?: number | null;
+	stopped_price_per_hour?: number | null;
+	accrued_cost?: number | null;
+};
+
+export function confirmMessage(kind: ComputeActionKind, row: ConfirmRow): string {
 	if (kind === 'stop') {
-		return `Stop "${row.profile_name}"? This backend is disabled until it's started again. Models on its volume persist.`;
+		return `Stop "${row.profile_name}"? This backend is disabled until it's started again. Models on its volume persist.${stopConsequence(row)}`;
 	}
 	if (row.status === 'provisioning') {
 		return `Cancel provisioning of "${row.profile_name}"? The half-built pod is torn down and this backend returns to "Not configured".`;
@@ -127,7 +137,7 @@ export function confirmMessage(kind: ComputeActionKind, row: { status: string; p
 	if (row.status === 'starting') {
 		return `Cancel starting "${row.profile_name}"? The pod is torn down and this backend returns to "Not configured".`;
 	}
-	return `Terminate "${row.profile_name}"? This tears down the pod and clears this backend's connection, returning it to "Not configured". This cannot be undone.`;
+	return `Terminate "${row.profile_name}"? This tears down the pod and clears this backend's connection, returning it to "Not configured".${terminateConsequence(row)} This cannot be undone.`;
 }
 
 export function canClone(row: { handle: string; status: string }): boolean {

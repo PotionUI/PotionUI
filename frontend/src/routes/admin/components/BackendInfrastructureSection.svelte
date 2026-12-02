@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy, tick } from 'svelte';
+	import { onMount, onDestroy, tick, untrack } from 'svelte';
 	import { isAxiosError } from 'axios';
 	import { Alert, Badge, Button, Spinner } from '$lib/components/ui';
 	import Icon from '$lib/components/Icon.svelte';
@@ -10,6 +10,7 @@
 	import { adminWebSocket } from '$lib/services/adminWebsocket';
 	import {
 		getProvisionedComputeByBackend,
+		getSettings,
 		provisionCompute,
 		refreshProvisionedComputeStatus
 	} from '$lib/services/admin-api';
@@ -19,7 +20,6 @@
 		stageLabel,
 		formatClockTime,
 		checkedAgo,
-		latestPercent,
 		isBringingUp,
 		bringUpTitle,
 		canStart,
@@ -36,6 +36,12 @@
 		acceptsComputeRow
 	} from './provisionedComputeView';
 	import { startCompute, stopCompute, terminateCompute, cloneCompute, changeBid } from './provisionedComputeActions';
+	import { setIdleStop } from './computeIdleActions';
+	import { IDLE_STOP_KEY, normalizeIdleStopMinutes } from './settings/idleStop';
+	import { accruedNow, isDownloadingPackages, statTiles, stillBillingNotice } from './computeCost';
+	import ComputeBringUp from './ComputeBringUp.svelte';
+	import ComputeIdleStop from './ComputeIdleStop.svelte';
+	import ComputeStatStrip from './ComputeStatStrip.svelte';
 	import ChangeBidDialog from './ChangeBidDialog.svelte';
 	import ComputeProvisionFormFields from './ComputeProvisionFormFields.svelte';
 	import { ComputeProvisionForm } from './computeProvisionForm.svelte';
@@ -87,7 +93,7 @@
 	} = $props();
 
 	const POLL_INTERVAL_MS = 30000;
-	const CHECKED_AGO_TICK_MS = 5000;
+	const CLOCK_TICK_MS = 1000;
 	let unsubscribeComputeStatus: (() => void) | null = null;
 	let unsubscribeComputeRemoved: (() => void) | null = null;
 	const removedRowIds = new Set<string>();
@@ -101,9 +107,15 @@
 	let cloning = $state(false);
 	let bidDialogOpen = $state(false);
 	let bidBusy = $state(false);
-	// Ticks every 5s purely to force the `checkedAgo(row.status_checked_at)`
-	// label to re-render - the label's own computation always reads the clock.
-	let checkedAgoTick = $state(0);
+	let now = $state(Date.now());
+	let receivedAt = $state(Date.now());
+	let globalIdleMinutes = $state(0);
+	let idleBusy = $state(false);
+
+	$effect.pre(() => {
+		void row;
+		receivedAt = untrack(() => Date.now());
+	});
 
 	// Timeline scroll cap: only one `timeline` snippet instance is ever mounted
 	// at a time (the surrounding branches are mutually exclusive), so a single
@@ -175,9 +187,9 @@
 	}
 
 	const statusPoll = createVisiblePoll(pollStatus, POLL_INTERVAL_MS);
-	const checkedAgoPoll = createVisiblePoll(() => {
-		checkedAgoTick += 1;
-	}, CHECKED_AGO_TICK_MS);
+	const clockPoll = createVisiblePoll(() => {
+		now = Date.now();
+	}, CLOCK_TICK_MS);
 
 	onMount(async () => {
 		// Subscribed before the initial fetch below awaits, so a `compute_status`
@@ -214,15 +226,38 @@
 			void form.loadProviders();
 		}
 
-		checkedAgoPoll.start();
+		clockPoll.start();
+		void loadGlobalIdleMinutes();
 	});
 
 	onDestroy(() => {
 		statusPoll.stop();
 		unsubscribeComputeStatus?.();
 		unsubscribeComputeRemoved?.();
-		checkedAgoPoll.stop();
+		clockPoll.stop();
 	});
+
+	async function loadGlobalIdleMinutes() {
+		try {
+			const response = await getSettings();
+			if (response.success && response.data) {
+				globalIdleMinutes = normalizeIdleStopMinutes(response.data[IDLE_STOP_KEY]);
+			}
+		} catch {
+			globalIdleMinutes = 0;
+		}
+	}
+
+	async function changeIdleStop(minutes: number | null) {
+		if (!row || idleBusy) return;
+		idleBusy = true;
+		try {
+			const updated = await setIdleStop(row, minutes);
+			if (updated) row = updated;
+		} finally {
+			idleBusy = false;
+		}
+	}
 
 	function requestStop() {
 		pendingAction = 'stop';
@@ -273,6 +308,10 @@
 	let provisionError = $state<string | null>(null);
 
 	let rowPackageNames = $derived(packageNamesFor(row?.package_ids, form.packages));
+	let tiles = $derived(row ? statTiles(row, receivedAt, now) : []);
+	let billingNotice = $derived(row ? stillBillingNotice(row) : null);
+	let downloadingModels = $derived(row ? isDownloadingPackages(row) : false);
+	let confirmRow = $derived(row ? { ...row, accrued_cost: accruedNow(row, receivedAt, now) } : null);
 	let canProvision = $derived(!provisioning && form.canSubmit);
 
 	let showProvisionForm = $derived(
@@ -393,6 +432,35 @@
 	{/if}
 {/snippet}
 
+{#snippet bringUpLog(entries: ProvisionedCompute['progress'])}
+	{#if entries.length > 0}
+		<div class="rounded border border-line">
+			<button
+				type="button"
+				class="flex w-full items-center justify-between px-3 py-2 text-sm text-fg hover:bg-surface-2 transition-colors {bringUpLogExpanded
+					? 'rounded-t border-b border-line'
+					: 'rounded'}"
+				onclick={() => (bringUpLogExpanded = !bringUpLogExpanded)}
+				aria-expanded={bringUpLogExpanded}
+			>
+				<span class="font-medium">Bring-up log</span>
+				<span class="flex items-center gap-2">
+					<span class="font-mono tabular-nums text-xs text-fg-subtle">{entries.length}</span>
+					<Icon
+						name="chevron-down"
+						className="w-3.5 h-3.5 text-fg-subtle transition-transform {bringUpLogExpanded ? 'rotate-180' : ''}"
+					/>
+				</span>
+			</button>
+			{#if bringUpLogExpanded}
+				<div class="px-3 py-2">
+					{@render timeline(entries, false)}
+				</div>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 {#if loading}
 	<DetailSection label="Infrastructure">
 		<div class="flex items-center justify-center py-6"><Spinner size="md" /></div>
@@ -404,29 +472,38 @@
 		{/snippet}
 		<div class="space-y-4">
 			{#if isBringingUp(row.status)}
-				{@const percent = latestPercent(row.progress)}
-				<p class="text-sm font-medium text-fg">{bringUpTitle(row.status)}</p>
-				{#if percent !== null}
-					<div class="space-y-1">
-						<div class="h-1 rounded bg-surface-3 overflow-hidden">
-							<div class="h-1 rounded bg-signal" style="width: {percent}%"></div>
-						</div>
-						<p class="text-right font-mono tabular-nums text-xs text-fg-subtle">{percent}%</p>
-					</div>
-				{/if}
-				{@render timeline(row.progress, true)}
+				<ComputeBringUp {row} title={row.status === 'starting' ? 'Starting your GPU' : 'Bringing up your GPU'} />
+				{@render bringUpLog(row.progress)}
 			{:else if row.status === 'failed'}
 				<Alert variant="danger" density="compact" title="Provisioning failed">
 					{row.status_detail}
+					{#if billingNotice}<span class="block">{billingNotice.text}</span>{/if}
 				</Alert>
-				{@render timeline(row.progress, false, 'danger')}
+				<ComputeBringUp {row} title="Provisioning failed" />
+				{@render bringUpLog(row.progress)}
 			{:else}
+				{#if billingNotice}
+					<Alert variant={billingNotice.tone} density="compact">{billingNotice.text}</Alert>
+				{/if}
+				{#if downloadingModels}
+					<ComputeBringUp
+						{row}
+						title="Downloading models"
+						subtitle="The GPU is up. Your model packages are copying onto it."
+					/>
+				{/if}
+				<ComputeStatStrip {tiles} />
 				<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
 					<dt class="text-fg-subtle">Pod ID</dt>
 					<dd class="font-mono tabular-nums text-fg-muted truncate min-w-0">{row.resource_ref ?? row.handle}</dd>
 
 					<dt class="text-fg-subtle">Provider</dt>
 					<dd class="font-mono text-fg-muted truncate min-w-0">{row.provider_id}</dd>
+
+					{#if row.region}
+						<dt class="text-fg-subtle">Location</dt>
+						<dd class="font-mono text-fg-muted truncate min-w-0">{row.region}</dd>
+					{/if}
 
 					{#if rentalSummary(row)}
 						<dt class="text-fg-subtle">Rental</dt>
@@ -438,16 +515,15 @@
 						<dd class="text-fg-muted truncate min-w-0">{rowPackageNames.join(', ')}</dd>
 					{/if}
 				</dl>
-				{#if row.status === 'paused'}
-					<Alert variant="warning" density="compact">{PAUSED_NOTICE}</Alert>
-				{:else if row.status !== 'running' && row.status_detail}
+				{#if row.status === 'running'}
+					<ComputeIdleStop {row} globalMinutes={globalIdleMinutes} {now} busy={idleBusy} onChange={changeIdleStop} />
+				{/if}
+				{#if row.status !== 'running' && row.status !== 'paused' && row.status_detail}
 					<p class="text-sm text-fg-muted">{row.status_detail}</p>
 				{/if}
-				{#key checkedAgoTick}
-					{#if checkedAgo(row.status_checked_at)}
-						<p class="font-mono tabular-nums text-xs text-fg-subtle">{checkedAgo(row.status_checked_at)}</p>
-					{/if}
-				{/key}
+				{#if checkedAgo(row.status_checked_at, now)}
+					<p class="font-mono tabular-nums text-xs text-fg-subtle">{checkedAgo(row.status_checked_at, now)}</p>
+				{/if}
 
 				{#if row.status === 'running' && !backendEnabled}
 					<Alert variant="info" density="compact">
@@ -458,33 +534,7 @@
 					</Alert>
 				{/if}
 
-				{#if row.progress.length > 0}
-					<div class="rounded border border-line">
-						<button
-							type="button"
-							class="flex w-full items-center justify-between px-3 py-2 text-sm text-fg hover:bg-surface-2 transition-colors {bringUpLogExpanded
-								? 'rounded-t border-b border-line'
-								: 'rounded'}"
-							onclick={() => (bringUpLogExpanded = !bringUpLogExpanded)}
-							aria-expanded={bringUpLogExpanded}
-						>
-							<span class="font-medium">Bring-up log</span>
-							<span class="flex items-center gap-2">
-								<span class="font-mono tabular-nums text-xs text-fg-subtle">{row.progress.length}</span>
-								<Icon
-									name="chevron-down"
-									className="w-3.5 h-3.5 text-fg-subtle transition-transform {bringUpLogExpanded ? 'rotate-180' : ''}"
-								/>
-							</span>
-						</button>
-						{#if bringUpLogExpanded}
-							<div class="px-3 py-2">
-								{@render timeline(row.progress, false)}
-							</div>
-						{/if}
-					</div>
-				{/if}
-
+				{@render bringUpLog(row.progress)}
 			{/if}
 		</div>
 		{#snippet footer()}
@@ -520,6 +570,11 @@
 						Stop
 					</Button>
 				{/if}
+				{#if row!.status === 'unreachable' || row!.status === 'unknown'}
+					<Button variant="secondary" size="sm" icon="refresh" disabled={acting || starting} onclick={pollStatus}>
+						Check again
+					</Button>
+				{/if}
 				{#if canChangeBid(row!)}
 					<Button
 						variant="secondary"
@@ -552,7 +607,7 @@
 	<ConfirmModal
 		isOpen={pendingAction !== null}
 		title={confirmTitle(pendingAction ?? 'stop')}
-		message={confirmMessage(pendingAction ?? 'stop', row)}
+		message={confirmMessage(pendingAction ?? 'stop', confirmRow ?? row)}
 		variant={pendingAction === 'terminate' ? 'danger' : 'warning'}
 		busy={acting}
 		on:confirm={confirmPendingAction}

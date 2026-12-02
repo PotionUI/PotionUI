@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import partial
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Optional, Tuple
 
@@ -85,6 +86,9 @@ class ProvisionResult:
     base_url: str
     worker_token: str
     ready: bool
+    price_per_hour: Optional[float] = None
+    stopped_price_per_hour: Optional[float] = None
+    started_at: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,34 @@ class DeprovisionResult:
     pod_stopped: bool
     pod_terminated: bool
     volume_deleted: bool
+
+
+DISK_USD_PER_GB_MONTH = 0.20
+NETWORK_VOLUME_USD_PER_GB_MONTH = 0.07
+NETWORK_VOLUME_LARGE_USD_PER_GB_MONTH = 0.05
+NETWORK_VOLUME_LARGE_GB = 1000
+HOURS_PER_MONTH = 730.0
+
+
+def _started_at(pod: Pod) -> Optional[datetime]:
+    if not pod.last_started_at:
+        return None
+    try:
+        moment = datetime.fromisoformat(pod.last_started_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
+
+
+def storage_cost_per_hour(pod: Pod, network_volume_gb: float) -> Optional[float]:
+    monthly = (pod.container_disk_gb + pod.volume_gb) * DISK_USD_PER_GB_MONTH
+    volume_rate = (
+        NETWORK_VOLUME_LARGE_USD_PER_GB_MONTH
+        if network_volume_gb >= NETWORK_VOLUME_LARGE_GB
+        else NETWORK_VOLUME_USD_PER_GB_MONTH
+    )
+    monthly += network_volume_gb * volume_rate
+    return round(monthly / HOURS_PER_MONTH, 6) if monthly > 0 else None
 
 
 @dataclass(frozen=True)
@@ -102,6 +134,8 @@ class ReconcileOutcome:
     `ComputeStatus.detail`)."""
     state: str
     detail: str
+    price_per_hour: Optional[float] = None
+    started_at: Optional[datetime] = None
 
 
 def _worker_token_key(profile_name: str) -> str:
@@ -228,6 +262,7 @@ class RunPodProvisioningManager:
             base_url=base_url,
             worker_token=worker_token,
             ready=ready,
+            **await self._cost_fields(pod, volume_id),
         )
 
     async def _wait_for_pod_running(self, pod: Pod, report: ProgressReporter) -> Pod:
@@ -330,13 +365,28 @@ class RunPodProvisioningManager:
         ready = await self._wait_for_worker(base_url, worker_token, report)
 
         volume_record = self._resources.get(profile_name, "network_volume")
+        volume_id = volume_record.runpod_id if volume_record is not None else None
         return ProvisionResult(
             pod_id=pod.id,
-            volume_id=volume_record.runpod_id if volume_record is not None else None,
+            volume_id=volume_id,
             base_url=base_url,
             worker_token=worker_token,
             ready=ready,
+            **await self._cost_fields(pod, volume_id),
         )
+
+    async def _cost_fields(self, pod: Pod, volume_id: Optional[str]) -> Dict[str, Any]:
+        volume_gb = 0.0
+        if volume_id:
+            try:
+                volume_gb = float((await self._client.get_network_volume(volume_id)).size_gb or 0)
+            except RunPodAPIError:
+                volume_gb = 0.0
+        return {
+            "price_per_hour": pod.cost_per_hr,
+            "stopped_price_per_hour": storage_cost_per_hour(pod, volume_gb),
+            "started_at": _started_at(pod),
+        }
 
     async def reconcile(self, profile_name: str) -> ReconcileOutcome:
         pod_record = self._resources.get(profile_name, "pod")
@@ -364,8 +414,14 @@ class RunPodProvisioningManager:
         async with self._probing() as probe:
             ready = await probe(base_url, token)
         if ready:
-            return ReconcileOutcome(STATUS_RUNNING, f"Pod {pod.id} RUNNING, worker answered")
-        return ReconcileOutcome(STATUS_UNREACHABLE, f"Pod {pod.id} RUNNING but the worker handshake failed")
+            return ReconcileOutcome(
+                STATUS_RUNNING, f"Pod {pod.id} RUNNING, worker answered",
+                price_per_hour=pod.cost_per_hr, started_at=_started_at(pod),
+            )
+        return ReconcileOutcome(
+            STATUS_UNREACHABLE, f"Pod {pod.id} RUNNING but the worker handshake failed",
+            price_per_hour=pod.cost_per_hr, started_at=_started_at(pod),
+        )
 
     async def deprovision(
         self,

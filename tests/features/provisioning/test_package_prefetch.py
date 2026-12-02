@@ -25,16 +25,19 @@ from tests.features.provisioning.test_operations import (
 
 
 class FakeFetcher:
-    def __init__(self, lines=(), error=None):
+    def __init__(self, lines=(), error=None, snapshots=()):
         self.calls = []
         self.lines = list(lines)
+        self.snapshots = list(snapshots)
         self.error = error
         self.gate = None
 
-    async def apply(self, backend_id, package_ids, report):
+    async def apply(self, backend_id, package_ids, report, progress=None):
         self.calls.append((backend_id, list(package_ids)))
         for line in self.lines:
             await report(line)
+        for snapshot in self.snapshots:
+            await progress(snapshot)
         if self.gate is not None:
             await self.gate.wait()
         if self.error is not None:

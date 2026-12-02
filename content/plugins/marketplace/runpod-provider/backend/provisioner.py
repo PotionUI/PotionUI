@@ -16,18 +16,21 @@ from src.plugin_api.compute import (
     STAGE_PREPARING,
     ComputeCapacityError,
     ComputeFieldBadgeV1,
+    ComputeFieldColumnV1,
     ComputeFieldDescriptorV1,
+    ComputeFieldGroupV1,
     ComputeFieldOptionV1,
     ComputeProvisioner,
     ComputeProvisionerError,
     ComputeStatus,
+    ConnectionTestResult,
     ProgressReporter,
     ProvisionProgress,
     ProvisionRequest,
     ProvisionResult,
 )
 
-from . import catalog_client
+from . import account, catalog_client
 from .catalog_client import DataCenter as LiveDataCenter
 from .catalog_client import GpuAvailability, GpuSpec, RunPodCatalogError
 from .client import GlobalVolume, NetworkVolume, RunPodAPIError, RunPodClient, RunPodPlacementError
@@ -81,7 +84,33 @@ def _with_capacity_hint(message: str, placement_failed: bool = False) -> str:
     return message
 
 
+NETWORK_VOLUME_USD_PER_GB_MONTH = 0.07
+
+_GROUP_IN_STOCK = "in_stock"
+_GROUP_OUT_OF_STOCK = "out_of_stock"
+_CELL_STOCK_OUT = "out"
+
+_GPU_COLUMNS = [
+    ComputeFieldColumnV1("gpu", "GPU"),
+    ComputeFieldColumnV1("vram_gb", "VRAM", "gb"),
+    ComputeFieldColumnV1("price", "Price", "money_hr"),
+    ComputeFieldColumnV1("stock", "Availability", "stock"),
+    ComputeFieldColumnV1("data_centers", "Data centers", "chips"),
+]
+
 _STOCK_TONES = {"high": "success", "medium": "warning", "low": "danger"}
+
+
+def _short_gpu_name(name: str) -> str:
+    for prefix in ("NVIDIA GeForce ", "NVIDIA "):
+        if name.startswith(prefix):
+            return name[len(prefix):]
+    return name
+
+
+def _stock_cell(entries: List[GpuAvailability]) -> str:
+    best = (_best_stock_status(entries) or "").strip().lower()
+    return best if best in _STOCK_RANK else _CELL_STOCK_OUT
 
 
 def _stock_badge(status: Optional[str]) -> Optional[ComputeFieldBadgeV1]:
@@ -183,6 +212,19 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         self._plugin_repository = PluginRepository()
         self._resources = RunPodResourceManager()
 
+    supports_connection_test = True
+
+    async def test_connection(self) -> ConnectionTestResult:
+        return await account.connection_summary(load_settings(self._plugin_repository).api_key)
+
+    async def setting_options(self, name: str) -> List[ComputeFieldOptionV1]:
+        api_key = load_settings(self._plugin_repository).api_key
+        if name == "gpu_type_id":
+            return await account.gpu_options(api_key)
+        if name == "region":
+            return await account.data_center_options(api_key)
+        return []
+
     def _manager(self, client: RunPodClient) -> RunPodProvisioningManager:
         return RunPodProvisioningManager(client, self._resources, self._plugin_repository)
 
@@ -229,6 +271,9 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                     default=settings.volume_size_gb,
                     help_text="Size of the persistent network volume models are cached on.",
                     depends_on=["network_volume"],
+                    min_value=1,
+                    unit="GB",
+                    group="storage",
                 )
             )
         return fields
@@ -261,7 +306,12 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         self, volumes: List[NetworkVolume], global_volumes: Optional[List[GlobalVolume]] = None
     ) -> ComputeFieldDescriptorV1:
         options = [
-            ComputeFieldOptionV1(value=NETWORK_VOLUME_CREATE, label="Create new volume"),
+            ComputeFieldOptionV1(
+                value=NETWORK_VOLUME_CREATE,
+                label="Create new volume",
+                detail="Keeps models between rentals.",
+                cells={"storage_gb_month": NETWORK_VOLUME_USD_PER_GB_MONTH},
+            ),
             ComputeFieldOptionV1(
                 value=NETWORK_VOLUME_NONE,
                 label="No persistent storage",
@@ -277,6 +327,11 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                         ComputeFieldBadgeV1(label=volume.data_center_id),
                         ComputeFieldBadgeV1(label=f"{volume.size_gb} GB"),
                     ],
+                    cells={
+                        "size_gb": volume.size_gb,
+                        "data_center": volume.data_center_id,
+                        "storage_gb_month": NETWORK_VOLUME_USD_PER_GB_MONTH,
+                    },
                 )
                 for volume in volumes
             ),
@@ -301,6 +356,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             default=NETWORK_VOLUME_CREATE,
             help_text="Persistent storage for cached models across pods.",
             options=options,
+            group="storage",
         )
 
     async def _live_data_centers(self, api_key: Optional[str]) -> Optional[List[LiveDataCenter]]:
@@ -401,9 +457,12 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             scoped_data_centers = [dc for dc in live_data_centers if dc.id == scope_id]
 
         by_gpu: Dict[str, List[GpuAvailability]] = {}
+        centers_by_gpu: Dict[str, List[Tuple[str, bool]]] = {}
         for dc in scoped_data_centers:
             for gpu in dc.gpus:
                 by_gpu.setdefault(gpu.gpu_type_id, []).append(gpu)
+                stocked = (gpu.stock_status or "").strip().lower() not in _OUT_OF_STOCK
+                centers_by_gpu.setdefault(gpu.gpu_type_id, []).append((dc.id, stocked))
 
         def _in_stock(entries: List[GpuAvailability]) -> bool:
             return any((g.stock_status or "").strip().lower() not in _OUT_OF_STOCK for g in entries)
@@ -421,7 +480,24 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             if shortfall:
                 badges.append(ComputeFieldBadgeV1(label="May lack hosts", tone="warning"))
                 detail = f"{detail} - may not have hosts with {shortfall}"
-            options.append(ComputeFieldOptionV1(value=gpu_type_id, label=entries[0].gpu_type_display_name, detail=detail, badges=badges))
+            prices = [gpu.price_per_hr for gpu in entries if gpu.price_per_hr]
+            centers = sorted(centers_by_gpu[gpu_type_id], key=lambda pair: (not pair[1], pair[0]))
+            options.append(
+                ComputeFieldOptionV1(
+                    value=gpu_type_id,
+                    label=entries[0].gpu_type_display_name,
+                    detail=detail,
+                    badges=badges,
+                    cells={
+                        "gpu": _short_gpu_name(entries[0].gpu_type_display_name),
+                        "vram_gb": next((gpu.memory_gb for gpu in entries if gpu.memory_gb), None),
+                        "price": min(prices) if prices else None,
+                        "stock": _stock_cell(entries),
+                        "data_centers": [center for center, _ in centers],
+                    },
+                    group=_GROUP_IN_STOCK if gpu_type_id in in_stock_ids else _GROUP_OUT_OF_STOCK,
+                )
+            )
 
         if settings.gpu_type_id in in_stock_ids:
             default_gpu = settings.gpu_type_id
@@ -444,6 +520,12 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             help_text=help_text,
             depends_on=["network_volume", "data_center_id", "min_ram_per_gpu_gb", "min_vcpu_per_gpu"],
             options=options,
+            display="offers",
+            columns=list(_GPU_COLUMNS),
+            groups=[
+                ComputeFieldGroupV1(_GROUP_IN_STOCK, "In stock"),
+                ComputeFieldGroupV1(_GROUP_OUT_OF_STOCK, "Out of stock", "Can wait for capacity"),
+            ],
         )
 
     def _data_center_field(
@@ -463,6 +545,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 help_text="Pinned by the selected volume.",
                 depends_on=["network_volume"],
                 options=[ComputeFieldOptionV1(value=pinned_volume.data_center_id, label=pinned_volume.data_center_id)],
+                group="filter",
             )
 
         scoped = []
@@ -490,6 +573,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 "volume (your models) is created there, and future pods for this backend stay there."
             ),
             depends_on=["network_volume"],
+            group="filter",
             options=[
                 ComputeFieldOptionV1(
                     value="", label="Automatic", detail="Picks the best-stocked data center for the GPU."
@@ -509,6 +593,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 help_text="Only place the pod on hosts with at least this much RAM per GPU. Empty means no filter.",
                 min_value=1,
                 unit="GB",
+                group="advanced",
             ),
             ComputeFieldDescriptorV1(
                 key="min_vcpu_per_gpu",
@@ -519,6 +604,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 help_text="Only place the pod on hosts with at least this many vCPUs per GPU. Empty means no filter.",
                 min_value=1,
                 unit="vCPU",
+                group="advanced",
             ),
         ]
 
@@ -534,6 +620,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                     "Comma-separated host CUDA versions the pod may be placed on (13.0, 12.9 ... 11.8). "
                     "Leave empty to accept any."
                 ),
+                group="advanced",
             ),
             ComputeFieldDescriptorV1(
                 key="worker_image",
@@ -542,6 +629,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 required=False,
                 default=settings.worker_image or "",
                 help_text="Container image the pod runs, including its tag.",
+                group="advanced",
             ),
         ]
 
@@ -655,6 +743,9 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             worker_token=result.worker_token,
             ready=result.ready,
             resource_ref=result.pod_id,
+            price_per_hour=result.price_per_hour,
+            stopped_price_per_hour=result.stopped_price_per_hour,
+            started_at=result.started_at,
         )
 
     async def status(self, handle: str) -> ComputeStatus:
@@ -666,7 +757,12 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             raise ComputeProvisionerError(str(exc)) from exc
         finally:
             await client.aclose()
-        return ComputeStatus(state=outcome.state, detail=outcome.detail)
+        return ComputeStatus(
+            state=outcome.state,
+            detail=outcome.detail,
+            price_per_hour=outcome.price_per_hour,
+            started_at=outcome.started_at,
+        )
 
     async def start(self, handle: str, report: ProgressReporter) -> ProvisionResult:
         settings = self._require_api_key()
@@ -683,6 +779,9 @@ class RunpodComputeProvisioner(ComputeProvisioner):
             worker_token=result.worker_token,
             ready=result.ready,
             resource_ref=result.pod_id,
+            price_per_hour=result.price_per_hour,
+            stopped_price_per_hour=result.stopped_price_per_hour,
+            started_at=result.started_at,
         )
 
     async def stop(self, handle: str) -> None:

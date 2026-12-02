@@ -1,4 +1,5 @@
 import type { ComputeField } from '$lib/services/admin-api';
+import { IDLE_CHOICES } from './computeCost';
 
 export type ProvisionValues = Record<string, any>;
 
@@ -40,4 +41,30 @@ export function requiredFieldsFilled(fields: ComputeField[], values: ProvisionVa
 
 export function looksLikeAuthFailure(message: string): boolean {
 	return /api key|unauthoriz|forbidden|\b401\b|\b403\b|credential/i.test(message);
+}
+
+export const IDLE_DEFAULT_CHOICE = '';
+
+export interface IdleStopOption {
+	value: string;
+	label: string;
+}
+
+function idleLabel(minutes: number): string {
+	return minutes > 0 ? `After ${minutes} min` : 'Never';
+}
+
+export function idleStopOptions(globalMinutes: number): IdleStopOption[] {
+	const minutes = globalMinutes > 0 && !IDLE_CHOICES.includes(globalMinutes) ? [...IDLE_CHOICES, globalMinutes].sort((a, b) => a - b) : IDLE_CHOICES;
+	return [
+		{ value: IDLE_DEFAULT_CHOICE, label: `Default · ${idleLabel(globalMinutes)}` },
+		...minutes.map((m) => ({ value: String(m), label: idleLabel(m) })),
+		{ value: '0', label: 'Never' }
+	];
+}
+
+export function idleStopPayload(choice: string): { idle_stop_minutes: number } | Record<string, never> {
+	if (choice === IDLE_DEFAULT_CHOICE) return {};
+	const minutes = Number(choice);
+	return Number.isFinite(minutes) && minutes >= 0 ? { idle_stop_minutes: Math.floor(minutes) } : {};
 }

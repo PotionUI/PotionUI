@@ -23,6 +23,7 @@ GET	/api/admin/model-packages	admin	-	admin_dependency
 POST	/api/admin/model-packages	-	admin	admin_dependency
 DELETE	/api/admin/model-packages/{package_id}	-	admin	admin_dependency
 PUT	/api/admin/model-packages/{package_id}	-	admin	admin_dependency
+GET	/api/admin/model-packages/{package_id}/summary	admin	-	admin_dependency
 PUT	/api/admin/organize/controls	-	admin	admin_dependency
 GET	/api/admin/organize/instance/activity	admin	-	admin_dependency
 GET	/api/admin/organize/instance/catalog	admin	-	admin_dependency
@@ -67,9 +68,14 @@ POST	/api/admin/provisioning	-	admin	admin_dependency
 GET	/api/admin/provisioning/by-backend/{backend_id}	admin	-	admin_dependency
 GET	/api/admin/provisioning/providers	admin	-	admin_dependency
 POST	/api/admin/provisioning/providers/{provider_id}/fields	-	admin	admin_dependency
+GET	/api/admin/provisioning/providers/{provider_id}/settings/{name}/options	admin	-	admin_dependency
+POST	/api/admin/provisioning/providers/{provider_id}/test-connection	-	admin	admin_dependency
 POST	/api/admin/provisioning/rent	-	admin	admin_dependency
+GET	/api/admin/provisioning/spend	admin	-	admin_dependency
 GET	/api/admin/provisioning/{row_id}	admin	-	admin_dependency
+POST	/api/admin/provisioning/{row_id}/bid	-	admin	admin_dependency
 POST	/api/admin/provisioning/{row_id}/clone	-	admin	admin_dependency
+PUT	/api/admin/provisioning/{row_id}/idle-stop	-	admin	admin_dependency
 POST	/api/admin/provisioning/{row_id}/start	-	admin	admin_dependency
 POST	/api/admin/provisioning/{row_id}/stop	-	admin	admin_dependency
 POST	/api/admin/provisioning/{row_id}/terminate	-	admin	admin_dependency

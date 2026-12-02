@@ -57,3 +57,14 @@ def test_delete_removes_only_the_named_resource(scratch_db):
     assert deleted is True
     assert manager.get("profile-a", "pod") is None
     assert manager.get("profile-a", "network_volume") is not None
+
+
+def test_list_by_type_returns_every_profile_with_that_resource(scratch_db):
+    manager = _manager()
+    manager.record("profile-b", "network_volume", "vol-b")
+    manager.record("profile-a", "network_volume", "vol-a")
+    manager.record("profile-a", "pod", "pod-1")
+
+    records = manager.list_by_type("network_volume")
+
+    assert [(r.profile_name, r.runpod_id) for r in records] == [("profile-a", "vol-a"), ("profile-b", "vol-b")]

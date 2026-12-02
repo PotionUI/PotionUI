@@ -690,3 +690,121 @@ async def test_a_model_item_without_a_link_still_goes_through_the_library_path(m
 
     assert rig.downloads.queued == []
     assert rig.stager.ensured == [(BACKEND, ["loras/lora.safetensors"])]
+
+
+class _SteppedDownloads(FakeDownloads):
+    def __init__(self, steps):
+        super().__init__()
+        self.steps = steps
+        self.polled = {}
+
+    def get_download(self, download_id):
+        row = self.rows[download_id]
+        index = self.polled.get(download_id, 0)
+        self.polled[download_id] = index + 1
+        status, downloaded, total, speed = self.steps[min(index, len(self.steps) - 1)]
+        row.status = status
+        row.downloaded_bytes = downloaded
+        row.total_bytes = total
+        row.speed_bytes_per_sec = speed
+        return row
+
+
+class _Sink:
+    def __init__(self):
+        self.snapshots = []
+
+    async def __call__(self, snapshot):
+        self.snapshots.append(snapshot)
+
+
+def _progress_rig(monkeypatch, downloads, files=None):
+    planner = FakePlanner(files={("flux", "txt2img"): files or [
+        _entry("unet.safetensors", SHA_A, "https://files.example/unet"),
+        _entry("vae.safetensors", SHA_B, "https://files.example/vae", model_type="vae"),
+    ]})
+    return Rig(monkeypatch, packages=[_package()], planner=planner, downloads=downloads)
+
+
+async def test_per_file_progress_carries_bytes_state_and_speed(monkeypatch):
+    downloads = _SteppedDownloads([
+        (DownloadStatus.DOWNLOADING, 4, 10, 2.0),
+        (DownloadStatus.COMPLETED, 10, 10, None),
+    ])
+    rig = _progress_rig(monkeypatch, downloads)
+    sink = _Sink()
+
+    await rig.fetcher.apply(BACKEND, ["pkg-1"], rig.report, progress=sink)
+
+    first, last = sink.snapshots[0], sink.snapshots[-1]
+    assert first["total"] == 2
+    assert first["finished"] == 0
+    assert first["complete"] is False
+    assert [f["state"] for f in first["files"]] == ["pending", "pending"]
+    assert {f["name"] for f in first["files"]} == {"unet.safetensors", "vae.safetensors"}
+    assert any(
+        f["state"] == "active" and f["downloaded_bytes"] == 4 and f["speed_bytes_per_sec"] == 2.0
+        for snapshot in sink.snapshots for f in snapshot["files"]
+    )
+    assert last["complete"] is True
+    assert last["finished"] == 2
+    assert last["failed"] == 0
+    assert last["downloaded_bytes"] == 20
+    assert last["total_bytes"] == 20
+    assert [f["state"] for f in last["files"]] == ["done", "done"]
+
+
+async def test_a_failed_file_is_marked_failed_in_the_final_snapshot(monkeypatch):
+    downloads = FakeDownloads()
+    downloads.outcome = DownloadStatus.FAILED
+    downloads.error = "disk full"
+    rig = _progress_rig(monkeypatch, downloads)
+    sink = _Sink()
+
+    await rig.fetcher.apply(BACKEND, ["pkg-1"], rig.report, progress=sink)
+
+    last = sink.snapshots[-1]
+    assert last["complete"] is True
+    assert last["failed"] == 2
+    assert [f["state"] for f in last["files"]] == ["failed", "failed"]
+
+
+async def test_nothing_to_fetch_emits_no_progress(monkeypatch):
+    rig = Rig(monkeypatch, packages=[_package()])
+    sink = _Sink()
+
+    await rig.fetcher.apply(BACKEND, ["pkg-1"], rig.report, progress=sink)
+
+    assert sink.snapshots == []
+
+
+async def test_a_failing_progress_sink_never_fails_the_fetch(monkeypatch):
+    rig = _progress_rig(monkeypatch, FakeDownloads())
+
+    async def broken(snapshot):
+        raise RuntimeError("socket closed")
+
+    await rig.fetcher.apply(BACKEND, ["pkg-1"], rig.report, progress=broken)
+
+    assert rig.lines[-1] == "Model packages: all 2 files ready"
+
+
+async def test_the_fetch_works_without_a_progress_sink(monkeypatch):
+    rig = _progress_rig(monkeypatch, FakeDownloads())
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.lines[-1] == "Model packages: all 2 files ready"
+
+
+async def test_a_pushed_file_reports_its_planned_size_when_done(monkeypatch):
+    models = FakeModels(by_id={"m-1": _model()})
+    rig = Rig(monkeypatch, packages=[_package(items=[{"kind": "model", "model_id": "m-1"}])], models=models)
+    sink = _Sink()
+
+    await rig.fetcher.apply(BACKEND, ["pkg-1"], rig.report, progress=sink)
+
+    last = sink.snapshots[-1]
+    assert last["files"][0]["name"] == "lora.safetensors"
+    assert last["files"][0]["state"] == "done"
+    assert last["complete"] is True

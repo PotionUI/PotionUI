@@ -81,3 +81,12 @@ on rented compute instead of the box PotionUI itself is installed on.
   and removes the `native.remote` backend row.
 - Delete a network volume as a side effect of stopping or terminating a pod
   through the provisioning API above.
+
+## Volumes tab
+
+Admin -> Plugins -> RunPod Provider -> Volumes lists the account's network volumes with name,
+data center, size, an estimated monthly cost (RunPod's published storage rates) and what uses each
+one. A volume counts as in use while a pod mounts it or a rental that still has a pod owns it; the
+tab refuses to delete such a volume. Volumes left behind by a terminated rental show as unused and
+can be deleted after a confirmation. The tab is backed by `GET /api/plugins/runpod-provider/volumes`
+and `DELETE /api/plugins/runpod-provider/volumes/{id}` (`409` when in use).

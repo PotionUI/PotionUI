@@ -298,7 +298,6 @@ test.describe('rent compute', () => {
 
 		const dialog = page.getByRole('dialog');
 		await expect(dialog).toBeVisible();
-		await expect(dialog.getByLabel('Provider')).toHaveValue('fake-cloud');
 		const gpu = dialog.getByRole('combobox', { name: 'GPU' });
 		await expect(gpu).toContainText('NVIDIA GeForce RTX 4090');
 		await expect(gpu).toContainText('High stock');

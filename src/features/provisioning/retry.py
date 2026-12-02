@@ -28,6 +28,7 @@ def retry_descriptors() -> List[ComputeFieldDescriptorV1]:
             type="boolean",
             default=False,
             help_text="Nothing is billed while waiting.",
+            group="advanced",
         ),
         ComputeFieldDescriptorV1(
             key=RETRY_EVERY_KEY,
@@ -38,6 +39,7 @@ def retry_descriptors() -> List[ComputeFieldDescriptorV1]:
             visible_when={"key": KEEP_TRYING_KEY, "equals": True},
             min_value=MIN_RETRY_EVERY_SECONDS,
             unit="s",
+            group="advanced",
         ),
         ComputeFieldDescriptorV1(
             key=RETRY_STOP_AFTER_KEY,
@@ -48,6 +50,7 @@ def retry_descriptors() -> List[ComputeFieldDescriptorV1]:
             visible_when={"key": KEEP_TRYING_KEY, "equals": True},
             min_value=0,
             unit="min",
+            group="advanced",
         ),
     ]
 

@@ -212,6 +212,7 @@ from src.features.model_packages.fetcher import ModelPackageFetcher
 from src.features.model_packages.manager import ModelPackageManager
 from src.features.model_packages.repository import ModelPackageRepository
 from src.features.model_packages.routes import ModelPackageController
+from src.features.model_packages.sizes import PackageSizeManager
 from src.features.system_monitor.routes import SystemMonitorController
 from src.features.plugins.routes import PluginController
 from src.features.llm.routes import LLMController
@@ -1878,7 +1879,16 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     )
     model_package_repository = ModelPackageRepository()
     model_package_controller = ModelPackageController(
-        ModelPackageManager(model_package_repository, mode_planner, model_repository)
+        ModelPackageManager(model_package_repository, mode_planner, model_repository),
+        PackageSizeManager(
+            mode_planner,
+            model_repository,
+            lambda package_id: [
+                {"id": row.id, "backend_id": row.backend_id, "profile_name": row.profile_name, "status": row.status}
+                for row in provisioned_compute_repository.list_all()
+                if package_id in row.package_ids
+            ],
+        ),
     )
     compute_provisioning_jobs.bind_package_fetcher(ModelPackageFetcher(
         repository=model_package_repository,

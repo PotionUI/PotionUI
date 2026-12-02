@@ -76,6 +76,8 @@ GATED = [
     ("post", "/api/admin/provisioning/row-1/clone", None),
     ("post", "/api/admin/provisioning/row-1/bid", {"price": 0.5}),
     ("post", "/api/admin/provisioning/rent", {"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}}),
+    ("get", "/api/admin/provisioning/spend", None),
+    ("put", "/api/admin/provisioning/row-1/idle-stop", {"idle_stop_minutes": 5}),
 ]
 
 
@@ -551,3 +553,67 @@ def test_rent_path_is_not_swallowed_by_the_row_routes():
 
     assert paths.index("/api/admin/provisioning/rent") >= 0
     assert "/api/admin/provisioning/{row_id}" not in paths
+
+
+def test_spend_route_reports_today_and_this_month_and_is_not_swallowed_by_the_row_route():
+    app, _, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.get("/api/admin/provisioning/spend")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {"today": 1.25, "month": 12.5, "currency": "USD"}
+
+
+def test_rent_stores_the_idle_stop_override_and_the_row_reports_it():
+    app, repository, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}, "idle_stop_minutes": 20},
+        )
+
+        data = response.json()["data"]
+        assert data["idle_stop_minutes"] == 20
+        _wait_until_enabled(backend_registry, data["backend_id"])
+
+
+def test_rent_rejects_a_negative_idle_stop_override():
+    app, _, _ = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}, "idle_stop_minutes": -1},
+        )
+
+    assert response.status_code == 422
+
+
+def test_idle_stop_route_sets_and_clears_the_override():
+    app, repository, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        rented = client.post(
+            "/api/admin/provisioning/rent", json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}},
+        ).json()["data"]
+        _wait_until_enabled(backend_registry, rented["backend_id"])
+
+        set_response = client.put(
+            f"/api/admin/provisioning/{rented['id']}/idle-stop", json={"idle_stop_minutes": 45}
+        )
+        cleared = client.put(f"/api/admin/provisioning/{rented['id']}/idle-stop", json={"idle_stop_minutes": None})
+
+    assert set_response.json()["data"]["idle_stop_minutes"] == 45
+    assert cleared.json()["data"]["idle_stop_minutes"] is None
+
+
+def test_idle_stop_route_for_an_unknown_row_is_not_found():
+    app, _, _ = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.put("/api/admin/provisioning/nope/idle-stop", json={"idle_stop_minutes": 5})
+
+    assert response.json()["success"] is False
+    assert response.json()["error"] == "not_found"

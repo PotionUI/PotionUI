@@ -10,7 +10,7 @@ drive `tick()` directly.
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Optional
 
 from src.features.backends.backend_registry import BackendRegistry
@@ -30,6 +30,7 @@ from src.features.provisioning.operations import (
     broadcast_compute_status,
     disable_backend,
     follow_backend_to_state,
+    record_reported_billing,
     stop_compute,
 )
 from src.features.provisioning.registry import ComputeProvisionerRegistry
@@ -41,6 +42,7 @@ INTERVAL_SETTING_KEY = "provisioning.status_interval_seconds"
 DEFAULT_INTERVAL_SECONDS = 15
 MIN_INTERVAL_SECONDS = 5
 IDLE_STOP_SETTING_KEY = "provisioning.idle_stop_minutes"
+IDLE_TIMESTAMP_TOLERANCE_SECONDS = 5.0
 
 #: States in which a linked backend must not stay enabled: the worker is
 #: gone or paused, so routing a generation to it can only fail. The same
@@ -150,21 +152,48 @@ class ComputeStatusMonitor:
             logger.warning("Reading load for backend %s failed: %s", row.backend_id, exc)
             return False
 
-    async def _stop_idle(self, live_ids) -> None:
-        minutes = resolve_idle_stop_minutes(self._settings)
-        if minutes <= 0 or self._load_source is None:
-            self._idle_since.clear()
+    @staticmethod
+    def _idle_minutes(row, default: int) -> int:
+        if row.idle_stop_minutes is not None:
+            return max(0, int(row.idle_stop_minutes))
+        return default
+
+    async def _publish_idle(self, row, idle_since: Optional[datetime], idle_stop_at: Optional[datetime]) -> None:
+        if idle_since is None:
+            if row.idle_since is None and row.idle_stop_at is None:
+                return
+        elif (
+            row.idle_since is not None
+            and row.idle_stop_at is not None
+            and abs((row.idle_stop_at - idle_stop_at).total_seconds()) < IDLE_TIMESTAMP_TOLERANCE_SECONDS
+        ):
             return
+        self._repository.set_idle(row.id, idle_since, idle_stop_at)
+        fresh = self._repository.get_by_id(row.id)
+        if fresh is not None:
+            await broadcast_compute_status(self._hub, fresh)
+
+    async def _stop_idle(self, live_ids) -> None:
+        default_minutes = resolve_idle_stop_minutes(self._settings)
         for row_id in [known for known in self._idle_since if known not in live_ids]:
             del self._idle_since[row_id]
         now = self._clock()
+        wall = datetime.now(timezone.utc)
         for row_id in live_ids:
             row = self._repository.get_by_id(row_id)
-            if row is None or not self._is_idle(row):
+            if row is None:
                 self._idle_since.pop(row_id, None)
                 continue
+            minutes = self._idle_minutes(row, default_minutes)
+            if minutes <= 0 or self._load_source is None or not self._is_idle(row):
+                self._idle_since.pop(row_id, None)
+                await self._publish_idle(row, None, None)
+                continue
             since = self._idle_since.setdefault(row_id, now)
-            if now - since < minutes * 60:
+            idle_for = now - since
+            idle_since = wall - timedelta(seconds=idle_for)
+            await self._publish_idle(row, idle_since, idle_since + timedelta(minutes=minutes))
+            if idle_for < minutes * 60:
                 continue
             try:
                 await stop_compute(
@@ -181,6 +210,8 @@ class ComputeStatusMonitor:
     async def _reconcile(self, row) -> None:
         if row.status in BRING_UP_STATES and self._jobs is not None and self._jobs.is_running(row.id):
             return
+        previous_state, previous_detail = row.status, row.status_detail
+        previous_prices = (row.price_per_hour, row.stopped_price_per_hour)
         if row.status == STATE_PROVISIONING:
             # A `provisioning` row with no job behind it is one the process
             # died on - nothing will ever finish it. A `starting` row in the
@@ -189,12 +220,15 @@ class ComputeStatusMonitor:
         elif not row.handle:
             return
         else:
-            state, detail = await self._ask_provider(row)
+            state, detail, reported = await self._ask_provider(row)
+            if reported is not None:
+                record_reported_billing(self._repository, row.id, reported)
 
-        previous_state, previous_detail = row.status, row.status_detail
         self._repository.update_status(row.id, state, detail=detail, checked_at=datetime.now(timezone.utc))
         await follow_backend_to_state(self._backend_registry, row.backend_id, previous_state, state)
-        if state == previous_state and detail == previous_detail:
+        priced = self._repository.get_by_id(row.id)
+        prices_changed = priced is not None and (priced.price_per_hour, priced.stopped_price_per_hour) != previous_prices
+        if state == previous_state and detail == previous_detail and not prices_changed:
             return
 
         if state != previous_state and state in DISABLING_STATES:
@@ -210,14 +244,14 @@ class ComputeStatusMonitor:
     async def _ask_provider(self, row):
         provisioner = self._registry.get(row.provider_id)
         if provisioner is None:
-            return STATE_UNKNOWN, f"No '{row.provider_id}' compute provider is registered"
+            return STATE_UNKNOWN, f"No '{row.provider_id}' compute provider is registered", None
         try:
             status = await asyncio.wait_for(provisioner.status(row.handle), timeout=self.call_timeout_seconds)
         except asyncio.TimeoutError:
-            return STATE_UNKNOWN, f"Status check timed out after {self.call_timeout_seconds:g}s"
+            return STATE_UNKNOWN, f"Status check timed out after {self.call_timeout_seconds:g}s", None
         except ComputeProvisionerError as exc:
-            return STATE_UNKNOWN, str(exc)
+            return STATE_UNKNOWN, str(exc), None
         except Exception as exc:
             logger.warning("Compute provider '%s' status() raised for row %s: %s", row.provider_id, row.id, exc)
-            return STATE_UNKNOWN, str(exc) or type(exc).__name__
-        return status.state, status.detail
+            return STATE_UNKNOWN, str(exc) or type(exc).__name__, None
+        return status.state, status.detail, status

@@ -20,7 +20,14 @@ import {
 	removePackageItem,
 	setPresetModes,
 	selectablePackageIds,
-	togglePackageId
+	togglePackageId,
+	downloadSeconds,
+	formatDownloadTime,
+	formatPackageSize,
+	itemSizesByKey,
+	packageDownloadTime,
+	rentalBackendHref,
+	sectionSizeTotals
 } from './modelPackages';
 
 const mode: ModelPackageItem = { kind: 'mode', preset_id: 'flux/dev', modes: ['txt2img'] };
@@ -225,5 +232,69 @@ describe('canSavePackage with links', () => {
 		const draft = { name: 'A', description: '', items: [{ kind: 'model', model_id: 'm1', url: 'ftp://x' } as ModelPackageItem] };
 		expect(canSavePackage(draft)).toBe(false);
 		expect(canSavePackage({ ...draft, items: [{ kind: 'model', model_id: 'm1', url: 'https://x.example/f' }] })).toBe(true);
+	});
+});
+
+describe('package sizes', () => {
+	const GB = 1024 ** 3;
+
+	it('turns bytes and a line speed into seconds', () => {
+		expect(downloadSeconds(25_000_000_000, 1000)).toBe(200);
+		expect(downloadSeconds(0, 200)).toBe(0);
+		expect(downloadSeconds(100, 0)).toBe(0);
+	});
+
+	it('words an estimated time', () => {
+		expect(formatDownloadTime(20)).toBe('≈ under 1 min');
+		expect(formatDownloadTime(26 * 60)).toBe('≈ 26 min');
+		expect(formatDownloadTime(3600)).toBe('≈ 1 h');
+		expect(formatDownloadTime(3600 + 15 * 60)).toBe('≈ 1 h 15 min');
+		expect(formatDownloadTime(0)).toBe('');
+	});
+
+	it('shows unknown, partial and complete sizes honestly', () => {
+		expect(formatPackageSize(null)).toBe('Unknown');
+		expect(formatPackageSize({ size_bytes: null, complete: false })).toBe('Unknown');
+		expect(formatPackageSize({ size_bytes: 2 * GB, complete: true })).toBe('2.0 GB');
+		expect(formatPackageSize({ size_bytes: 2 * GB, complete: false })).toBe('≥ 2.0 GB');
+	});
+
+	it('leaves the time blank when the size is unknown', () => {
+		expect(packageDownloadTime({ size_bytes: null }, 200)).toBe('');
+		expect(packageDownloadTime({ size_bytes: 25_000_000_000 }, 200)).toBe('≈ 17 min');
+	});
+
+	it('matches saved item sizes to items by key', () => {
+		const items: ModelPackageItem[] = [mode, model];
+		const sizes = {
+			items,
+			item_sizes: [
+				{ size_bytes: 5, files: 1, complete: true, by_gpu: {} },
+				{ size_bytes: null, files: 1, complete: false, by_gpu: {} }
+			]
+		};
+		const byKey = itemSizesByKey(sizes);
+		expect(byKey['mode:flux/dev'].size_bytes).toBe(5);
+		expect(byKey['model:m1'].size_bytes).toBeNull();
+		expect(itemSizesByKey(null)).toEqual({});
+	});
+
+	it('totals a section and marks it partial when any item is unsized or missing', () => {
+		const sizes = {
+			'model:a': { size_bytes: 10, files: 1, complete: true },
+			'model:b': { size_bytes: null, files: 1, complete: false }
+		};
+		const a: ModelPackageItem = { kind: 'model', model_id: 'a' };
+		const b: ModelPackageItem = { kind: 'model', model_id: 'b' };
+		const c: ModelPackageItem = { kind: 'model', model_id: 'c' };
+		expect(sectionSizeTotals([a], sizes)).toEqual({ size_bytes: 10, files: 1, complete: true });
+		expect(sectionSizeTotals([a, b], sizes)?.complete).toBe(false);
+		expect(sectionSizeTotals([a, c], sizes)).toEqual({ size_bytes: 10, files: 1, complete: false });
+		expect(sectionSizeTotals([b], sizes)?.size_bytes).toBeNull();
+		expect(sectionSizeTotals([c], sizes)).toBeNull();
+	});
+
+	it('links a rental to its backend page', () => {
+		expect(rentalBackendHref('/admin', 'runpod 1')).toBe('/admin?tab=backends&backend=runpod+1');
 	});
 });

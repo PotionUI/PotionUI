@@ -23,25 +23,45 @@ hooks:
     - hook: "compute.register"
       handler: "backend.hooks.compute_hooks.register_provisioner"
 
+admin_tabs:
+  - id: "volumes"
+    label: "Volumes"
+    component: "VolumesTab.js"
+    order: 20
+
 settings:
   - name: "api_key"
+    group: "Connection"
+    help: "Needed before anything can be rented."
+    test_connection: "runpod"
     type: "string"
     label: "RunPod API Key"
     description: "REST API key from console.runpod.io -> Settings -> API Keys. Required before provisioning."
     required: false
     is_secret: true
-  - name: "region"
-    type: "string"
-    label: "Default Data Center"
-    description: "RunPod data center id used when a provisioning profile doesn't name one, e.g. \"US-TX-3\" or \"EU-RO-1\". Left blank lets RunPod place the pod in any data center with capacity."
-    required: false
   - name: "gpu_type_id"
+    group: "Defaults for new rentals"
+    help: "The GPU a new rental starts with."
+    widget: "live_select"
+    live_options: "runpod"
     type: "string"
     label: "Default GPU Type"
     description: "RunPod GPU type id used when a profile doesn't name one. See GET /api/plugins/runpod-provider/gpu-types for known ids."
     default: "NVIDIA GeForce RTX 4090"
     required: false
+  - name: "region"
+    group: "Defaults for new rentals"
+    help: "Leave blank to let RunPod pick any data center with capacity."
+    widget: "live_select"
+    live_options: "runpod"
+    type: "string"
+    label: "Default Data Center"
+    description: "RunPod data center id used when a provisioning profile doesn't name one, e.g. \"US-TX-3\" or \"EU-RO-1\". Left blank lets RunPod place the pod in any data center with capacity."
+    required: false
   - name: "volume_size_gb"
+    group: "Defaults for new rentals"
+    help: "Persistent storage mounted at /models."
+    unit: "GB"
     type: "number"
     label: "Default Network Volume Size (GB)"
     description: "Size of the persistent network volume mounted at /models when a profile doesn't set its own size."
@@ -49,18 +69,11 @@ settings:
     min: 10
     max: 4000
     required: false
-  - name: "worker_image"
-    type: "string"
-    label: "Worker Image"
-    description: "Container image reference for the Remote Native worker. Defaults to the image published by CI on release tags; override with your own build (docker/worker.Dockerfile, pushed to a registry the RunPod pod can pull from) for a custom fork."
-    default: "ghcr.io/potionui/potionui-worker:latest"
-    required: false
-  - name: "container_registry_auth_id"
-    type: "string"
-    label: "Container Registry Auth ID"
-    description: "RunPod credential id (Settings -> Container Registry Auth) used to pull the worker image from a private registry. Leave empty for public images."
-    required: false
   - name: "allowed_cuda_versions"
+    group: "Placement"
+    help: "Hosts running any other CUDA version are skipped."
+    widget: "chips"
+    suggestions: ["13.0", "12.9", "12.8", "12.7", "12.6", "12.5", "12.4", "12.3", "12.2", "12.1", "12.0", "11.8"]
     type: "string"
     label: "Allowed CUDA Versions"
     description: "Comma-separated host CUDA versions a pod may be placed on, matched exactly against RunPod's list (13.0, 12.9 ... 11.8). The default matches the worker image's cu130 torch build - on an older host driver torch falls back to CPU and generation silently crawls. Leave empty to accept any CUDA version."
@@ -68,6 +81,9 @@ settings:
     allow_empty: true
     required: false
   - name: "min_ram_per_gpu_gb"
+    group: "Placement"
+    help: "Leave empty to not filter."
+    unit: "GB"
     type: "number"
     label: "Minimum Host RAM per GPU (GB)"
     description: "Placement filter: the pod's host must offer at least this much RAM per GPU. Leave empty to not filter."
@@ -75,9 +91,27 @@ settings:
     max: 65536
     required: false
   - name: "min_vcpu_per_gpu"
+    group: "Placement"
+    help: "Leave empty to not filter."
+    unit: "vCPUs"
     type: "number"
     label: "Minimum vCPUs per GPU"
     description: "Placement filter: the pod's host must offer at least this many vCPUs per GPU. Leave empty to not filter."
     min: 1
     max: 4096
+    required: false
+  - name: "worker_image"
+    group: "Worker"
+    help: "The container image the pod runs."
+    type: "string"
+    label: "Worker Image"
+    description: "Container image reference for the Remote Native worker. Defaults to the image published by CI on release tags; override with your own build (docker/worker.Dockerfile, pushed to a registry the RunPod pod can pull from) for a custom fork."
+    default: "ghcr.io/potionui/potionui-worker:latest"
+    required: false
+  - name: "container_registry_auth_id"
+    group: "Worker"
+    help: "Only needed for a private registry."
+    type: "string"
+    label: "Container Registry Auth ID"
+    description: "RunPod credential id (Settings -> Container Registry Auth) used to pull the worker image from a private registry. Leave empty for public images."
     required: false

@@ -1,4 +1,5 @@
 <script>
+	import { untrack } from 'svelte';
 	import HostUi from '../../../../../sdk/HostUi.svelte';
 	import Dialog from './Dialog.svelte';
 	import { blockCover, checkGroup, defaultClipTitle, sourceOf } from '../board.ts';

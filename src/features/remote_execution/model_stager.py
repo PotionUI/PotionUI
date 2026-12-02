@@ -222,7 +222,7 @@ class RemoteModelStager:
             url = await self._url_from_providers(model.sha256)
             if url is None:
                 return False
-        download = await self._adopt(backend_id, filename)
+        download = await self.adopt_download(backend_id, filename)
         if download is None:
             extra = {"provider_id": NO_PROVIDER} if by_checksum else {}
             download = await self._downloads.queue_model_download(
@@ -317,7 +317,7 @@ class RemoteModelStager:
                     return row
         return None
 
-    async def _adopt(self, backend_id: str, filename: str) -> Any:
+    async def adopt_download(self, backend_id: str, filename: str) -> Any:
         for status in _ACTIVE_DOWNLOAD_STATUSES:
             rows = await asyncio.to_thread(self._downloads.repo.get_all, status=status)
             for row in rows or []:

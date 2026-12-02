@@ -23,12 +23,14 @@ class ProvisionComputeRequest(BaseModel):
     backend_id: str
     name: Optional[str] = None
     values: Dict[str, Any] = Field(default_factory=dict)
+    package_ids: List[str] = Field(default_factory=list)
 
 
 class RentComputeRequest(BaseModel):
     provider_id: str
     name: Optional[str] = None
     values: Dict[str, Any] = Field(default_factory=dict)
+    package_ids: List[str] = Field(default_factory=list)
 
 
 class CloneComputeRequest(BaseModel):
@@ -59,3 +61,4 @@ class ProvisionedComputeResponse(BaseModel):
     progress: List[ProvisionProgressEntry]
     created_at: Optional[str]
     updated_at: Optional[str]
+    package_ids: List[str] = Field(default_factory=list)

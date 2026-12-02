@@ -19,6 +19,10 @@ GET	/api/admin/mcp/tools	-	-	session_only
 PATCH	/api/admin/mcp/tools	-	-	session_only
 POST	/api/admin/media-tools/jobs/{run_id}/cancel	-	admin	admin_dependency
 GET	/api/admin/media-tools/pool	admin	-	admin_dependency
+GET	/api/admin/model-packages	admin	-	admin_dependency
+POST	/api/admin/model-packages	-	admin	admin_dependency
+DELETE	/api/admin/model-packages/{package_id}	-	admin	admin_dependency
+PUT	/api/admin/model-packages/{package_id}	-	admin	admin_dependency
 PUT	/api/admin/organize/controls	-	admin	admin_dependency
 GET	/api/admin/organize/instance/activity	admin	-	admin_dependency
 GET	/api/admin/organize/instance/catalog	admin	-	admin_dependency

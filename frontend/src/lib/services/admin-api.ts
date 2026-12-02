@@ -1658,6 +1658,7 @@ export interface ProvisionedCompute {
 	status_checked_at: string | null;
 	/** Bring-up timeline, newest last, max 50. */
 	progress: ProvisionProgressEntry[];
+	package_ids?: string[];
 	created_at: string | null;
 	updated_at: string | null;
 }
@@ -1671,6 +1672,7 @@ export interface ProvisionComputeRequest {
 	/** Defaults server-side to the target backend's own name. */
 	name?: string;
 	values: Record<string, unknown>;
+	package_ids?: string[];
 }
 
 export async function getComputeProviders(): Promise<APIResponse<{ providers: ComputeProvider[] }>> {
@@ -1713,11 +1715,55 @@ export interface RentComputeRequest {
 	provider_id: string;
 	name?: string;
 	values: Record<string, unknown>;
+	package_ids?: string[];
 }
 
 export async function rentCompute(request: RentComputeRequest): Promise<APIResponse<ProvisionedCompute>> {
 	const response = await api.getClient().post('/api/admin/provisioning/rent', request);
 	return response.data;
+}
+
+export type ModelPackageItem =
+	| { kind: 'mode'; preset_id: string; mode: string }
+	| { kind: 'model'; model_id: string };
+
+export interface ModelPackage {
+	id: string;
+	name: string;
+	description: string;
+	items: ModelPackageItem[];
+	created_at: string | null;
+	updated_at: string | null;
+}
+
+export interface ModelPackageInput {
+	name: string;
+	description?: string;
+	items: ModelPackageItem[];
+}
+
+function unwrapEnvelope<T>(body: unknown): T {
+	const record = body as { success?: boolean; data?: unknown };
+	return (record && record.success !== undefined && record.data !== undefined ? record.data : body) as T;
+}
+
+export async function listModelPackages(): Promise<ModelPackage[]> {
+	const response = await api.getClient().get('/api/admin/model-packages');
+	return unwrapEnvelope<{ packages: ModelPackage[] }>(response.data).packages ?? [];
+}
+
+export async function createModelPackage(input: ModelPackageInput): Promise<ModelPackage> {
+	const response = await api.getClient().post('/api/admin/model-packages', input);
+	return unwrapEnvelope<ModelPackage>(response.data);
+}
+
+export async function updateModelPackage(packageId: string, input: ModelPackageInput): Promise<ModelPackage> {
+	const response = await api.getClient().put(`/api/admin/model-packages/${encodeURIComponent(packageId)}`, input);
+	return unwrapEnvelope<ModelPackage>(response.data);
+}
+
+export async function deleteModelPackage(packageId: string): Promise<void> {
+	await api.getClient().delete(`/api/admin/model-packages/${encodeURIComponent(packageId)}`);
 }
 
 export async function cloneProvisionedCompute(

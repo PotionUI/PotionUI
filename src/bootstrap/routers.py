@@ -55,6 +55,7 @@ from src.features.backup.routes import build_admin_router as build_backup_admin_
 from src.features.housekeeping.routes import build_admin_router as build_housekeeping_admin_router
 from src.features.logs.routes import build_admin_router as build_logs_admin_router
 from src.features.provisioning.routes import build_admin_router as build_provisioning_admin_router
+from src.features.model_packages.routes import build_admin_router as build_model_packages_admin_router
 from src.features.remote_execution.routes import build_admin_router as build_remote_models_admin_router
 from src.features.media.routes import (
     build_router as build_media_router,
@@ -156,6 +157,7 @@ def register_routers(app: FastAPI, container: AppContainer) -> None:
     app.include_router(build_backend_router(container))  # All backend endpoints consolidated here
     app.include_router(build_cloud_router(container))
     app.include_router(build_provisioning_admin_router(container))  # Compute provisioning (admin-only)
+    app.include_router(build_model_packages_admin_router(container))
     app.include_router(build_remote_models_admin_router(container))  # Remote worker model sync (admin-only)
     app.include_router(build_media_router(container))  # Media endpoints
     app.include_router(build_media_tools_router(container))

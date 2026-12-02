@@ -1,4 +1,5 @@
 import { CATALOG_FILTER_PARAMS } from './cloudCatalog';
+import type { BackendLibrarySection } from './backends/backendsLibrarySections';
 
 const BACKEND_PARAM = 'backend';
 const VIEW_PARAM = 'view';
@@ -46,4 +47,21 @@ export function writeBackendsUrlState(url: URL, state: BackendsUrlState): URL {
 
 export function readAddBackendDriver(searchParams: URLSearchParams): string | null {
 	return searchParams.get(ADD_PARAM) || null;
+}
+
+const SECTION_PARAM = 'section';
+
+export function readBackendsSection(searchParams: URLSearchParams): BackendLibrarySection {
+	return searchParams.get(SECTION_PARAM) === 'packages' ? 'packages' : 'all';
+}
+
+export function writeBackendsSection(url: URL, section: BackendLibrarySection): URL {
+	const next = new URL(url);
+	if (section === 'all') next.searchParams.delete(SECTION_PARAM);
+	else next.searchParams.set(SECTION_PARAM, section);
+	return next;
+}
+
+export function packagesSectionHref(pathname: string): string {
+	return `${pathname}?${new URLSearchParams({ tab: 'backends', [SECTION_PARAM]: 'packages' }).toString()}`;
 }

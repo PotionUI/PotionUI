@@ -123,6 +123,7 @@ class ProvisioningController(BaseController):
                 backend_id=request.backend_id,
                 profile_name=request.name,
                 values=request.values,
+                package_ids=request.package_ids,
                 created_by=user.id,
             )
         except UnknownProviderError as e:
@@ -158,6 +159,7 @@ class ProvisioningController(BaseController):
                 self.jobs,
                 provider_id=request.provider_id,
                 values=request.values,
+                package_ids=request.package_ids,
                 name=request.name,
                 created_by=user.id,
             )

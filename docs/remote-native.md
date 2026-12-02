@@ -625,3 +625,51 @@ name. A name already in use is refused with `409`.
   worker is missing onto it, instead of failing; see "A worker gets the models a
   generation needs by itself" above. Turn it off to keep model sync purely
   admin-driven.
+
+## Model packages
+
+A model package is a named list of things a rented GPU should already have when
+you start using it, so the first generation does not wait for downloads.
+Packages are defined in the admin area and picked when renting; they are stored
+in the `model_packages` table (`src/features/model_packages/`).
+
+An item is one of:
+
+- `{"kind": "mode", "preset_id": "...", "mode": "..."}` - every file that
+  preset mode needs. It is expanded through the same mode planner the install
+  recipes use, targeting the rented worker, so the file variant (fp8, bf16, ...)
+  is the one that fits that GPU, and files the worker already holds are left out.
+- `{"kind": "model", "model_id": "..."}` - one model from this installation's
+  library, fetched from its recorded source.
+
+Admin API (admin only; responses use the usual `{success, data}` envelope):
+
+- `GET /api/admin/model-packages` returns `{"packages": [...]}`.
+- `POST /api/admin/model-packages` and `PUT /api/admin/model-packages/{id}` take
+  `{name, description?, items}` and return the package
+  `{id, name, description, items, created_at, updated_at}`. A name already in
+  use, a preset or mode that does not exist, or a model that does not exist is
+  refused with `422` and a message saying which.
+- `DELETE /api/admin/model-packages/{id}` answers `204`.
+
+Renting takes an optional `package_ids` list (`POST /api/admin/provisioning/rent`
+and `POST /api/admin/provisioning`); a request without it behaves as before. The
+ids are stored on the provisioned-compute row and returned as `package_ids` on
+it. Once the worker answers its handshake, core fetches the packages in the
+background: the row is already `running` and the backend already enabled, so a
+generation may start meanwhile. The files are downloaded by the worker itself
+(the Downloads queue with the worker as destination, see above), at most as many
+at a time as Downloads allows, and a generation that needs a file still being
+downloaded joins that download instead of starting another. A file with no
+download link the worker can use is sent from this machine when a copy exists
+here. This happens whether or not `remote.auto_fetch_models` is on, since you
+asked for it explicitly. The pod counts as busy while packages are being fetched,
+so idle auto-stop does not stop it.
+
+Progress appears on the compute row's timeline under the `model_packages` stage
+("Fetching model packages: 3 of 8 files"), ending with a summary line. A file or
+item that cannot be fetched (a missing API key for a gated source, no link, a
+deleted package or preset) is a warning line naming it; it never fails the rent.
+Cloning a pod gives the clone the same packages, and starting a stopped pod runs
+them again - a no-op on a persistent volume, and the way a fresh disk gets its
+models back.

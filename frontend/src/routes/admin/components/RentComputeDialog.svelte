@@ -26,6 +26,7 @@
 
 	onMount(() => {
 		void form.loadProviders();
+		void form.loadPackages();
 	});
 
 	async function submit() {
@@ -37,7 +38,8 @@
 			const response = await rentCompute({
 				provider_id: form.selectedProviderId,
 				...(trimmed ? { name: trimmed } : {}),
-				values: form.submittedValues
+				values: form.submittedValues,
+				...(form.submittedPackageIds.length ? { package_ids: form.submittedPackageIds } : {})
 			});
 			if (response.success && response.data) {
 				toasts.info(`Bringing up "${response.data.profile_name}"…`);

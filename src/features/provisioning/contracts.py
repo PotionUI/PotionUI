@@ -48,6 +48,7 @@ STAGE_CREATING = "creating"
 STAGE_STARTING = "starting"
 STAGE_WAITING_WORKER = "waiting_worker"
 STAGE_READY = "ready"
+STAGE_MODEL_PACKAGES = "model_packages"
 
 
 class ComputeProvisionerError(RuntimeError):

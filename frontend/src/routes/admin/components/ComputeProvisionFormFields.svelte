@@ -2,6 +2,9 @@
 	import { Alert, Button, Input, RichSelect, Spinner, Switch } from '$lib/components/ui';
 	import { looksLikeAuthFailure, visibleFields } from './computeProvisionForm';
 	import type { ComputeProvisionForm } from './computeProvisionForm.svelte';
+	import { packageItemCountLabel, togglePackageId } from './modelPackages';
+	import { packagesSectionHref } from './backendsUrlState';
+	import { page } from '$app/stores';
 
 	let {
 		form,
@@ -127,4 +130,33 @@
 		</div>
 			{/if}
 	{/each}
+
+	<div>
+		<span class="label">Model packages</span>
+		{#if form.packagesLoading}
+			<div class="py-2"><Spinner size="sm" /></div>
+		{:else if form.packages.length === 0}
+			<p class="text-sm text-fg-muted">
+				No model packages yet.
+				<a href={packagesSectionHref($page.url.pathname)} class="text-signal hover:underline">Create one</a>
+			</p>
+		{:else}
+			<div class="space-y-0.5 rounded border border-line bg-surface-1 p-1">
+				{#each form.packages as pkg (pkg.id)}
+					<label for="{idPrefix}-package-{pkg.id}" class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-fg hover:bg-surface-2">
+						<input
+							id="{idPrefix}-package-{pkg.id}"
+							type="checkbox"
+							class="h-4 w-4 flex-shrink-0 rounded border-line-strong bg-surface-2 text-signal focus:ring-signal"
+							checked={form.packageIds.includes(pkg.id)}
+							onchange={() => (form.packageIds = togglePackageId(form.packageIds, pkg.id))}
+						/>
+						<span class="min-w-0 flex-1 truncate">{pkg.name}</span>
+						<span class="font-mono text-xs tabular-nums text-fg-subtle">{packageItemCountLabel(pkg.items.length)}</span>
+					</label>
+				{/each}
+			</div>
+			<p class="mt-1 text-xs text-fg-subtle">Optional. These models download onto the machine as soon as it starts.</p>
+		{/if}
+	</div>
 {/if}

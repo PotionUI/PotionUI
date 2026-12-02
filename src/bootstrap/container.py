@@ -200,7 +200,7 @@ from src.features.llm.tools.governance import ToolGovernanceRepository, ToolGove
 from src.features.auth.repository import ExternalIdentityRepository
 from src.features.phrasebook import operations as phrasebook_operations
 from src.features.provisioning.monitor import ComputeStatusMonitor
-from src.features.providers.registry import get_provider_registry
+from src.features.providers.registry import ensure_providers_discovered, get_provider_registry
 from src.features.remote_execution.known_sources import KnownDownloadSources
 from src.features.remote_execution.model_stager import RemoteModelStager
 from src.features.remote_execution.transfers import RemotePushTracker
@@ -208,6 +208,10 @@ from src.features.provisioning.operations import ComputeProvisioningJobs
 from src.features.provisioning.registry import ComputeProvisionerRegistry
 from src.features.provisioning.repository import ProvisionedComputeRepository
 from src.features.provisioning.routes import ProvisioningController
+from src.features.model_packages.fetcher import ModelPackageFetcher
+from src.features.model_packages.manager import ModelPackageManager
+from src.features.model_packages.repository import ModelPackageRepository
+from src.features.model_packages.routes import ModelPackageController
 from src.features.system_monitor.routes import SystemMonitorController
 from src.features.plugins.routes import PluginController
 from src.features.llm.routes import LLMController
@@ -435,6 +439,7 @@ class AppContainer:
     remote_push_tracker: "RemotePushTracker"
     indexing_progress_broadcaster: "IndexingProgressBroadcaster"
     provisioning_controller: "ProvisioningController"
+    model_package_controller: "ModelPackageController"
 
     # LLM
     llm_repository: LLMRepository
@@ -1485,7 +1490,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         if backend is not None:
             await backend_model_indexer.index_backend(backend)
 
-    backend_registry.bind_model_stager(RemoteModelStager(
+    model_stager = RemoteModelStager(
         settings=settings,
         model_repository=model_repository,
         model_locator=model_locator,
@@ -1494,7 +1499,8 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         provider_registry=get_provider_registry,
         push_tracker=remote_push_tracker,
         index_backend=_reindex_remote_backend,
-    ))
+    )
+    backend_registry.bind_model_stager(model_stager)
 
     from src.features.models.progress_broadcast import IndexingProgressBroadcaster, indexing_is_active
     from src.platform.websocket.admin_connection_hub import admin_connection_hub as _indexing_hub
@@ -1870,6 +1876,23 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         type_manager=model_index_manager.types,
         availability_repository=model_availability_repo,
     )
+    model_package_repository = ModelPackageRepository()
+    model_package_controller = ModelPackageController(
+        ModelPackageManager(model_package_repository, mode_planner, model_repository)
+    )
+    compute_provisioning_jobs.bind_package_fetcher(ModelPackageFetcher(
+        repository=model_package_repository,
+        mode_planner=mode_planner,
+        model_repository=model_repository,
+        model_locator=model_locator,
+        digests=model_index_manager.digests,
+        stager=model_stager,
+        downloads=download_queue,
+        backend_registry=backend_registry,
+        push_tracker=remote_push_tracker,
+        provider_registry_factory=ensure_providers_discovered,
+        index_backend=_reindex_remote_backend,
+    ))
     mode_file_removal = ModeFileRemoval(
         recipe_catalog,
         mode_planner,

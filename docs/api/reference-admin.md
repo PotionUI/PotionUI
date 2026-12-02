@@ -1021,6 +1021,7 @@ JSON body, `ProvisionComputeRequest`:
 - `backend_id` (string, required)
 - `name` (string, optional)
 - `values` (object, optional)
+- `package_ids` (array of string, optional)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
@@ -1071,6 +1072,7 @@ JSON body, `RentComputeRequest`:
 - `provider_id` (string, required)
 - `name` (string, optional)
 - `values` (object, optional)
+- `package_ids` (array of string, optional)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
@@ -1963,6 +1965,60 @@ Response `200`, `ModelLayoutListResponse`:
 
 - `layouts` (array of ModelLayoutSummary, optional)
 - `load_errors` (object of array of string, optional)
+
+## Model Packages
+
+### GET /api/admin/model-packages
+
+**List Model Packages**
+
+Key permission: `admin`.
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/admin/model-packages
+
+**Create Model Package**
+
+Key permission: `admin`.
+
+JSON body, `ModelPackageRequest`:
+
+- `name` (string, required)
+- `description` (string, optional, default '')
+- `items` (array of ModePackageItem or ModelPackageItem, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### PUT /api/admin/model-packages/{package_id}
+
+**Update Model Package**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `package_id` (string, required)
+
+JSON body, `ModelPackageRequest`:
+
+- `name` (string, required)
+- `description` (string, optional, default '')
+- `items` (array of ModePackageItem or ModelPackageItem, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### DELETE /api/admin/model-packages/{package_id}
+
+**Delete Model Package**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `package_id` (string, required)
+
+Response `204`: no body.
 
 ## Model Roots
 

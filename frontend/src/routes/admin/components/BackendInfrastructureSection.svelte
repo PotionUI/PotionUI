@@ -33,6 +33,7 @@
 	import { startCompute, stopCompute, terminateCompute, cloneCompute } from './provisionedComputeActions';
 	import ComputeProvisionFormFields from './ComputeProvisionFormFields.svelte';
 	import { ComputeProvisionForm } from './computeProvisionForm.svelte';
+	import { packageNamesFor } from './modelPackages';
 	import { createVisiblePoll } from '$lib/utils/visiblePoll';
 
 	/**
@@ -180,6 +181,7 @@
 			loading = false;
 		}
 
+		void form.loadPackages();
 		if (!row && backendDriver === NATIVE_REMOTE_DRIVER && !configured) {
 			void form.loadProviders();
 		}
@@ -242,6 +244,7 @@
 	let provisioning = $state(false);
 	let provisionError = $state<string | null>(null);
 
+	let rowPackageNames = $derived(packageNamesFor(row?.package_ids, form.packages));
 	let canProvision = $derived(!provisioning && form.canSubmit);
 
 	let showProvisionForm = $derived(
@@ -274,7 +277,8 @@
 			const response = await provisionCompute({
 				provider_id: form.selectedProviderId,
 				backend_id: backendId,
-				values: form.submittedValues
+				values: form.submittedValues,
+				...(form.submittedPackageIds.length ? { package_ids: form.submittedPackageIds } : {})
 			});
 			if (response.success && response.data) {
 				toasts.info(`Bringing up "${response.data.profile_name}"…`);
@@ -381,6 +385,11 @@
 
 					<dt class="text-fg-subtle">Provider</dt>
 					<dd class="font-mono text-fg-muted truncate min-w-0">{row.provider_id}</dd>
+
+					{#if rowPackageNames.length}
+						<dt class="text-fg-subtle">Packages</dt>
+						<dd class="text-fg-muted truncate min-w-0">{rowPackageNames.join(', ')}</dd>
+					{/if}
 				</dl>
 				{#if row.status !== 'running' && row.status_detail}
 					<p class="text-sm text-fg-muted">{row.status_detail}</p>

@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from src.platform.database.rows import dt_column, dt_iso, row_get
+from src.platform.database.rows import dt_column, dt_iso, json_column, row_get
 
 
 @dataclass
@@ -27,6 +27,7 @@ class ProvisionedCompute:
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     submitted_values: Dict[str, Any] = field(default_factory=dict)
+    package_ids: List[str] = field(default_factory=list)
 
     @classmethod
     def from_row(cls, row) -> "ProvisionedCompute":
@@ -49,6 +50,7 @@ class ProvisionedCompute:
             created_at=dt_column(row_get(row, "created_at")),
             updated_at=dt_column(row_get(row, "updated_at")),
             submitted_values=json.loads(raw_values) if raw_values else {},
+            package_ids=json_column(row_get(row, "package_ids"), []),
         )
 
     def to_dict(self) -> dict:
@@ -68,4 +70,5 @@ class ProvisionedCompute:
             "progress": list(self.progress),
             "created_at": dt_iso(self.created_at),
             "updated_at": dt_iso(self.updated_at),
+            "package_ids": list(self.package_ids),
         }

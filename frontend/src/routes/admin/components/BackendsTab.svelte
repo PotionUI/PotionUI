@@ -81,7 +81,14 @@
 	import BackendModelsSection from './BackendModelsSection.svelte';
 	import CloudCatalogSection from './CloudCatalogSection.svelte';
 	import { backendDetailTabsFor, backendDetailTabHasFooter, isBackendDetailTab, type BackendDetailTabId } from './backendDetailTabs';
-	import { readAddBackendDriver, readBackendsUrlState, writeBackendsUrlState } from './backendsUrlState';
+	import {
+		readAddBackendDriver,
+		readBackendsSection,
+		readBackendsUrlState,
+		writeBackendsSection,
+		writeBackendsUrlState
+	} from './backendsUrlState';
+	import ModelPackagesPanel from './ModelPackagesPanel.svelte';
 	import { carrySharedBackendFields } from './backendFormDraft';
 	import { BACKENDS_LIBRARY_SECTIONS, type BackendLibrarySection } from './backends/backendsLibrarySections';
 
@@ -205,7 +212,15 @@
 		return value.length ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 	}
 
-	const section: BackendLibrarySection = 'all';
+	const section: BackendLibrarySection = $derived(readBackendsSection($page.url.searchParams));
+
+	function selectSection(next: BackendLibrarySection) {
+		void goto(writeBackendsSection($page.url, next), { keepFocus: true, noScroll: true });
+	}
+
+	$effect(() => {
+		if (section === 'packages') showRentDialog = false;
+	});
 
 	const creatableEngines = $derived(
 		engines
@@ -884,13 +899,16 @@
 	/>
 {/snippet}
 
+{#if section === 'packages'}
+	<ModelPackagesPanel sections={BACKENDS_LIBRARY_SECTIONS} {section} onSelectSection={selectSection} />
+{:else}
 <LibraryShell
 	title="Backends"
 	persistKey="admin-backends-library"
 	heightClass="h-full"
 	sections={BACKENDS_LIBRARY_SECTIONS}
 	{section}
-	onSelectSection={() => {}}
+	onSelectSection={selectSection}
 	sectionCounts={{ all: backends.length }}
 	count={filteredBackends.length}
 	{detailOpen}
@@ -1299,6 +1317,7 @@
 		</div>
 	{/if}
 </LibraryShell>
+{/if}
 
 <ConfirmDialog
 	isOpen={showModal}

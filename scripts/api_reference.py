@@ -39,7 +39,7 @@ GROUPS = [
         "What can be generated with: presets and their forms, models, backends and downloads.",
         [
             "Presets", "Forms", "Fields", "Models", "Model Collections", "Model Layouts", "Cloud", "Backends",
-            "Downloads", "Providers", "Sampling", "Pipes", "Remote Model Sync", "Model Roots", "Compute Provisioning",
+            "Downloads", "Providers", "Sampling", "Pipes", "Remote Model Sync", "Model Roots", "Compute Provisioning", "Model Packages",
         ],
     ),
     (

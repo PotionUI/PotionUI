@@ -34,6 +34,7 @@ from src.features.provisioning.contracts import (
     STATE_STOPPED,
     STATE_UNKNOWN,
     STATE_UNREACHABLE,
+    STAGE_MODEL_PACKAGES,
     STAGE_PREPARING,
     ComputeCapacityError,
     ComputeFieldDescriptorV1,
@@ -212,6 +213,11 @@ class ComputeProvisioningJobs:
         self._sleep = sleep
         self._clock = clock
         self._tasks: Dict[str, asyncio.Task] = {}
+        self._package_tasks: Dict[str, asyncio.Task] = {}
+        self._package_fetcher = None
+
+    def bind_package_fetcher(self, fetcher) -> None:
+        self._package_fetcher = fetcher
 
     def is_running(self, row_id: str) -> bool:
         task = self._tasks.get(row_id)
@@ -273,7 +279,11 @@ class ComputeProvisioningJobs:
             del self._tasks[row_id]
 
     async def cancel(self, row_id: str) -> bool:
-        task = self._tasks.get(row_id)
+        cancelled = await self._cancel_task(self._package_tasks.get(row_id), row_id)
+        return await self._cancel_task(self._tasks.get(row_id), row_id) or cancelled
+
+    @staticmethod
+    async def _cancel_task(task: Optional[asyncio.Task], row_id: str) -> bool:
         if task is None or task.done():
             return False
         task.cancel()
@@ -287,14 +297,15 @@ class ComputeProvisioningJobs:
 
     async def wait(self, row_id: str) -> None:
         """Block until the row's job has finished - for tests and shutdown."""
-        task = self._tasks.get(row_id)
-        if task is None:
-            return
-        try:
-            await task
-        except asyncio.CancelledError:
-            if not task.cancelled():
-                raise
+        for tasks in (self._tasks, self._package_tasks):
+            task = tasks.get(row_id)
+            if task is None:
+                continue
+            try:
+                await task
+            except asyncio.CancelledError:
+                if not task.cancelled():
+                    raise
 
     async def _report(self, row_id: str, progress: ProvisionProgress) -> None:
         entry = {
@@ -357,12 +368,36 @@ class ComputeProvisioningJobs:
 
         if result.ready:
             await self._finish(row_id, STATE_RUNNING, "Worker is up", checked=True)
+            self._launch_package_fetch(row_id, row.backend_id, list(row.package_ids))
         else:
             await self._finish(
                 row_id, STATE_UNREACHABLE,
                 "Compute is up but the worker did not answer the handshake yet",
                 checked=True,
             )
+
+    def _launch_package_fetch(self, row_id: str, backend_id: str, package_ids: List[str]) -> None:
+        if self._package_fetcher is None or not package_ids:
+            return
+        task = asyncio.create_task(self._fetch_packages(row_id, backend_id, package_ids))
+        self._package_tasks[row_id] = task
+        task.add_done_callback(lambda done: self._forget_package_task(row_id, done))
+
+    def _forget_package_task(self, row_id: str, task: asyncio.Task) -> None:
+        if self._package_tasks.get(row_id) is task:
+            del self._package_tasks[row_id]
+
+    async def _fetch_packages(self, row_id: str, backend_id: str, package_ids: List[str]) -> None:
+        async def report(message: str) -> None:
+            await self._report(row_id, ProvisionProgress(STAGE_MODEL_PACKAGES, message))
+
+        try:
+            await self._package_fetcher.apply(backend_id, package_ids, report)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Fetching model packages for row %s failed: %s", row_id, exc, exc_info=True)
+            await report(f"Model packages could not be fetched: {str(exc) or type(exc).__name__}")
 
     async def _finish(self, row_id: str, status: str, detail: str, *, checked: bool = False) -> None:
         self._repository.update_status(row_id, status, detail=detail, checked_at=_now() if checked else None)
@@ -394,6 +429,7 @@ async def provision_compute(
     values: Dict[str, Any],
     profile_name: Optional[str] = None,
     created_by: Optional[str] = None,
+    package_ids: Optional[List[str]] = None,
 ) -> ProvisionedCompute:
     """Start filling an existing `native.remote` backend (`backend_id`)
     through `provider_id`: validate `values` against the provider's own field
@@ -451,6 +487,7 @@ async def provision_compute(
         region=values.get("region"),
         created_by=created_by,
         submitted_values=dict(values),
+        package_ids=list(package_ids or []),
     )
     jobs.start(row.id, provisioner, ProvisionRequest(profile_name=resolved_profile_name, values=values))
     return row
@@ -527,6 +564,7 @@ async def clone_compute(
         backend_data=backend_data,
         values=values,
         created_by=created_by,
+        package_ids=list(source.package_ids),
     )
 
 
@@ -540,6 +578,7 @@ async def _create_backend_and_provision(
     backend_data: Dict[str, Any],
     values: Dict[str, Any],
     created_by: Optional[str],
+    package_ids: Optional[List[str]] = None,
 ) -> ProvisionedCompute:
     created = await backend_lifecycle.create_backend(backend_registry, backend_data)
     try:
@@ -552,6 +591,7 @@ async def _create_backend_and_provision(
             backend_id=created.id,
             values=values,
             created_by=created_by,
+            package_ids=package_ids,
         )
     except (Exception, asyncio.CancelledError):
         await backend_lifecycle.delete_backend(backend_registry, created.id)
@@ -568,6 +608,7 @@ async def rent_compute(
     values: Dict[str, Any],
     name: Optional[str] = None,
     created_by: Optional[str] = None,
+    package_ids: Optional[List[str]] = None,
 ) -> ProvisionedCompute:
     provisioner = _get_provisioner(registry, provider_id)
     taken = _taken_names(repository, backend_registry)
@@ -595,6 +636,7 @@ async def rent_compute(
         backend_data=backend_data,
         values=values,
         created_by=created_by,
+        package_ids=package_ids,
     )
 
 

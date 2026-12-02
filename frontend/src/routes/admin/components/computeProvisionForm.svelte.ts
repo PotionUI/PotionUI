@@ -1,8 +1,9 @@
 import { getApiErrorMessage } from '$lib/utils/logger';
 import { toasts } from '$lib/stores/toast';
-import { getComputeProviders, getProviderFields } from '$lib/services/admin-api';
-import type { ComputeField, ComputeProvider } from '$lib/services/admin-api';
+import { getComputeProviders, getProviderFields, listModelPackages } from '$lib/services/admin-api';
+import type { ComputeField, ComputeProvider, ModelPackage } from '$lib/services/admin-api';
 import { resolveFieldValues, requiredFieldsFilled, submitValues, type ProvisionValues } from './computeProvisionForm';
+import { selectablePackageIds } from './modelPackages';
 
 export class ComputeProvisionForm {
 	providers = $state<ComputeProvider[]>([]);
@@ -13,6 +14,9 @@ export class ComputeProvisionForm {
 	fieldsLoading = $state(false);
 	values = $state<ProvisionValues>({});
 	error = $state<string | null>(null);
+	packages = $state<ModelPackage[]>([]);
+	packagesLoading = $state(false);
+	packageIds = $state<string[]>([]);
 
 	selectedProvider = $derived(this.providers.find((p) => p.provider_id === this.selectedProviderId) ?? null);
 
@@ -23,6 +27,19 @@ export class ComputeProvisionForm {
 			this.selectedProviderId !== '' &&
 			requiredFieldsFilled(this.fields, this.values)
 	);
+
+	submittedPackageIds = $derived(selectablePackageIds(this.packageIds, this.packages));
+
+	async loadPackages() {
+		this.packagesLoading = true;
+		try {
+			this.packages = await listModelPackages();
+		} catch {
+			this.packages = [];
+		} finally {
+			this.packagesLoading = false;
+		}
+	}
 
 	async loadProviders() {
 		this.providersLoading = true;

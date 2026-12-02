@@ -124,6 +124,11 @@
 	}
 
 	$effect(() => {
+		const id = storyline.id;
+		untrack(() => (seen = seenAt(id)));
+	});
+
+	$effect(() => {
 		storyline.updated_at;
 		untrack(() => void loadActivity());
 	});

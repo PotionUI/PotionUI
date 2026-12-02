@@ -1,5 +1,5 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import List from './components/List.svelte';
 	import Board from './components/Board.svelte';
 	import Animatic from './components/Animatic.svelte';
@@ -43,7 +43,10 @@
 	onMount(() => {
 		setHeaderHidden?.(true);
 		registerIcons();
-		configureStore(api, createSocketFactory(api));
+		configureStore(api, createSocketFactory(api), () => {
+			toast('info', 'This storyline was deleted');
+			go({ storyline: null });
+		});
 		const stopViewport = watchViewport();
 		const popstate = () => (route = parseRoute(window.location.search));
 		window.addEventListener('popstate', popstate);
@@ -57,11 +60,13 @@
 
 	$effect(() => {
 		const id = route.storyline;
-		if (id) openStoryline(id);
-		else {
-			closeStoryline();
-			loadList();
-		}
+		untrack(() => {
+			if (id) openStoryline(id);
+			else {
+				closeStoryline();
+				loadList();
+			}
+		});
 	});
 
 	const ready = $derived(store.storyline && store.storyline.id === route.storyline);

@@ -25,7 +25,7 @@ interface RawHost extends HostApi {
 
 export function createSocketFactory(host: RawHost): SocketFactory | null {
 	if (typeof WebSocket === 'undefined' || typeof host.fetchRawFromApp !== 'function') return null;
-	return (onMessage) => {
+	return (onMessage, onState) => {
 		let socket: WebSocket | null = null;
 		let stopped = false;
 		let attempt = 0;
@@ -46,6 +46,7 @@ export function createSocketFactory(host: RawHost): SocketFactory | null {
 				socket = ws;
 				ws.onopen = () => {
 					attempt = 0;
+					onState?.(true);
 				};
 				ws.onmessage = (event) => {
 					if (typeof event.data !== 'string' || event.data === 'pong') return;
@@ -57,6 +58,7 @@ export function createSocketFactory(host: RawHost): SocketFactory | null {
 				};
 				ws.onclose = () => {
 					if (socket === ws) socket = null;
+					onState?.(false);
 					schedule();
 				};
 				ws.onerror = () => ws.close();
@@ -71,6 +73,7 @@ export function createSocketFactory(host: RawHost): SocketFactory | null {
 			if (retry) clearTimeout(retry);
 			socket?.close();
 			socket = null;
+			onState?.(false);
 		};
 	};
 }

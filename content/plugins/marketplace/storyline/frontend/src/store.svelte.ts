@@ -1,8 +1,6 @@
 import { bindApi, getStoryline, listStorylines, errorMessage, type HostApi } from './api.ts';
+import { createLive, type Live, type Message, type Outcome } from './live.ts';
 import type { Storyline, StorylineSummary } from './types.ts';
-
-const REFETCH_DEBOUNCE_MS = 250;
-const POLL_MS = 15000;
 
 interface StoreState {
 	storyline: Storyline | null;
@@ -22,25 +20,17 @@ export const store: StoreState = $state({
 	listError: null
 });
 
+export type SocketFactory = (onMessage: (message: Message) => void, onState?: (up: boolean) => void) => (() => void) | null;
+
 let currentId: string | null = null;
-let timer: ReturnType<typeof setTimeout> | null = null;
-let poll: ReturnType<typeof setInterval> | null = null;
 let seq = 0;
-let offSocket: (() => void) | null = null;
-
-export type SocketFactory = (onMessage: (message: { type?: string; storyline_id?: string }) => void) => (() => void) | null;
-let socketFactory: SocketFactory | null = null;
-
-export function configureStore(host: HostApi, sockets: SocketFactory | null = null): void {
-	bindApi(host);
-	socketFactory = sockets;
-}
+let live: Live | null = null;
 
 export async function loadList(): Promise<void> {
-	store.listLoading = true;
-	store.listError = null;
+	if (!store.storylines.length) store.listLoading = true;
 	try {
 		store.storylines = await listStorylines();
+		store.listError = null;
 	} catch (error) {
 		store.listError = errorMessage(error, 'Could not load storylines');
 	} finally {
@@ -48,9 +38,7 @@ export async function loadList(): Promise<void> {
 	}
 }
 
-async function fetchCurrent(showLoading: boolean): Promise<void> {
-	if (!currentId) return;
-	const id = currentId;
+async function fetchCurrent(id: string, showLoading = false): Promise<Outcome> {
 	const mine = ++seq;
 	if (showLoading) store.loading = true;
 	try {
@@ -59,60 +47,54 @@ async function fetchCurrent(showLoading: boolean): Promise<void> {
 			store.storyline = next;
 			store.error = null;
 		}
+		return 'ok';
 	} catch (error) {
+		if ((error as { status?: number })?.status === 404) return 'missing';
 		if (mine === seq && id === currentId) store.error = errorMessage(error, 'Could not load this storyline');
+		return 'error';
 	} finally {
 		if (mine === seq) store.loading = false;
 	}
 }
 
+export function configureStore(host: HostApi, sockets: SocketFactory | null, onMissing: () => void): void {
+	bindApi(host);
+	live?.stop();
+	live = createLive({
+		fetchList: loadList,
+		fetchCurrent: (id) => fetchCurrent(id),
+		onMissing: () => {
+			currentId = null;
+			store.storyline = null;
+			onMissing();
+		},
+		openSocket: sockets
+	});
+	live.start();
+}
+
 export function refresh(): Promise<void> {
-	if (timer) {
-		clearTimeout(timer);
-		timer = null;
-	}
-	return fetchCurrent(false);
+	return live ? live.refreshCurrent() : Promise.resolve();
 }
 
-function scheduleRefetch(): void {
-	if (timer) clearTimeout(timer);
-	timer = setTimeout(() => {
-		timer = null;
-		void fetchCurrent(false);
-	}, REFETCH_DEBOUNCE_MS);
-}
-
-export function handleSocketMessage(message: { type?: string; storyline_id?: string } | null | undefined): void {
-	if (!message || message.type !== 'storyline_updated') return;
-	if (message.storyline_id && message.storyline_id !== currentId) {
-		void loadList();
-		return;
-	}
-	scheduleRefetch();
-}
-
-export function openStoryline(id: string): void {
+export async function openStoryline(id: string): Promise<void> {
 	if (id === currentId && store.storyline) return;
-	closeStoryline();
 	currentId = id;
+	live?.setCurrent(id);
 	store.storyline = null;
 	store.error = null;
-	void fetchCurrent(true);
-	offSocket = socketFactory ? socketFactory(handleSocketMessage) : null;
-	poll = setInterval(() => {
-		if (typeof document === 'undefined' || document.visibilityState === 'visible') void fetchCurrent(false);
-	}, POLL_MS);
+	const outcome = await fetchCurrent(id, true);
+	if (outcome === 'missing' && id === currentId) {
+		currentId = null;
+		live?.setCurrent(null);
+		store.error = 'This storyline no longer exists';
+	}
 }
 
 export function closeStoryline(): void {
 	currentId = null;
 	seq++;
-	if (timer) clearTimeout(timer);
-	if (poll) clearInterval(poll);
-	timer = null;
-	poll = null;
-	offSocket?.();
-	offSocket = null;
+	live?.setCurrent(null);
 	store.storyline = null;
 	store.loading = false;
 	store.error = null;
@@ -120,6 +102,7 @@ export function closeStoryline(): void {
 
 export function disposeStore(): void {
 	closeStoryline();
+	live?.stop();
+	live = null;
 	bindApi(null);
-	socketFactory = null;
 }

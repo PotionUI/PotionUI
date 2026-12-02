@@ -1661,6 +1661,8 @@ export interface ProvisionedCompute {
 	package_ids?: string[];
 	created_at: string | null;
 	updated_at: string | null;
+	rental_type?: string | null;
+	bid_price?: number | null;
 }
 
 export interface ProvisionComputeRequest {
@@ -1791,6 +1793,14 @@ export async function stopProvisionedCompute(rowId: string): Promise<APIResponse
  * startable (running, still being brought up, missing) is a real 409. */
 export async function startProvisionedCompute(rowId: string): Promise<APIResponse<ProvisionedCompute>> {
 	const response = await api.getClient().post(`/api/admin/provisioning/${rowId}/start`);
+	return response.data;
+}
+
+export async function changeProvisionedComputeBid(
+	rowId: string,
+	price: number
+): Promise<APIResponse<ProvisionedCompute>> {
+	const response = await api.getClient().post(`/api/admin/provisioning/${rowId}/bid`, { price });
 	return response.data;
 }
 

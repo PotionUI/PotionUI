@@ -33,11 +33,12 @@ STATE_RUNNING = "running"
 STATE_STOPPED = "stopped"
 STATE_MISSING = "missing"
 STATE_UNREACHABLE = "unreachable"
+STATE_PAUSED = "paused"
 STATE_FAILED = "failed"
 STATE_UNKNOWN = "unknown"
 COMPUTE_STATES = (
     STATE_PROVISIONING, STATE_STARTING, STATE_RUNNING, STATE_STOPPED, STATE_MISSING,
-    STATE_UNREACHABLE, STATE_FAILED, STATE_UNKNOWN,
+    STATE_UNREACHABLE, STATE_PAUSED, STATE_FAILED, STATE_UNKNOWN,
 )
 
 #: Conventional `ProvisionProgress.stage` values, in the order a bring-up
@@ -135,6 +136,7 @@ class ProvisionResult:
     ready: bool
     resource_ref: Optional[str] = None
     tls_certificate: Optional[str] = None
+    values: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -187,6 +189,8 @@ class ComputeProvisioner(ABC):
     signup_url: ClassVar[str] = ""
     signup_note: ClassVar[str] = ""
 
+    supports_bid_change: ClassVar[bool] = False
+
     @abstractmethod
     async def describe_fields(
         self, values: Optional[Dict[str, Any]] = None
@@ -202,6 +206,9 @@ class ComputeProvisioner(ABC):
         declare `depends_on` uses it to resolve a dependent field's options
         (e.g. narrowing `gpu_type_id`'s choices once `data_center` is
         picked). A provisioner with no dependent fields ignores it."""
+
+    async def change_bid(self, handle: str, price: float) -> Dict[str, Any]:
+        raise ComputeProvisionerError("This provider does not support changing a bid")
 
     async def values_for_another(self, handle: str, values: Dict[str, Any]) -> Dict[str, Any]:
         return values

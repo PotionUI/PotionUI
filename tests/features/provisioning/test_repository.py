@@ -30,6 +30,31 @@ class TestCreateAndRead(ProvisionedComputeRepositoryTestBase):
         self.assertEqual(self.repo.get_by_id(row.id).submitted_values, values)
         self.assertEqual(self.repo.list_all()[0].submitted_values, values)
 
+    def test_merging_submitted_values_keeps_the_rest_and_overwrites_the_given_keys(self):
+        row = self.repo.create(
+            provider_id="fake", handle="p", profile_name="p", status="running",
+            submitted_values={"gpu_type_id": "fake-gpu", "bid_price": 0.2},
+        )
+
+        self.assertTrue(self.repo.merge_submitted_values(row.id, {"bid_price": 0.5}))
+
+        self.assertEqual(
+            self.repo.get_by_id(row.id).submitted_values, {"gpu_type_id": "fake-gpu", "bid_price": 0.5}
+        )
+
+    def test_merging_into_a_row_without_submitted_values_creates_them(self):
+        row = self.repo.create(provider_id="fake", handle="p", profile_name="p", status="running")
+
+        self.assertTrue(self.repo.merge_submitted_values(row.id, {"rental_type": "interruptible"}))
+
+        self.assertEqual(self.repo.get_by_id(row.id).submitted_values, {"rental_type": "interruptible"})
+
+    def test_merging_into_a_missing_row_or_nothing_is_a_no_op(self):
+        row = self.repo.create(provider_id="fake", handle="p", profile_name="p", status="running")
+
+        self.assertFalse(self.repo.merge_submitted_values("nope", {"a": 1}))
+        self.assertFalse(self.repo.merge_submitted_values(row.id, {}))
+
     def test_a_row_without_submitted_values_reads_as_an_empty_dict(self):
         row = self.repo.create(provider_id="fake", handle="prof-1", profile_name="prof-1", status="running")
 

@@ -71,12 +71,14 @@
 		confirmTitle,
 		statusVariant,
 		canClone,
+		canChangeBid,
 		cloneConfirmMessage,
 		CLONE_CONFIRM_TITLE,
 		RENT_NO_PROVIDERS_HINT,
 		type ComputeActionKind
 	} from './provisionedComputeView';
-	import { startCompute, stopCompute, terminateCompute, cloneCompute } from './provisionedComputeActions';
+	import { startCompute, stopCompute, terminateCompute, cloneCompute, changeBid } from './provisionedComputeActions';
+	import ChangeBidDialog from './ChangeBidDialog.svelte';
 	import RentComputeDialog from './RentComputeDialog.svelte';
 	import BackendModelsSection from './BackendModelsSection.svelte';
 	import CloudCatalogSection from './CloudCatalogSection.svelte';
@@ -109,6 +111,8 @@
 	let computeBusyId = $state<string | null>(null);
 	let computePending = $state<{ kind: ComputeActionKind; row: ProvisionedCompute } | null>(null);
 	let cloneTarget = $state<ProvisionedCompute | null>(null);
+	let bidTarget = $state<ProvisionedCompute | null>(null);
+	let bidBusy = $state(false);
 	let cloneBusy = $state(false);
 	let rentProviders = $state<ComputeProvider[] | null>(null);
 	let showRentDialog = $state(false);
@@ -363,6 +367,21 @@
 		} finally {
 			cloneBusy = false;
 			cloneTarget = null;
+		}
+	}
+
+	async function confirmBid(price: number) {
+		const target = bidTarget;
+		if (!target) return;
+		bidBusy = true;
+		try {
+			const updated = await changeBid(target, price);
+			if (updated) {
+				setCompute(updated);
+				bidTarget = null;
+			}
+		} finally {
+			bidBusy = false;
 		}
 	}
 
@@ -897,11 +916,12 @@
 	{@const compute = computeByBackend[backend.id]}
 	<BackendRowActions
 		compute={compute
-			? { ...computeRowActions(compute.status), busy: computeBusyId === compute.id, canClone: canClone(compute) }
+			? { ...computeRowActions(compute.status), busy: computeBusyId === compute.id, canClone: canClone(compute), canChangeBid: canChangeBid(compute) }
 			: null}
 		onComputeStart={() => compute && startRowCompute(compute)}
 		onComputeStop={() => compute && (computePending = { kind: 'stop', row: compute })}
 		onComputeClone={() => compute && (cloneTarget = compute)}
+		onComputeChangeBid={() => compute && (bidTarget = compute)}
 		onComputeTerminate={() => compute && (computePending = { kind: 'terminate', row: compute })}
 		size="sm"
 		testing={testCalls[backend.id] === true}
@@ -1372,6 +1392,10 @@
 
 {#if showRentDialog}
 	<RentComputeDialog onRented={handleRented} onCancel={() => (showRentDialog = false)} />
+{/if}
+
+{#if bidTarget}
+	<ChangeBidDialog row={bidTarget} busy={bidBusy} onConfirm={confirmBid} onCancel={() => (bidTarget = null)} />
 {/if}
 
 <ConfirmModal

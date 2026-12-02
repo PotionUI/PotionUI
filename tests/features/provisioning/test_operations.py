@@ -73,6 +73,7 @@ class FakeProvisioner(ComputeProvisioner):
         self.status_detail = None
         self.ready = True
         self.start_ready = True
+        self.provision_values = {}
         # Deliberately different from provision()'s, so a test can tell that
         # a start re-wrote the backend's connection details.
         self.start_base_url = "https://fake-worker-restarted:8100"
@@ -117,6 +118,7 @@ class FakeProvisioner(ComputeProvisioner):
             worker_token="tok-abc123",
             ready=self.ready,
             resource_ref="res-1",
+            values=dict(self.provision_values),
         )
 
     async def start(self, handle: str, report) -> ProvisionResult:
@@ -173,6 +175,13 @@ class FakeRepository:
             return False
         row.handle = handle
         row.resource_ref = resource_ref
+        return True
+
+    def merge_submitted_values(self, row_id, values):
+        row = self._rows.get(row_id)
+        if row is None or not values:
+            return False
+        row.submitted_values = {**row.submitted_values, **values}
         return True
 
     def append_progress(self, row_id, entry):

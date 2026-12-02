@@ -16,6 +16,7 @@
 		onComputeStart,
 		onComputeStop,
 		onComputeClone,
+		onComputeChangeBid,
 		onComputeTerminate
 	}: {
 		testing?: boolean;
@@ -25,10 +26,11 @@
 		onTest: () => void;
 		onIndex: () => void;
 		onMakeDefault?: () => void;
-		compute?: { primary: 'start' | 'stop' | null; primaryEnabled: boolean; busy: boolean; canClone?: boolean } | null;
+		compute?: { primary: 'start' | 'stop' | null; primaryEnabled: boolean; busy: boolean; canClone?: boolean; canChangeBid?: boolean } | null;
 		onComputeStart?: () => void;
 		onComputeStop?: () => void;
 		onComputeClone?: () => void;
+		onComputeChangeBid?: () => void;
 		onComputeTerminate?: () => void;
 	} = $props();
 
@@ -43,6 +45,9 @@
 		if (compute.canClone) {
 			list.push({ id: 'clone', label: 'Rent another GPU', icon: 'copy', disabled: compute.busy });
 		}
+		if (compute.canChangeBid) {
+			list.push({ id: 'bid', label: 'Change bid', icon: 'edit', disabled: compute.busy });
+		}
 		if (list.length) list.push({ id: 'divider', label: '', separator: true });
 		list.push({ id: 'terminate', label: 'Terminate compute', icon: 'trash', danger: true, disabled: compute.busy });
 		return list;
@@ -52,6 +57,7 @@
 		if (id === 'start') onComputeStart?.();
 		else if (id === 'stop') onComputeStop?.();
 		else if (id === 'clone') onComputeClone?.();
+		else if (id === 'bid') onComputeChangeBid?.();
 		else if (id === 'terminate') onComputeTerminate?.();
 	}
 </script>

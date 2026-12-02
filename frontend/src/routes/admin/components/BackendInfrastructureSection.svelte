@@ -29,10 +29,14 @@
 		canClone,
 		cloneConfirmMessage,
 		CLONE_CONFIRM_TITLE,
+		canChangeBid,
+		rentalSummary,
+		PAUSED_NOTICE,
 		isComputeGone,
 		acceptsComputeRow
 	} from './provisionedComputeView';
-	import { startCompute, stopCompute, terminateCompute, cloneCompute } from './provisionedComputeActions';
+	import { startCompute, stopCompute, terminateCompute, cloneCompute, changeBid } from './provisionedComputeActions';
+	import ChangeBidDialog from './ChangeBidDialog.svelte';
 	import ComputeProvisionFormFields from './ComputeProvisionFormFields.svelte';
 	import { ComputeProvisionForm } from './computeProvisionForm.svelte';
 	import { packageNamesFor } from './modelPackages';
@@ -95,6 +99,8 @@
 	let starting = $state(false);
 	let cloneConfirmOpen = $state(false);
 	let cloning = $state(false);
+	let bidDialogOpen = $state(false);
+	let bidBusy = $state(false);
 	// Ticks every 5s purely to force the `checkedAgo(row.status_checked_at)`
 	// label to re-render - the label's own computation always reads the clock.
 	let checkedAgoTick = $state(0);
@@ -147,6 +153,7 @@
 		statusPoll.stop();
 		row = null;
 		cloneConfirmOpen = false;
+		bidDialogOpen = false;
 		pendingAction = null;
 		if (backendDriver === NATIVE_REMOTE_DRIVER && form.providers.length === 0) void form.loadProviders();
 		onTerminated();
@@ -278,6 +285,20 @@
 		if (form.providers.length === 0) void form.loadProviders();
 	}
 
+	async function confirmBid(price: number) {
+		if (!row || bidBusy) return;
+		bidBusy = true;
+		try {
+			const updated = await changeBid(row, price);
+			if (updated) {
+				row = updated;
+				bidDialogOpen = false;
+			}
+		} finally {
+			bidBusy = false;
+		}
+	}
+
 	async function confirmClone() {
 		if (!row || cloning) return;
 		cloning = true;
@@ -407,12 +428,19 @@
 					<dt class="text-fg-subtle">Provider</dt>
 					<dd class="font-mono text-fg-muted truncate min-w-0">{row.provider_id}</dd>
 
+					{#if rentalSummary(row)}
+						<dt class="text-fg-subtle">Rental</dt>
+						<dd class="font-mono tabular-nums text-fg-muted truncate min-w-0">{rentalSummary(row)}</dd>
+					{/if}
+
 					{#if rowPackageNames.length}
 						<dt class="text-fg-subtle">Packages</dt>
 						<dd class="text-fg-muted truncate min-w-0">{rowPackageNames.join(', ')}</dd>
 					{/if}
 				</dl>
-				{#if row.status !== 'running' && row.status_detail}
+				{#if row.status === 'paused'}
+					<Alert variant="warning" density="compact">{PAUSED_NOTICE}</Alert>
+				{:else if row.status !== 'running' && row.status_detail}
 					<p class="text-sm text-fg-muted">{row.status_detail}</p>
 				{/if}
 				{#key checkedAgoTick}
@@ -492,6 +520,17 @@
 						Stop
 					</Button>
 				{/if}
+				{#if canChangeBid(row!)}
+					<Button
+						variant="secondary"
+						size="sm"
+						icon="edit"
+						disabled={acting || starting || bidBusy}
+						onclick={() => (bidDialogOpen = true)}
+					>
+						Change bid
+					</Button>
+				{/if}
 				{#if canClone(row!)}
 					<Button
 						variant="secondary"
@@ -519,6 +558,10 @@
 		on:confirm={confirmPendingAction}
 		on:cancel={() => (pendingAction = null)}
 	/>
+
+	{#if bidDialogOpen}
+		<ChangeBidDialog {row} busy={bidBusy} onConfirm={confirmBid} onCancel={() => (bidDialogOpen = false)} />
+	{/if}
 
 	<ConfirmModal
 		isOpen={cloneConfirmOpen}

@@ -1,13 +1,14 @@
 import { toasts } from '$lib/stores/toast';
 import { getApiErrorMessage } from '$lib/utils/logger';
 import {
+	changeProvisionedComputeBid,
 	cloneProvisionedCompute,
 	startProvisionedCompute,
 	stopProvisionedCompute,
 	terminateProvisionedCompute
 } from '$lib/services/admin-api';
 import type { ProvisionedCompute } from '$lib/services/admin-api';
-import { isComputeGone } from './provisionedComputeView';
+import { formatBid, isComputeGone } from './provisionedComputeView';
 
 export async function stopCompute(row: ProvisionedCompute): Promise<ProvisionedCompute | null> {
 	try {
@@ -65,6 +66,20 @@ export async function cloneCompute(row: ProvisionedCompute): Promise<Provisioned
 		toasts.error(response.message || 'Failed to rent another GPU');
 	} catch (e: unknown) {
 		toasts.error(getApiErrorMessage(e, 'Failed to rent another GPU'));
+	}
+	return null;
+}
+
+export async function changeBid(row: ProvisionedCompute, price: number): Promise<ProvisionedCompute | null> {
+	try {
+		const response = await changeProvisionedComputeBid(row.id, price);
+		if (response.success && response.data) {
+			toasts.success(`Bid for "${response.data.profile_name}" is now ${formatBid(price)}`);
+			return response.data;
+		}
+		toasts.error(response.message || 'Failed to change the bid');
+	} catch (e: unknown) {
+		toasts.error(getApiErrorMessage(e, 'Failed to change the bid'));
 	}
 	return null;
 }

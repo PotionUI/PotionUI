@@ -107,6 +107,21 @@ class ProvisionedComputeRepository:
             )
             return cursor.rowcount > 0
 
+    def merge_submitted_values(self, row_id: str, values: Dict[str, Any]) -> bool:
+        if not values:
+            return False
+        with get_cursor() as cursor:
+            cursor.execute("SELECT submitted_values FROM provisioned_compute WHERE id = ?", (row_id,))
+            row = cursor.fetchone()
+            if row is None:
+                return False
+            merged = {**(json.loads(row["submitted_values"]) if row["submitted_values"] else {}), **values}
+            cursor.execute(
+                "UPDATE provisioned_compute SET submitted_values = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (json.dumps(merged), row_id),
+            )
+            return cursor.rowcount > 0
+
     def append_progress(self, row_id: str, entry: Dict[str, Any]) -> bool:
         """Append one bring-up step (keeping the newest `PROGRESS_CAP`) and
         mirror its message into `status_detail`, so the row's one-line detail

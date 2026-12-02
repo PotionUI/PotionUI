@@ -3109,6 +3109,7 @@ minimum 5) with a per-call timeout, and writes `status`, `status_detail` and
 | `stopped` | paused/exited, by the operator or by the provider |
 | `missing` | the provider no longer knows the handle |
 | `unreachable` | the provider says running but the worker handshake fails |
+| `paused` | the provider took the resource away and keeps it (an outbid interruptible machine); it returns by itself, so core disables the backend, never terminates it, and re-enables it on `running` |
 | `failed` | the resource is in an error state the provider reports as such |
 | `unknown` | you could not ask (raise `ComputeProvisionerError`; core stores the message as detail) |
 

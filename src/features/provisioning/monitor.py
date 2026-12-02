@@ -17,6 +17,7 @@ from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning.contracts import (
     STATE_FAILED,
     STATE_MISSING,
+    STATE_PAUSED,
     STATE_PROVISIONING,
     STATE_RUNNING,
     STATE_STOPPED,
@@ -28,6 +29,7 @@ from src.features.provisioning.operations import (
     ComputeProvisioningJobs,
     broadcast_compute_status,
     disable_backend,
+    follow_backend_to_state,
     stop_compute,
 )
 from src.features.provisioning.registry import ComputeProvisionerRegistry
@@ -191,6 +193,7 @@ class ComputeStatusMonitor:
 
         previous_state, previous_detail = row.status, row.status_detail
         self._repository.update_status(row.id, state, detail=detail, checked_at=datetime.now(timezone.utc))
+        await follow_backend_to_state(self._backend_registry, row.backend_id, previous_state, state)
         if state == previous_state and detail == previous_detail:
             return
 

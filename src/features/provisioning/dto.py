@@ -37,6 +37,10 @@ class CloneComputeRequest(BaseModel):
     name: Optional[str] = None
 
 
+class ChangeBidRequest(BaseModel):
+    price: float = Field(gt=0)
+
+
 class ProviderFieldsRequest(BaseModel):
     """Body for `POST providers/{id}/fields`. `values` is whatever the form
     has been filled in with so far (possibly partial, possibly empty) - a
@@ -62,3 +66,5 @@ class ProvisionedComputeResponse(BaseModel):
     created_at: Optional[str]
     updated_at: Optional[str]
     package_ids: List[str] = Field(default_factory=list)
+    rental_type: Optional[str] = None
+    bid_price: Optional[float] = None

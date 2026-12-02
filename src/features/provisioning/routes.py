@@ -15,10 +15,11 @@ from src.platform.security.user import User
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning import operations
 from src.features.provisioning.contracts import ComputeProvisionerError
-from src.features.provisioning.dto import CloneComputeRequest, ProviderFieldsRequest, ProvisionComputeRequest, RentComputeRequest
+from src.features.provisioning.dto import ChangeBidRequest, CloneComputeRequest, ProviderFieldsRequest, ProvisionComputeRequest, RentComputeRequest
 from src.features.provisioning.operations import (
     BackendAlreadyProvisionedError,
     BackendNotFoundError,
+    ComputeBidNotSupportedError,
     ComputeNameInUseError,
     ComputeNotCloneableError,
     ComputeNotStartableError,
@@ -214,7 +215,9 @@ class ProvisioningController(BaseController):
 
     async def refresh_status(self, row_id: str) -> APIResponse:
         try:
-            row = await operations.refresh_status(self.registry, self.repository, self.hub, row_id)
+            row = await operations.refresh_status(
+                self.registry, self.repository, self.hub, row_id, self.backend_registry
+            )
         except ProvisionedComputeNotFoundError as e:
             return self.error_api_response(error="not_found", message=str(e))
         except UnknownProviderError as e:
@@ -245,6 +248,19 @@ class ProvisioningController(BaseController):
             return self.error_api_response(error="unknown_provider", message=str(e))
         except ComputeNotStartableError as e:
             return self.error_response(error="not_startable", message=str(e), status_code=409)
+        return self.success_response(data=row.to_dict())
+
+    async def change_bid(self, row_id: str, request: ChangeBidRequest) -> APIResponse:
+        try:
+            row = await operations.change_bid(self.registry, self.repository, self.hub, row_id, request.price)
+        except ProvisionedComputeNotFoundError as e:
+            return self.error_api_response(error="not_found", message=str(e))
+        except UnknownProviderError as e:
+            return self.error_api_response(error="unknown_provider", message=str(e))
+        except ComputeBidNotSupportedError as e:
+            return self.error_response(error="bid_not_supported", message=str(e), status_code=409)
+        except ComputeProvisionerError as e:
+            return self.error_api_response(error="provider_unavailable", message=str(e))
         return self.success_response(data=row.to_dict())
 
     async def terminate(self, row_id: str) -> APIResponse:
@@ -316,6 +332,10 @@ def build_admin_router(container: "AppContainer") -> APIRouter:
     @router.post("/{row_id}/start", response_model=APIResponse, summary="Start Provisioned Compute (background)")
     async def start(row_id: str) -> APIResponse:
         return await controller.start(row_id)
+
+    @router.post("/{row_id}/bid", response_model=APIResponse, summary="Change The Bid Of Interruptible Compute")
+    async def change_bid(row_id: str, body: ChangeBidRequest) -> APIResponse:
+        return await controller.change_bid(row_id, body)
 
     @router.post("/{row_id}/terminate", response_model=APIResponse, summary="Terminate Provisioned Compute")
     async def terminate(row_id: str) -> APIResponse:

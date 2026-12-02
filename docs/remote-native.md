@@ -582,8 +582,35 @@ providers:
   the backend stays disabled.
 
 State vocabulary: `provisioning | starting | running | stopped | missing |
-unreachable | failed | unknown` — see the "Contributing a compute provisioner"
+unreachable | paused | failed | unknown` — see the "Contributing a compute provisioner"
 section of `docs/plugin-api.md` for what a provisioner returns and when.
+
+## Interruptible rentals
+
+A provider whose machines can be rented at a bid (Vast.ai's interruptible
+instances) reports two generic values on the row: `rental_type`
+(`"interruptible"`) and `bid_price` (USD per hour). Both come from the
+provisioner (`ProvisionResult.values`, merged onto the row's stored values) and
+show in the row JSON and on the Infrastructure tab as "Interruptible · bid
+$0.25/hr".
+
+- **Paused.** When the provider takes the machine away for a higher bid but
+  keeps it and its disk, `status()` returns `paused` instead of `unreachable`.
+  The heartbeat never terminates or idle-stops a paused row; it disables the
+  linked backend so no generation routes to it, and the tab says "Paused –
+  outbid. Resumes automatically when your bid has priority again; storage
+  still bills." When the provider resumes the machine the row returns to
+  `running` on its own and the backend is enabled again (the one case where the
+  heartbeat re-enables). A paused row cannot be started; raise the bid instead.
+  A generation running when the machine is taken fails like any other lost
+  worker ("Remote worker unreachable"); the error does not yet say the machine
+  was outbid.
+- **Change bid.** A provisioner that sets `supports_bid_change = True` and
+  implements `change_bid(handle, price)` gets
+  `POST /api/admin/provisioning/{row_id}/bid` with `{"price": 0.4}`, which the
+  tab exposes as "Change bid" for interruptible rows. The provisioner returns
+  the values to merge (`{"bid_price": 0.4}`). A provider without it gets a 409
+  `bid_not_supported`.
 
 ## Renting more than one GPU
 

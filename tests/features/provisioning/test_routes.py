@@ -74,6 +74,7 @@ GATED = [
     ("post", "/api/admin/provisioning/row-1/start", None),
     ("post", "/api/admin/provisioning/row-1/terminate", None),
     ("post", "/api/admin/provisioning/row-1/clone", None),
+    ("post", "/api/admin/provisioning/row-1/bid", {"price": 0.5}),
     ("post", "/api/admin/provisioning/rent", {"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}}),
 ]
 

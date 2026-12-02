@@ -71,4 +71,6 @@ class ProvisionedCompute:
             "created_at": dt_iso(self.created_at),
             "updated_at": dt_iso(self.updated_at),
             "package_ids": list(self.package_ids),
+            "rental_type": self.submitted_values.get("rental_type"),
+            "bid_price": self.submitted_values.get("bid_price"),
         }

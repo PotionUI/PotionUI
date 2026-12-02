@@ -16,6 +16,7 @@ const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'danger' | 'neutra
 	stopped: 'neutral',
 	missing: 'danger',
 	unreachable: 'danger',
+	paused: 'warning',
 	failed: 'danger',
 	unknown: 'warning'
 };
@@ -138,6 +139,37 @@ export const CLONE_CONFIRM_TITLE = 'Rent another GPU';
 export function cloneConfirmMessage(row: { profile_name: string }): string {
 	return `Rent a second GPU like "${row.profile_name}"? It is billed separately from the first and uses the same storage.`;
 }
+
+export const INTERRUPTIBLE_RENTAL = 'interruptible';
+
+export const PAUSED_NOTICE =
+	'Paused – outbid. Resumes automatically when your bid has priority again; storage still bills.';
+
+export function isInterruptible(row: { rental_type?: string | null }): boolean {
+	return row.rental_type === INTERRUPTIBLE_RENTAL;
+}
+
+export function canChangeBid(row: { rental_type?: string | null; handle: string; status: string }): boolean {
+	return isInterruptible(row) && !!row.handle && !isBringingUp(row.status) && row.status !== 'missing' && row.status !== 'failed';
+}
+
+export function formatBid(price: number): string {
+	return `$${parseFloat(price.toFixed(4))}/hr`;
+}
+
+export function rentalSummary(row: { rental_type?: string | null; bid_price?: number | null }): string | null {
+	if (!isInterruptible(row)) return null;
+	return typeof row.bid_price === 'number' ? `Interruptible · bid ${formatBid(row.bid_price)}` : 'Interruptible';
+}
+
+export function parseBidInput(text: string): number | null {
+	const trimmed = text.trim();
+	if (!trimmed) return null;
+	const value = Number(trimmed);
+	return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export const CHANGE_BID_TITLE = 'Change bid';
 
 export const RENT_NO_PROVIDERS_HINT = 'Enable a compute provider plugin in Admin → Plugins to rent GPUs.';
 

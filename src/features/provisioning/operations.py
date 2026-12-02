@@ -28,6 +28,7 @@ from src.features.backends.backend_registry import BackendRegistry
 from src.features.provisioning.contracts import (
     STATE_FAILED,
     STATE_MISSING,
+    STATE_PAUSED,
     STATE_PROVISIONING,
     STATE_RUNNING,
     STATE_STARTING,
@@ -107,6 +108,10 @@ class ComputeNameInUseError(ValueError):
 
 
 class ComputeNotCloneableError(ValueError):
+    pass
+
+
+class ComputeBidNotSupportedError(ValueError):
     pass
 
 
@@ -198,6 +203,26 @@ async def disable_backend(backend_registry: BackendRegistry, backend_id: Optiona
     backend.enabled = False
     await backend_registry.update_backend(backend_id, backend)
     return True
+
+
+async def enable_backend(backend_registry: BackendRegistry, backend_id: Optional[str]) -> bool:
+    if not backend_id:
+        return False
+    backend = backend_registry.backend_config_store.get_backend(backend_id)
+    if backend is None or backend.enabled or not backend.is_configured():
+        return False
+    backend.enabled = True
+    await backend_registry.update_backend(backend_id, backend)
+    return True
+
+
+async def follow_backend_to_state(
+    backend_registry: BackendRegistry, backend_id: Optional[str], previous_state: str, state: str
+) -> None:
+    if state == STATE_PAUSED:
+        await disable_backend(backend_registry, backend_id)
+    elif state == STATE_RUNNING and previous_state == STATE_PAUSED:
+        await enable_backend(backend_registry, backend_id)
 
 
 class ComputeProvisioningJobs:
@@ -365,6 +390,7 @@ class ComputeProvisioningJobs:
         if row is None:
             return
         self._repository.update_handle(row_id, result.handle, result.resource_ref)
+        self._repository.merge_submitted_values(row_id, result.values)
 
         backend = self._backend_registry.backend_config_store.get_backend(row.backend_id) if row.backend_id else None
         if backend is None:
@@ -659,6 +685,7 @@ async def refresh_status(
     repository: ProvisionedComputeRepository,
     hub,
     row_id: str,
+    backend_registry: Optional[BackendRegistry] = None,
 ) -> ProvisionedCompute:
     """On-demand reconcile against the provider. A row still `provisioning`
     or `starting` (its job owns the row until it lands) or one that never got
@@ -667,8 +694,11 @@ async def refresh_status(
     if row.status in BRING_UP_STATES or not row.handle:
         return row
     provisioner = _get_provisioner(registry, row.provider_id)
+    previous_state = row.status
     status = await provisioner.status(row.handle)
     repository.update_status(row_id, status.state, detail=status.detail, checked_at=_now())
+    if backend_registry is not None:
+        await follow_backend_to_state(backend_registry, row.backend_id, previous_state, status.state)
     row = _get_row(repository, row_id)
     await broadcast_compute_status(hub, row)
     return row
@@ -727,6 +757,26 @@ async def start_compute(
     row = _get_row(repository, row_id)
     await broadcast_compute_status(hub, row)
     jobs.resume(row.id, provisioner, row.handle)
+    return row
+
+
+async def change_bid(
+    registry: ComputeProvisionerRegistry,
+    repository: ProvisionedComputeRepository,
+    hub,
+    row_id: str,
+    price: float,
+) -> ProvisionedCompute:
+    row = _get_row(repository, row_id)
+    provisioner = _get_provisioner(registry, row.provider_id)
+    if not provisioner.supports_bid_change or not row.handle:
+        raise ComputeBidNotSupportedError(
+            f"Provisioned compute '{row_id}' has no bid to change - only interruptible compute can be re-bid"
+        )
+    values = await provisioner.change_bid(row.handle, price)
+    repository.merge_submitted_values(row_id, values)
+    row = _get_row(repository, row_id)
+    await broadcast_compute_status(hub, row)
     return row
 
 

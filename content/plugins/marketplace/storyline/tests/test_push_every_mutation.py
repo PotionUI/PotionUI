@@ -57,6 +57,7 @@ MUTATIONS = {
     "delete_comment": lambda w, c: service.delete_comment(w.user, c["deletable"]),
     "resolve_comment": lambda w, c: service.resolve_comment(w.user, c["thread"], True),
     "reopen_comment": lambda w, c: service.resolve_comment(w.user, c["resolved"], False),
+    "reject_candidates": lambda w, c: service.reject_candidates(w.user, c["other_frame"], {"reason": "No"}),
     "settle_pending": lambda w, c: service.complete_pending("genp", "completed"),
     "fail_pending": lambda w, c: (w.media.add_running("genq"), service.add_frame_revision(w.agent, c["frame"], {"source": {"generation_id": "genq"}}), w.pushes.messages.clear(), service.complete_pending("genq", "failed")),
 }
@@ -87,7 +88,7 @@ def test_the_mutation_table_covers_every_public_mutating_function():
     covered = {"update_storyline", "add_block", "update_block", "reorder_blocks", "remove_block", "approve_block", "add_frame", "update_frame",
                "remove_frame", "add_frame_revision", "set_frame_current", "add_candidates", "pick_candidate", "create_clip", "update_clip",
                "remove_clip", "add_clip_revision", "set_clip_current", "approve_clip", "add_comment", "edit_comment", "delete_comment",
-               "resolve_comment", "complete_pending", "create_storyline", "delete_storyline"}
+               "resolve_comment", "reject_candidates", "complete_pending", "create_storyline", "delete_storyline"}
     readers = {"list_storylines", "get_storyline", "activity", "feedback", "crop_url", "caller_from_user", "caller_for_agent", "comment_board"}
     public = {n for n, f in inspect.getmembers(service, inspect.isfunction) if f.__module__ == service.__name__ and not n.startswith("_")}
     assert public - covered - readers == set()

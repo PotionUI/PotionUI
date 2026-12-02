@@ -3,7 +3,20 @@
 	import PendingState from './PendingState.svelte';
 	import { generationHref, isTypingTarget, shortId } from './host.ts';
 	import { relativeTime } from '../format.ts';
-	let { title, candidates, agentLabel = '', busy = false, onPick, onBack, backLabel = '', setLabel = '' } = $props();
+	let { title, candidates, agentLabel = '', busy = false, onPick, onBack, backLabel = '', setLabel = '', moreSets = false, onReject } = $props();
+	function focusNode(node) {
+		node.focus();
+	}
+
+	let rejecting = $state(false);
+	let reason = $state('');
+
+	function submitReject(all) {
+		const text = reason.trim();
+		rejecting = false;
+		reason = '';
+		onReject?.(text, all);
+	}
 	let newest = $derived(candidates.reduce((a, b) => (!a || Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a), null));
 	let who = $derived(agentLabel || newest?.created_by.label || 'The agent');
 	function onKey(event) {
@@ -57,6 +70,32 @@
 			{/each}
 		</div>
 	</div>
+	{#if onReject}
+		<div class="flex flex-wrap items-center justify-center gap-2 px-5 pb-3">
+			{#if rejecting}
+				<input
+					class="h-8 w-80 max-w-full rounded border border-line-strong bg-surface-1 px-2.5 text-base text-fg placeholder:text-fg-subtle focus:border-line-hover focus:outline-none"
+					placeholder="What's wrong? The agent will see this"
+					aria-label="Reason for rejecting"
+					use:focusNode
+					bind:value={reason}
+					onkeydown={(event) => {
+						if (event.key === 'Enter') submitReject(false);
+						else if (event.key === 'Escape') {
+							event.stopPropagation();
+							rejecting = false;
+							reason = '';
+						}
+					}}
+				/>
+				<Host name="Button" props={{ variant: 'secondary', size: 'sm', disabled: busy, onclick: () => submitReject(false), children: 'Reject set' }} />
+				{#if moreSets}<Host name="Button" props={{ variant: 'ghost', size: 'sm', disabled: busy, onclick: () => submitReject(true), children: 'Reject all sets' }} />{/if}
+				<Host name="Button" props={{ variant: 'ghost', size: 'sm', onclick: () => ((rejecting = false), (reason = '')), children: 'Cancel' }} />
+			{:else}
+				<Host name="Button" props={{ variant: 'ghost', size: 'sm', icon: 'close', disabled: busy, onclick: () => (rejecting = true), children: 'Reject all' }} />
+			{/if}
+		</div>
+	{/if}
 	<p class="pb-4 text-center text-sm text-fg-muted">
 		{#each candidates as _, index (index)}
 			<kbd class="mr-1 rounded-sm border border-line-hover bg-surface-3 px-1.5 font-mono text-fg-muted">{index + 1}</kbd>

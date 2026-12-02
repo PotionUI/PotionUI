@@ -201,6 +201,19 @@
 			candidatesOpen = true;
 		}
 	}
+	async function reject(reason, allSets) {
+		if (!activeFrame || candidates.length === 0)
+			return;
+		const frame = activeFrame;
+		const body = allSets ? {} : { candidate_group: candidates[0].candidate_group };
+		if (reason)
+			body.reason = reason;
+		candidatesOpen = false;
+		const ok = await act(() => api.rejectCandidates(frame.id, body), 'Could not reject the candidates');
+		if (!ok)
+			candidatesOpen = true;
+	}
+
 	async function toggleApprove() {
 		if (!block)
 			return;
@@ -275,6 +288,8 @@
 						{candidates}
 						{busy}
 						setLabel={candidateSets.length > 1 ? `Set 1 of ${candidateSets.length}` : ''}
+						moreSets={candidateSets.length > 1}
+						onReject={reject}
 						onPick={pick}
 						onBack={viewed ? () => (candidatesOpen = false) : undefined}
 						backLabel={viewed ? `Keep v${viewed.number}` : ''}
@@ -317,6 +332,7 @@
 					<div class="absolute right-3 top-3 z-20 flex items-center gap-2">
 						{#if candidates.length > 0}
 							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'copy', onclick: () => (candidatesOpen = true), children: `Pick 1 of ${candidates.length}${candidateSets.length > 1 ? ` · set 1 of ${candidateSets.length}` : ''}` }} />
+							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'close', disabled: busy, onclick: () => reject('', false), children: 'Reject' }} />
 						{/if}
 						{#if shown.ghosts.length > 0 && shown.ghostLabel}
 							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: showGhosts ? 'eyes' : 'eye-off', pressed: showGhosts, onclick: () => (showGhosts = !showGhosts), children: shown.ghostLabel }} />

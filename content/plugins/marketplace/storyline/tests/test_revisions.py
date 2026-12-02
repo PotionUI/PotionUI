@@ -334,3 +334,104 @@ def test_a_failed_revision_leaves_open_candidates_alone(world):
     world.media.add_running("genf", "failed")
     service.add_frame_revision(world.agent, frame["id"], {"source": {"generation_id": "genf"}})
     assert {states(world, tree)[item["id"]] for item in open_set} == {"pending"}
+
+
+def test_reject_one_group_leaves_the_other_pending(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    first = offer(world, frame["id"], "img2", "img3")
+    second = offer(world, frame["id"], "img4", "img5")
+    world.pushes.socket("u1")
+    world.pushes.messages.clear()
+    before = frame_state(world, tree)["current_revision_id"]
+    state = service.reject_candidates(world.user, frame["id"], {"candidate_group": first[0]["candidate_group"]})
+    found = states(world, tree)
+    assert {found[item["id"]] for item in first} == {"rejected"}
+    assert {found[item["id"]] for item in second} == {"pending"}
+    assert state["current_revision_id"] == before
+    assert len(world.pushes.messages) == 1
+    assert [item["count"] for item in waiting_candidates(world, tree)] == [2]
+
+
+def test_reject_without_a_group_rejects_every_pending_set_and_logs_it(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    groups = offer(world, frame["id"], "img2", "img3") + offer(world, frame["id"], "img4", "img5")
+    world.pushes.socket("u1")
+    world.pushes.messages.clear()
+    service.reject_candidates(world.user, frame["id"], {})
+    assert {states(world, tree)[item["id"]] for item in groups} == {"rejected"}
+    assert waiting_candidates(world, tree) == []
+    assert len(world.pushes.messages) == 1
+    assert service.activity(world.user, tree["id"], limit=1)["items"][0]["summary"] == "Ada rejected 4 candidates for “Scene 1”"
+    with raises(409, "not_a_candidate"):
+        service.reject_candidates(world.user, frame["id"], {})
+    with raises(409, "not_a_candidate"):
+        service.pick_candidate(world.user, frame["id"], groups[0]["id"])
+
+
+def test_reject_is_user_only(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    offer(world, frame["id"], "img2", "img3")
+    with raises(403, "agent_not_allowed"):
+        service.reject_candidates(world.agent, frame["id"], {})
+    assert len(waiting_candidates(world, tree)) == 1
+
+
+def test_reject_reason_becomes_an_open_comment_on_the_newest_rejected_revision(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    created = offer(world, frame["id"], "img2", "img3")
+    service.reject_candidates(world.user, frame["id"], {"reason": "Too dark"})
+    listed = service.get_storyline(world.user, tree["id"])["comments"]
+    assert [(item["text"], item["status"], item["subject_kind"], item["subject_id"], item["revision_id"], item["author"]["kind"]) for item in listed] == [
+        ("Too dark", "open", "frame", frame["id"], created[1]["id"], "user")
+    ]
+    assert service.get_storyline(world.user, tree["id"])["blocks"][0]["status"] == "changes_requested"
+
+
+def test_feedback_reports_rejected_sets_until_the_agent_posts_again(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    offer(world, frame["id"], "img2", "img3")
+    service.reject_candidates(world.user, frame["id"], {"reason": "Too dark"})
+    offer(world, frame["id"], "img4", "img5")
+    service.reject_candidates(world.user, frame["id"], {})
+    report = service.feedback(world.agent, tree["id"])
+    assert [(item["count"], item["reason"]) for item in report["rejected_candidates"]] == [(2, "Too dark"), (2, None)]
+    assert {item["frame_id"] for item in report["rejected_candidates"]} == {frame["id"]}
+    assert report["rejected_candidates"][0]["block_title"] == "Scene 1"
+    assert any(item["comment"]["text"] == "Too dark" for item in report["items"])
+    service.add_frame_revision(world.agent, frame["id"], {"source": {"output_id": "img5"}})
+    assert service.feedback(world.agent, tree["id"])["rejected_candidates"] == []
+
+
+def test_rejected_candidates_cannot_be_made_current(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    created = offer(world, frame["id"], "img2", "img3")
+    service.reject_candidates(world.user, frame["id"], {})
+    with raises(409, "revision_not_usable"):
+        service.set_frame_current(world.user, frame["id"], created[0]["id"])
+
+
+def test_reject_route_is_user_only(world):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend import api, core_bridge
+
+    tree = make(world.user)
+    frame = frame_of(tree)
+    offer(world, frame["id"], "img2", "img3")
+    current = {"user": world.people.user("u1", "Ada", key_name="Claude")}
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[core_bridge.get_current_active_user] = lambda: current["user"]
+    client = TestClient(app)
+    url = f"/api/plugins/storyline/frames/{frame['id']}/candidates/reject"
+    assert client.post(url, json={}).json()["detail"]["error"] == "agent_not_allowed"
+    current["user"] = world.people.user("u1", "Ada")
+    body = client.post(url, json={"reason": "Nope"}).json()
+    assert {item["candidate_state"] for item in body["revisions"][1:]} == {"rejected"}

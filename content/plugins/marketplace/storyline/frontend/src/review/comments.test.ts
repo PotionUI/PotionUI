@@ -223,3 +223,16 @@ describe('candidate sets on one frame', () => {
 		expect(pendingCandidateGroup(two).map((r) => r.id)).toEqual(['c', 'd']);
 	});
 });
+
+describe('rejected candidates', () => {
+	it('excludes rejected candidates from pending sets and keeps them visible in the strip', () => {
+		const f = frame('fE', [
+			revision('v1', 1),
+			revision('v2', 2, { candidate_group: 'X', candidate_state: 'rejected' }),
+			revision('v3', 3, { candidate_group: 'X', candidate_state: 'rejected' }),
+			revision('v4', 4, { candidate_group: 'Y', candidate_state: 'dismissed' })
+		], 'v1');
+		expect(pendingCandidateSets(f)).toEqual([]);
+		expect(visibleRevisions(f).map((r) => r.id)).toEqual(['v1', 'v2', 'v3']);
+	});
+});

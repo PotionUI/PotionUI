@@ -145,6 +145,11 @@ def pick_candidate(frame_id: str, payload: Payload = Body(...), who: service.Cal
     return service.pick_candidate(who, frame_id, payload.get("revision_id"))
 
 
+@route("post", "/frames/{frame_id}/candidates/reject")
+def reject_candidates(frame_id: str, payload: Payload = Body(default_factory=dict), who: service.Caller = Depends(caller)):
+    return service.reject_candidates(who, frame_id, payload)
+
+
 @route("post", "/storylines/{storyline_id}/clips")
 def create_clip(storyline_id: str, payload: Payload = Body(...), who: service.Caller = Depends(caller)):
     return service.create_clip(who, storyline_id, payload)

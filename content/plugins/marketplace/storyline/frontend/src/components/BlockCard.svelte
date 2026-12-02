@@ -5,11 +5,21 @@
 	import Glyph from './Glyph.svelte';
 	import { frameRevision, frameTag, frameVersion, pendingCandidates, pendingRevision, blockNumber } from '../board.ts';
 	import { formatSeconds } from '../format.ts';
+	import * as api from '../api.ts';
+	import { refresh } from '../store.svelte.ts';
 
 	let { block, blocks, height, ratio, selected = false, selecting = false, dragging = false, dropSide = null, ongo, onselect, onmenu, ondragstart, ondragover, ondrop, ondragend, oncandidates } = $props();
 
 	const number = $derived(blockNumber(block, blocks));
 	const candidateFrame = $derived(block.frames.find((f) => pendingCandidates(f).length > 0) ?? null);
+	async function rejectSet(frame) {
+		try {
+			await api.rejectCandidates(frame.id, { candidate_group: pendingCandidates(frame)[0]?.candidate_group });
+			await refresh();
+		} catch {
+			return;
+		}
+	}
 	const candidateCount = $derived(candidateFrame ? pendingCandidates(candidateFrame).length : 0);
 	const comments = $derived(block.open_comments + block.addressed_comments);
 
@@ -85,10 +95,13 @@
 			{/each}
 		{/if}
 		{#if candidateFrame}
-			<button type="button" class="absolute right-2 bottom-2 left-2 flex items-center gap-1.5 rounded border border-signal bg-canvas/90 px-2 py-1 text-sm text-signal" onclick={() => oncandidates?.(block, candidateFrame)}>
-				<Glyph name="image" size={12} />
-				Pick 1 of {candidateCount}
-			</button>
+			<div class="absolute right-2 bottom-2 left-2 flex items-center gap-1">
+				<button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 rounded border border-signal bg-canvas/90 px-2 py-1 text-sm text-signal" onclick={() => oncandidates?.(block, candidateFrame)}>
+					<Glyph name="image" size={12} />
+					Pick 1 of {candidateCount}
+				</button>
+				<button type="button" class="rounded border border-line-strong bg-canvas/90 px-2 py-1 text-sm text-fg-muted hover:text-fg" aria-label="Reject these candidates" onclick={() => rejectSet(candidateFrame)}>Reject</button>
+			</div>
 		{/if}
 	</div>
 

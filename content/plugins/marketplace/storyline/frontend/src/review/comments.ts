@@ -150,7 +150,7 @@ export function viewedRevision(frame: Frame, selectedId: string | null): Revisio
 }
 
 export function visibleRevisions(frame: Frame): Revision[] {
-	return frame.revisions.filter((r) => r.candidate_group === null || r.candidate_state === 'picked').sort((a, b) => a.number - b.number);
+	return frame.revisions.filter((r) => r.candidate_group === null || r.candidate_state === 'picked' || r.candidate_state === 'rejected').sort((a, b) => a.number - b.number);
 }
 
 export interface ShownPins {

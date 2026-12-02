@@ -21,7 +21,7 @@ export interface Revision {
 	duration_ms: number | null;
 	seed: number | null;
 	candidate_group: string | null;
-	candidate_state: 'pending' | 'picked' | 'dismissed' | null;
+	candidate_state: 'pending' | 'picked' | 'dismissed' | 'rejected' | null;
 	message: string | null;
 	addresses: string[];
 	created_by: Actor;
@@ -133,6 +133,7 @@ export interface Feedback {
 	storyline_id: string;
 	items: FeedbackItem[];
 	pending_candidates: { frame_id: string; block_title: string; count: number }[];
+	rejected_candidates?: { frame_id: string; block_title: string; count: number; reason: string | null }[];
 }
 
 export type MediaSource = { output_id: string } | { library_item_id: string } | { generation_id: string };

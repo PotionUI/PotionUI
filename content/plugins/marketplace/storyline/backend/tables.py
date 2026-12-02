@@ -105,6 +105,8 @@ COLUMNS = {
 
 TABLE_NAMES = tuple(COLUMNS)
 
+ADDED_COLUMNS = (("storyline_revisions", "rejected_reason", "TEXT"),)
+
 INDEXES = (
     ("idx_storylines_owner", "storylines", "owner_user_id, updated_at"),
     ("idx_storyline_blocks_storyline", "storyline_blocks", "storyline_id, position"),
@@ -124,5 +126,9 @@ def create_tables() -> None:
     with core_bridge.database().get_cursor() as cursor:
         for name, columns in COLUMNS.items():
             cursor.execute(f"CREATE TABLE IF NOT EXISTS {name} ({columns})")
+        for table, column, column_type in ADDED_COLUMNS:
+            cursor.execute(f"PRAGMA table_info({table})")
+            if column not in {row["name"] for row in cursor.fetchall()}:
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}")
         for index, table, columns in INDEXES:
             cursor.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {table} ({columns})")

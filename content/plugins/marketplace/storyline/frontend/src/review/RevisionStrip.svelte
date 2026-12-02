@@ -18,7 +18,7 @@
 				type="button"
 				role="option"
 				aria-selected={isViewed}
-				class="flex shrink-0 items-center gap-2 rounded border p-1 pr-2.5 text-left {isViewed ? 'border-signal bg-signal/5' : inCompare ? 'border-dashed border-signal' : 'border-line-strong bg-surface-2 hover:border-line-hover'}"
+				class="flex shrink-0 items-center gap-2 rounded border p-1 pr-2.5 text-left {revision.candidate_state === 'rejected' ? 'opacity-50' : ''} {isViewed ? 'border-signal bg-signal/5' : inCompare ? 'border-dashed border-signal' : 'border-line-strong bg-surface-2 hover:border-line-hover'}"
 				data-revision={revision.id}
 				onclick={() => onSelect?.(revision)}
 			>
@@ -31,7 +31,7 @@
 				{/if}
 				<span class="flex flex-col leading-tight">
 					<span class="font-mono text-sm font-semibold tabular-nums {isViewed ? 'text-signal' : 'text-fg'}">v{revision.number}</span>
-					<span class="text-sm text-fg-subtle">{revision.state === 'pending' ? 'generating' : revision.state === 'failed' ? 'failed' : isCurrent ? 'current' : relativeTime(revision.created_at)}</span>
+					<span class="text-sm text-fg-subtle">{revision.state === 'pending' ? 'generating' : revision.state === 'failed' ? 'failed' : revision.candidate_state === 'rejected' ? 'Rejected' : isCurrent ? 'current' : relativeTime(revision.created_at)}</span>
 				</span>
 			</button>
 		{/each}

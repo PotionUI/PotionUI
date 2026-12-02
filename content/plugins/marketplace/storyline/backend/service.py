@@ -532,7 +532,7 @@ def _owned_revision(board: model.Board, kind: str, subject_id: str, revision_id:
 def set_frame_current(caller: Caller, frame_id: str, revision_id: Any) -> Dict[str, Any]:
     board, frame = _frame_board(caller, frame_id)
     revision = _owned_revision(board, "frame", frame_id, revision_id)
-    if revision["state"] != "ready" or revision["candidate_state"] in ("pending", "dismissed"):
+    if revision["state"] != "ready" or revision["candidate_state"] in ("pending", "dismissed", "rejected"):
         raise conflict("revision_not_usable", "Only a finished revision that is not an open candidate can be made current")
     repo.update("storyline_frames", frame_id, {"current_revision_id": revision["id"]})
     _dismiss_open_candidates(board, frame_id, revision["id"])
@@ -579,6 +579,57 @@ def pick_candidate(caller: Caller, frame_id: str, revision_id: Any) -> Dict[str,
     block = board.block_by_id[frame["block_id"]]
     fresh = _done(
         caller, board, "frame.picked", f"{caller.actor_label} picked a candidate for a frame of {_quote(block['title'])}", "frame", frame_id
+    )
+    return fresh.frame_json(fresh.frame_by_id[frame_id])
+
+
+def reject_candidates(caller: Caller, frame_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    if caller.is_agent:
+        raise agent_not_allowed("reject candidates")
+    board, frame = _frame_board(caller, frame_id)
+    group = payload.get("candidate_group")
+    if group is not None and not isinstance(group, str):
+        raise invalid("must be a string", "candidate_group")
+    reason = validation.text(payload.get("reason"), "reason", validation.TEXT_LIMIT, allow_empty=True)
+    targets = [
+        item
+        for item in board.revisions_of("frame", frame_id)
+        if item["candidate_group"] and item["candidate_state"] == "pending" and (group is None or item["candidate_group"] == group)
+    ]
+    if not targets:
+        raise conflict("not_a_candidate", "There are no open candidates to reject")
+    for item in targets:
+        repo.update("storyline_revisions", item["id"], {"candidate_state": "rejected", "rejected_reason": reason or None})
+    if reason:
+        repo.insert(
+            "storyline_comments",
+            {
+                "id": repo.new_id(),
+                "storyline_id": board.storyline["id"],
+                "subject_kind": "frame",
+                "subject_id": frame_id,
+                "revision_id": max(targets, key=lambda item: item["number"])["id"],
+                "parent_id": None,
+                "pin": None,
+                "time_start_ms": None,
+                "time_end_ms": None,
+                "text": reason,
+                "status": "open",
+                "addressed_revision_id": None,
+                "author_kind": caller.actor_kind,
+                "author_label": caller.actor_label,
+                "author_user_id": caller.user_id,
+                "created_at": repo.now_iso(),
+                "resolved_at": None,
+                "resolved_by": None,
+            },
+        )
+    block = board.block_by_id[frame["block_id"]]
+    count = len(targets)
+    fresh = _done(
+        caller, board, "frame.rejected",
+        f"{caller.actor_label} rejected {count} {'candidate' if count == 1 else 'candidates'} for {_quote(block['title'])}",
+        "frame", frame_id,
     )
     return fresh.frame_json(fresh.frame_by_id[frame_id])
 
@@ -872,7 +923,27 @@ def feedback(caller: Caller, storyline_id: str) -> Dict[str, Any]:
             count = len(board.pending_candidates(frame["id"]))
             if count:
                 pending.append({"frame_id": frame["id"], "block_title": block["title"], "count": count})
-    return {"storyline_id": storyline_id, "items": items, "pending_candidates": pending}
+    rejected = []
+    for block in board.blocks:
+        for frame in board.frames_by_block.get(block["id"], []):
+            revisions = board.revisions_of("frame", frame["id"])
+            newest_agent = max((item["number"] for item in revisions if item["created_by_kind"] == "agent" and item["candidate_state"] != "rejected"), default=0)
+            groups: Dict[str, List[Dict[str, Any]]] = {}
+            for item in revisions:
+                if item["candidate_state"] == "rejected":
+                    groups.setdefault(item["candidate_group"], []).append(item)
+            for members in groups.values():
+                if max(item["number"] for item in members) < newest_agent:
+                    continue
+                rejected.append(
+                    {
+                        "frame_id": frame["id"],
+                        "block_title": block["title"],
+                        "count": len(members),
+                        "reason": next((item["rejected_reason"] for item in members if item["rejected_reason"]), None),
+                    }
+                )
+    return {"storyline_id": storyline_id, "items": items, "pending_candidates": pending, "rejected_candidates": rejected}
 
 
 def _fix_current(table: str, subject_id: str, revision: Dict[str, Any], board: model.Board) -> None:
@@ -882,7 +953,7 @@ def _fix_current(table: str, subject_id: str, revision: Dict[str, Any], board: m
     usable = [
         item
         for item in board.revisions_of(revision["subject_kind"], subject_id)
-        if item["id"] != revision["id"] and item["state"] == "ready" and item["candidate_state"] not in ("pending", "dismissed")
+        if item["id"] != revision["id"] and item["state"] == "ready" and item["candidate_state"] not in ("pending", "dismissed", "rejected")
     ]
     fallback = max(usable, key=lambda item: item["number"])["id"] if usable else None
     repo.update(table, subject_id, {"current_revision_id": fallback})

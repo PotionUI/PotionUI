@@ -79,6 +79,8 @@ export const setFrameCurrent = (id: string, revisionId: string) =>
 	call<Frame>('POST', `/frames/${id}/current`, { revision_id: revisionId });
 export const addFrameCandidates = (id: string, body: { sources: MediaSource[]; message?: string }) =>
 	call<Revision[]>('POST', `/frames/${id}/candidates`, body);
+export const rejectCandidates = (id: string, body: { candidate_group?: string; reason?: string } = {}) =>
+	call<Frame>('POST', `/frames/${id}/candidates/reject`, body);
 export const pickCandidate = (id: string, revisionId: string) =>
 	call<Frame>('POST', `/frames/${id}/candidates/pick`, { revision_id: revisionId });
 

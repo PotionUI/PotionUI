@@ -8,6 +8,38 @@ MODE_KIND = "mode"
 MODEL_KIND = "model"
 
 
+def normalize_item(item: Dict[str, Any]) -> Dict[str, Any]:
+    if item.get("kind") != MODE_KIND:
+        return dict(item)
+    modes = list(item.get("modes") or [])
+    legacy = item.get("mode")
+    if legacy:
+        modes.append(legacy)
+    return {"kind": MODE_KIND, "preset_id": item.get("preset_id"), "modes": list(dict.fromkeys(modes))}
+
+
+def merge_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    merged: List[Dict[str, Any]] = []
+    mode_items: Dict[str, Dict[str, Any]] = {}
+    seen_models = set()
+    for raw in items:
+        item = normalize_item(raw)
+        if item["kind"] == MODE_KIND:
+            existing = mode_items.get(item["preset_id"])
+            if existing is None:
+                mode_items[item["preset_id"]] = item
+                merged.append(item)
+            else:
+                existing["modes"] = list(dict.fromkeys(existing["modes"] + item["modes"]))
+            continue
+        key = tuple(sorted(item.items()))
+        if key in seen_models:
+            continue
+        seen_models.add(key)
+        merged.append(item)
+    return merged
+
+
 @dataclass
 class ModelPackage:
     id: str
@@ -23,7 +55,7 @@ class ModelPackage:
             id=row["id"],
             name=row["name"],
             description=row["description"] or "",
-            items=json_column(row["items"], []),
+            items=[normalize_item(item) for item in json_column(row["items"], [])],
             created_at=dt_column(row["created_at"]),
             updated_at=dt_column(row["updated_at"]),
         )

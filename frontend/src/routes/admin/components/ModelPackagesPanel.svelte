@@ -16,6 +16,8 @@
 	import { confirmDialog } from '$lib/stores/confirm';
 	import { Alert, Button, EmptyState, IconButton, Input, LoadErrorState, ModelPickTrigger } from '$lib/components/ui';
 	import ConfirmDialog from '$lib/components/modals/ConfirmDialog.svelte';
+	import PresetPicker from '$lib/components/preset/PresetPicker.svelte';
+	import PickerSelect from '$lib/components/preset/PickerSelect.svelte';
 	import ModelAssignmentModal from '$lib/components/modals/ModelAssignmentModal.svelte';
 	import LibraryShell from '$lib/components/library/LibraryShell.svelte';
 	import { DataTable, type DataTableColumn } from '$lib/components/table';
@@ -31,6 +33,7 @@
 		packageItemCountLabel,
 		packageItemKey,
 		removePackageItem,
+		setPresetModes,
 		type ModelPackageDraft
 	} from './modelPackages';
 
@@ -62,11 +65,24 @@
 	let pickPresetId = $state('');
 	let pickModes = $state<PresetModeInfo[]>([]);
 	let pickModesLoading = $state(false);
-	let pickMode = $state('');
+	let pickSelected = $state<string[]>([]);
+	let pickEditing = $state(false);
 	let modelPickerOpen = $state(false);
 
 	const presetNames = $derived(Object.fromEntries(presets.map((preset) => [preset.id, preset.name])));
 	const labelContext = $derived({ presetNames, modeLabels, modelNames, modelTypes });
+	const allPicked = $derived(pickModes.length > 0 && pickModes.every((mode) => pickSelected.includes(mode.name)));
+	const modeOptions = $derived(pickModes.map((mode) => ({ value: mode.name, label: mode.label || mode.name })));
+	const pickSummary = $derived(
+		pickSelected.length === 0
+			? ''
+			: allPicked
+				? 'All modes'
+				: pickModes
+						.filter((mode) => pickSelected.includes(mode.name))
+						.map((mode) => mode.label || mode.name)
+						.join(', ')
+	);
 	const canSave = $derived(canSavePackage(draft) && !saving);
 
 	const columns: DataTableColumn<ModelPackage>[] = [
@@ -160,24 +176,26 @@
 	}
 
 	function resetPickers() {
-		pickPresetId = '';
-		pickModes = [];
-		pickMode = '';
+		clearPicker();
 		modelPickerOpen = false;
 	}
 
-	async function choosePreset(presetId: string) {
+	function clearPicker() {
+		pickPresetId = '';
+		pickModes = [];
+		pickSelected = [];
+		pickEditing = false;
+	}
+
+	async function choosePreset(presetId: string, preselected: string[] = []) {
 		pickPresetId = presetId;
-		pickMode = '';
+		pickSelected = preselected;
 		pickModes = [];
 		if (!presetId) return;
 		pickModesLoading = true;
 		try {
 			const modes = await loadModeLabels(presetId);
-			if (pickPresetId === presetId) {
-				pickModes = modes;
-				pickMode = modes[0]?.name ?? '';
-			}
+			if (pickPresetId === presetId) pickModes = modes;
 		} catch (e: unknown) {
 			saveError = getApiErrorMessage(e, 'Failed to load the preset modes');
 		} finally {
@@ -185,12 +203,21 @@
 		}
 	}
 
-	function addMode() {
-		if (!pickPresetId || !pickMode) return;
-		draft = { ...draft, items: addPackageItem(draft.items, { kind: 'mode', preset_id: pickPresetId, mode: pickMode }) };
-		pickPresetId = '';
-		pickModes = [];
-		pickMode = '';
+	function editModes(item: ModelPackageItem) {
+		if (item.kind !== 'mode') return;
+		pickEditing = true;
+		void choosePreset(item.preset_id, [...item.modes]);
+	}
+
+	function applyModes() {
+		if (!pickPresetId) return;
+		draft = {
+			...draft,
+			items: pickEditing
+				? setPresetModes(draft.items, pickPresetId, pickSelected)
+				: addPackageItem(draft.items, { kind: 'mode', preset_id: pickPresetId, modes: pickSelected })
+		};
+		clearPicker();
 	}
 
 	function addModel(model: { id: string; model_type?: string; name?: string | null; filename?: string | null }) {
@@ -323,8 +350,14 @@
 					{#each draft.items as item (packageItemKey(item))}
 						{@const label = describePackageItem(item, labelContext)}
 						<li class="flex items-center gap-2 px-3 py-1.5">
-							<span class="min-w-0 flex-1 truncate text-sm text-fg">{label.title}</span>
-							<span class="font-mono text-xs uppercase tracking-[0.06em] text-fg-subtle">{label.detail}</span>
+							<span class="min-w-0 flex-1 truncate text-sm text-fg">
+								{label.title}
+								<span class="text-fg-subtle">·</span>
+								<span class="text-fg-muted">{label.detail}</span>
+							</span>
+							{#if item.kind === 'mode'}
+								<IconButton icon="edit" label="Edit modes" size="xs" onclick={() => editModes(item)} />
+							{/if}
 							<IconButton icon="close" label="Remove item" size="xs" onclick={() => removeItem(item)} />
 						</li>
 					{/each}
@@ -333,37 +366,45 @@
 		</div>
 
 		<div class="space-y-3 rounded-lg border border-line bg-surface-1 p-3">
-			<div class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-				<div>
-					<label for="package-preset" class="label">Preset</label>
-					<select
-						id="package-preset"
-						class="input"
-						value={pickPresetId}
-						onchange={(e) => choosePreset((e.target as HTMLSelectElement).value)}
-					>
-						<option value="">Choose a preset</option>
-						{#each presets as preset (preset.id)}
-							<option value={preset.id}>{preset.name}</option>
-						{/each}
-					</select>
-				</div>
-				<div>
-					<label for="package-mode" class="label">Mode</label>
-					<select
-						id="package-mode"
-						class="input"
-						bind:value={pickMode}
-						disabled={!pickPresetId || pickModesLoading || pickModes.length === 0}
-					>
-						{#each pickModes as mode (mode.name)}
-							<option value={mode.name}>{mode.label || mode.name}</option>
-						{/each}
-					</select>
-				</div>
-				<Button variant="secondary" size="sm" icon="plus" disabled={!pickPresetId || !pickMode} onclick={addMode}>Add mode</Button>
+			<div>
+				<span class="label">Preset</span>
+				<PresetPicker
+					{presets}
+					selectedPreset={pickPresetId}
+					disabled={pickEditing}
+					recordRecent={false}
+					on:select={(event) => choosePreset(event.detail)}
+				/>
 			</div>
-			<p class="text-xs text-fg-subtle">A mode brings its model, VAE and text encoder, sized for the GPU you rent.</p>
+			{#if pickPresetId}
+				<div>
+					<span class="label">Modes</span>
+					<PickerSelect
+						label="Choose modes"
+						placeholder={pickModesLoading ? 'Loading modes' : 'Choose modes'}
+						options={modeOptions}
+						values={pickSelected}
+						onchangeValues={(next) => (pickSelected = next)}
+						allLabel="All modes"
+						summary={pickSummary}
+					/>
+				</div>
+				<div class="flex items-center justify-end gap-2">
+					{#if pickEditing}
+						<Button variant="ghost" size="sm" onclick={clearPicker}>Cancel</Button>
+					{/if}
+					<Button
+						variant="secondary"
+						size="sm"
+						icon={pickEditing ? 'check' : 'plus'}
+						disabled={pickModesLoading || (pickSelected.length === 0 && !pickEditing)}
+						onclick={applyModes}
+					>
+						{pickEditing ? 'Update modes' : 'Add modes'}
+					</Button>
+				</div>
+			{/if}
+			<p class="text-xs text-fg-subtle">Modes of one preset share their model, VAE and text encoder, sized for the GPU you rent and downloaded once.</p>
 			<div>
 				<label for="package-model" class="label">Library model</label>
 				<ModelPickTrigger

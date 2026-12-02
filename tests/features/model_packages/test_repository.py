@@ -7,7 +7,7 @@ from tests.fixtures.persistence_base import PersistenceTestBase
 from src.features.model_packages.repository import ModelPackageNameTaken, ModelPackageRepository
 
 ITEMS = [
-    {"kind": "mode", "preset_id": "flux/dev", "mode": "txt2img"},
+    {"kind": "mode", "preset_id": "flux/dev", "modes": ["txt2img"]},
     {"kind": "model", "model_id": "m-1"},
 ]
 
@@ -30,6 +30,13 @@ class TestModelPackageRepository(ModelPackageRepositoryTestBase):
         self.assertEqual(fetched.items, ITEMS)
         self.assertEqual(fetched.to_dict()["created_at"], fetched.to_dict()["updated_at"])
         self.assertIsNotNone(fetched.created_at)
+
+    def test_a_stored_legacy_single_mode_row_is_read_as_modes(self):
+        legacy = [{"kind": "mode", "preset_id": "flux/dev", "mode": "txt2img"}, {"kind": "model", "model_id": "m-1"}]
+        package = self.repo.create("Old", "", legacy)
+
+        self.assertEqual(package.items, ITEMS)
+        self.assertEqual(self.repo.list_all()[0].items, ITEMS)
 
     def test_names_are_unique_ignoring_case(self):
         self.repo.create("Flux starter", "", [])

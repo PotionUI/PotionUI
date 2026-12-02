@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.features.downloads.models import DownloadStatus
-from src.features.model_packages.records import MODE_KIND, MODEL_KIND, ModelPackage
+from src.features.model_packages.records import MODE_KIND, MODEL_KIND, ModelPackage, normalize_item
 from src.features.model_packages.repository import ModelPackageRepository
 from src.features.recipes.executors._provider_credentials import credential_prompt_for_provider
 from src.features.recipes.executors.artifacts_fetch import AUTH_FAILURE_SIGNALS, PlanSource, resolve_download_url
@@ -168,16 +168,16 @@ class ModelPackageFetcher:
     @staticmethod
     def _describe_item(item: Dict[str, Any]) -> str:
         if item.get("kind") == MODE_KIND:
-            return f"{item.get('preset_id')} / {item.get('mode')}"
+            return f"{item.get('preset_id')} / {', '.join(normalize_item(item)['modes'])}"
         return f"model {item.get('model_id')}"
 
     async def _expand_mode(self, backend_id: str, item: Dict[str, Any], notes: List[str]) -> List[_PackageFile]:
-        mode = item["mode"]
+        modes = normalize_item(item)["modes"]
         try:
             assessment = await asyncio.to_thread(
                 self._planner.assess,
                 item["preset_id"],
-                modes=[mode],
+                modes=modes,
                 target=backend_id,
                 hash_candidates="never",
                 with_estimate=False,
@@ -190,7 +190,7 @@ class ModelPackageFetcher:
             raise ValueError("this preset cannot download its files onto the worker")
         if not assessment.profile.probed:
             notes.append("Could not read the worker's GPU, so default file variants were used")
-        entries = await asyncio.to_thread(self._planner.selection_files, assessment, [mode], [])
+        entries = await asyncio.to_thread(self._planner.selection_files, assessment, modes, [])
         return [
             _PackageFile(
                 model_type=entry.get("model_type") or "",

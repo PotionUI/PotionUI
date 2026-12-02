@@ -42,6 +42,7 @@ class FakePlanner:
         self.failures = failures or {}
         self.events = events if events is not None else []
         self.assessed = []
+        self.selected = []
 
     def assess(self, preset_id, **kwargs):
         self.events.append("assess")
@@ -49,12 +50,16 @@ class FakePlanner:
         if preset_id in self.failures:
             raise PlanApprovalError(self.failures[preset_id])
         return SimpleNamespace(
-            preset_id=preset_id, mode=kwargs["modes"][0],
+            preset_id=preset_id, modes=list(kwargs["modes"]),
             profile=SimpleNamespace(destination_backend_id=BACKEND, probed=True),
         )
 
     def selection_files(self, assessment, modes, extras):
-        return list(self.files.get((assessment.preset_id, assessment.mode), []))
+        self.selected.append((assessment.preset_id, list(modes)))
+        found = []
+        for mode in modes:
+            found.extend(self.files.get((assessment.preset_id, mode), []))
+        return found
 
 
 class FakeModels:
@@ -359,6 +364,23 @@ async def test_a_model_item_the_worker_already_has_is_left_alone(monkeypatch):
     assert rig.lines == ["Model packages: everything is already on the worker"]
 
 
+async def test_a_multi_mode_item_is_planned_with_one_call_and_shared_files_download_once(monkeypatch):
+    shared = _entry("unet.safetensors", SHA_A, "https://files.example/unet")
+    planner = FakePlanner(files={
+        ("flux", "txt2img"): [shared],
+        ("flux", "img2img"): [shared, _entry("extra.safetensors", SHA_B, "https://files.example/extra")],
+    })
+    package = _package(items=[{"kind": "mode", "preset_id": "flux", "modes": ["txt2img", "img2img"]}])
+    rig = Rig(monkeypatch, packages=[package], planner=planner)
+
+    await rig.apply(["pkg-1"])
+
+    assert len(planner.assessed) == 1
+    assert planner.assessed[0][1]["modes"] == ["txt2img", "img2img"]
+    assert planner.selected == [("flux", ["txt2img", "img2img"])]
+    assert sorted(q["filename"] for q in rig.downloads.queued) == ["extra.safetensors", "unet.safetensors"]
+
+
 async def test_a_stager_failure_for_a_model_item_is_reported_not_raised(monkeypatch):
     models = FakeModels(by_id={"m-1": _model()})
     stager = FakeStager()
@@ -376,7 +398,7 @@ async def test_deleted_packages_and_unplannable_items_are_skipped_with_a_warning
         failures={"comfy": "'worker-1' is not a place this preset can install to."},
     )
     package = _package(items=[
-        {"kind": "mode", "preset_id": "flux", "mode": "txt2img"},
+        {"kind": "mode", "preset_id": "flux", "modes": ["txt2img"]},
         {"kind": "mode", "preset_id": "comfy", "mode": "txt2img"},
         {"kind": "model", "model_id": "gone"},
     ])

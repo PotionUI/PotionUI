@@ -10,11 +10,12 @@ import {
 	packageItemCountLabel,
 	packageNamesFor,
 	removePackageItem,
+	setPresetModes,
 	selectablePackageIds,
 	togglePackageId
 } from './modelPackages';
 
-const mode: ModelPackageItem = { kind: 'mode', preset_id: 'flux/dev', mode: 'txt2img' };
+const mode: ModelPackageItem = { kind: 'mode', preset_id: 'flux/dev', modes: ['txt2img'] };
 const model: ModelPackageItem = { kind: 'model', model_id: 'm1' };
 
 const pkg = (id: string, name: string): ModelPackage => ({
@@ -35,7 +36,19 @@ describe('describePackageItem', () => {
 	};
 
 	it('shows preset display name and mode label', () => {
-		expect(describePackageItem(mode, context)).toEqual({ title: 'Flux Dev', detail: 'Text to image' });
+		const partial = { ...context, modeLabels: { 'flux/dev': { txt2img: 'Text to image', img2img: 'Image to image' } } };
+		expect(describePackageItem(mode, partial)).toEqual({ title: 'Flux Dev', detail: 'Text to image' });
+	});
+
+	it('joins several mode labels and says all modes when every mode is picked', () => {
+		const labels = { 'flux/dev': { txt2img: 'Text to image', img2img: 'Image to image' } };
+		const two = { ...mode, modes: ['txt2img', 'img2img'] } as ModelPackageItem;
+		expect(describePackageItem(two, { ...context, modeLabels: labels }).detail).toBe('all modes');
+		expect(describePackageItem(mode, { ...context, modeLabels: labels }).detail).toBe('Text to image');
+		const three = { ...mode, modes: ['txt2img', 'img2img', 'x'] } as ModelPackageItem;
+		expect(describePackageItem(three, { ...context, modeLabels: { 'flux/dev': { ...labels['flux/dev'], x: 'X', y: 'Y' } } }).detail).toBe(
+			'Text to image, Image to image, X'
+		);
 	});
 
 	it('falls back to the raw ids when names are not loaded', () => {
@@ -55,10 +68,21 @@ describe('describePackageItem', () => {
 });
 
 describe('item list edits', () => {
+	it('merges the modes of a preset already in the package into its item', () => {
+		const merged = addPackageItem([mode, model], { kind: 'mode', preset_id: 'flux/dev', modes: ['img2img', 'txt2img'] });
+		expect(merged).toEqual([{ kind: 'mode', preset_id: 'flux/dev', modes: ['txt2img', 'img2img'] }, model]);
+	});
+
+	it('replaces the modes of an item when editing and drops it when none remain', () => {
+		const edited = setPresetModes([mode, model], 'flux/dev', ['img2img', 'img2img']);
+		expect(edited).toEqual([{ kind: 'mode', preset_id: 'flux/dev', modes: ['img2img'] }, model]);
+		expect(setPresetModes([mode, model], 'flux/dev', [])).toEqual([model]);
+	});
+
 	it('does not add the same item twice', () => {
 		const once = addPackageItem([], mode);
 		expect(addPackageItem(once, { ...mode })).toHaveLength(1);
-		expect(addPackageItem(once, { ...mode, mode: 'img2img' })).toHaveLength(2);
+		expect(addPackageItem(once, { ...mode, modes: ['img2img'] })).toHaveLength(1);
 	});
 
 	it('removes by identity of the item, not reference', () => {

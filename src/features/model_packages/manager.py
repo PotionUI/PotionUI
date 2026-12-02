@@ -1,7 +1,7 @@
 from typing import Any, Dict, List
 
 from src.features.model_packages.dto import ModelPackageRequest
-from src.features.model_packages.records import MODE_KIND, MODEL_KIND, ModelPackage
+from src.features.model_packages.records import MODE_KIND, MODEL_KIND, ModelPackage, merge_items
 from src.features.model_packages.repository import ModelPackageNameTaken, ModelPackageRepository
 
 
@@ -50,27 +50,21 @@ class ModelPackageManager:
             raise ModelPackageNotFound(f"No model package with id '{package_id}'")
 
     def _checked_items(self, request: ModelPackageRequest) -> List[Dict[str, Any]]:
-        items: List[Dict[str, Any]] = []
-        seen = set()
-        for item in request.items:
-            data = item.model_dump()
-            key = tuple(sorted(data.items()))
-            if key in seen:
-                continue
-            seen.add(key)
+        items = merge_items([item.model_dump() for item in request.items])
+        for data in items:
             if data["kind"] == MODE_KIND:
-                self._check_mode(data["preset_id"], data["mode"])
+                self._check_modes(data["preset_id"], data["modes"])
             elif data["kind"] == MODEL_KIND:
                 self._check_model(data["model_id"])
-            items.append(data)
         return items
 
-    def _check_mode(self, preset_id: str, mode: str) -> None:
+    def _check_modes(self, preset_id: str, modes: List[str]) -> None:
         plan = self._planner.slot_plan(preset_id)
         if plan is None:
             raise ModelPackageInvalid(f"Preset '{preset_id}' does not exist")
-        if mode not in plan.modes:
-            raise ModelPackageInvalid(f"Preset '{preset_id}' has no mode '{mode}'")
+        for mode in modes:
+            if mode not in plan.modes:
+                raise ModelPackageInvalid(f"Preset '{preset_id}' has no mode '{mode}'")
 
     def _check_model(self, model_id: str) -> None:
         if self._models.get_by_id(model_id, include_providers=False, include_tags=False) is None:

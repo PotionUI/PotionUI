@@ -91,7 +91,7 @@ GOOD = {
     "name": "Flux starter",
     "description": "basics",
     "items": [
-        {"kind": "mode", "preset_id": "flux/dev", "mode": "txt2img"},
+        {"kind": "mode", "preset_id": "flux/dev", "modes": ["txt2img"]},
         {"kind": "model", "model_id": "m-1"},
     ],
 }
@@ -136,8 +136,8 @@ def test_create_list_update_delete_round_trip():
 
 
 @pytest.mark.parametrize("item,fragment", [
-    ({"kind": "mode", "preset_id": "ghost", "mode": "txt2img"}, "Preset 'ghost' does not exist"),
-    ({"kind": "mode", "preset_id": "flux/dev", "mode": "inpaint"}, "has no mode 'inpaint'"),
+    ({"kind": "mode", "preset_id": "ghost", "modes": ["txt2img"]}, "Preset 'ghost' does not exist"),
+    ({"kind": "mode", "preset_id": "flux/dev", "modes": ["txt2img", "inpaint"]}, "has no mode 'inpaint'"),
     ({"kind": "model", "model_id": "m-9"}, "Model 'm-9' does not exist"),
 ])
 def test_items_that_point_at_nothing_are_rejected_with_a_clear_422(item, fragment):
@@ -177,3 +177,36 @@ def test_missing_packages_are_404_and_repeated_items_are_stored_once():
     created = client.post("/api/admin/model-packages", json=twice).json()["data"]
 
     assert created["items"] == [GOOD["items"][0]]
+
+
+def test_a_legacy_single_mode_item_is_accepted_and_stored_as_modes():
+    client = _admin_client()
+    legacy = {**GOOD, "items": [{"kind": "mode", "preset_id": "flux/dev", "mode": "txt2img"}]}
+
+    created = client.post("/api/admin/model-packages", json=legacy).json()["data"]
+
+    assert created["items"] == [{"kind": "mode", "preset_id": "flux/dev", "modes": ["txt2img"]}]
+
+
+def test_two_items_for_one_preset_merge_their_modes_and_repeats_collapse():
+    client = _admin_client()
+    items = [
+        {"kind": "mode", "preset_id": "flux/dev", "modes": ["txt2img", "txt2img"]},
+        {"kind": "model", "model_id": "m-1"},
+        {"kind": "mode", "preset_id": "flux/dev", "mode": "img2img"},
+        {"kind": "mode", "preset_id": "flux/dev", "modes": ["txt2img", "img2img"]},
+    ]
+
+    created = client.post("/api/admin/model-packages", json={**GOOD, "items": items}).json()["data"]
+
+    assert created["items"] == [
+        {"kind": "mode", "preset_id": "flux/dev", "modes": ["txt2img", "img2img"]},
+        {"kind": "model", "model_id": "m-1"},
+    ]
+
+
+def test_a_mode_item_without_any_mode_is_rejected():
+    client = _admin_client()
+
+    for item in ({"kind": "mode", "preset_id": "flux/dev", "modes": []}, {"kind": "mode", "preset_id": "flux/dev", "modes": [""]}):
+        assert client.post("/api/admin/model-packages", json={**GOOD, "items": [item]}).status_code == 422

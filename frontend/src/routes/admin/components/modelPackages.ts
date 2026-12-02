@@ -27,12 +27,23 @@ export function draftFromPackage(pkg: ModelPackage): ModelPackageDraft {
 }
 
 export function packageItemKey(item: ModelPackageItem): string {
-	return item.kind === 'mode' ? `mode:${item.preset_id}:${item.mode}` : `model:${item.model_id}`;
+	return item.kind === 'mode' ? `mode:${item.preset_id}` : `model:${item.model_id}`;
 }
 
 export function addPackageItem(items: ModelPackageItem[], item: ModelPackageItem): ModelPackageItem[] {
 	const key = packageItemKey(item);
-	return items.some((existing) => packageItemKey(existing) === key) ? items : [...items, item];
+	const existing = items.find((candidate) => packageItemKey(candidate) === key);
+	if (!existing) return [...items, item];
+	if (existing.kind !== 'mode' || item.kind !== 'mode') return items;
+	const modes = [...new Set([...existing.modes, ...item.modes])];
+	return items.map((candidate) => (candidate === existing ? { ...existing, modes } : candidate));
+}
+
+export function setPresetModes(items: ModelPackageItem[], presetId: string, modes: readonly string[]): ModelPackageItem[] {
+	const key = `mode:${presetId}`;
+	const unique = [...new Set(modes)];
+	if (unique.length === 0) return items.filter((item) => packageItemKey(item) !== key);
+	return items.map((item) => (packageItemKey(item) === key ? { kind: 'mode', preset_id: presetId, modes: unique } : item));
 }
 
 export function removePackageItem(items: ModelPackageItem[], item: ModelPackageItem): ModelPackageItem[] {
@@ -42,9 +53,12 @@ export function removePackageItem(items: ModelPackageItem[], item: ModelPackageI
 
 export function describePackageItem(item: ModelPackageItem, context: ItemLabelContext): ItemLabel {
 	if (item.kind === 'mode') {
+		const labels = context.modeLabels[item.preset_id];
+		const known = labels ? Object.keys(labels) : [];
+		const everyMode = known.length > 0 && known.every((mode) => item.modes.includes(mode));
 		return {
 			title: context.presetNames[item.preset_id] || item.preset_id,
-			detail: context.modeLabels[item.preset_id]?.[item.mode] || item.mode
+			detail: everyMode ? 'all modes' : item.modes.map((mode) => labels?.[mode] || mode).join(', ')
 		};
 	}
 	return { title: context.modelNames[item.model_id] || 'Library model', detail: context.modelTypes[item.model_id] || 'Model' };

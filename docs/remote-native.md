@@ -635,10 +635,16 @@ in the `model_packages` table (`src/features/model_packages/`).
 
 An item is one of:
 
-- `{"kind": "mode", "preset_id": "...", "mode": "..."}` - every file that
-  preset mode needs. It is expanded through the same mode planner the install
-  recipes use, targeting the rented worker, so the file variant (fp8, bf16, ...)
-  is the one that fits that GPU, and files the worker already holds are left out.
+- `{"kind": "mode", "preset_id": "...", "modes": ["...", "..."]}` - every file
+  those modes of one preset need (at least one mode, each must exist on the
+  preset). The modes are expanded together through the same mode planner the
+  install recipes use, targeting the rented worker, so the file variant (fp8,
+  bf16, ...) is the one that fits that GPU, files the worker already holds are
+  left out, and files the modes share (the diffusion model, VAE, text encoder)
+  are downloaded once. A package holds one such item per preset: saving two
+  items for the same preset merges their modes. The older single-`mode` form is
+  still accepted on input and in stored packages, and is always returned as
+  `modes`.
 - `{"kind": "model", "model_id": "..."}` - one model from this installation's
   library, fetched from its recorded source.
 

@@ -1724,7 +1724,7 @@ export async function rentCompute(request: RentComputeRequest): Promise<APIRespo
 }
 
 export type ModelPackageItem =
-	| { kind: 'mode'; preset_id: string; mode: string }
+	| { kind: 'mode'; preset_id: string; modes: string[] }
 	| { kind: 'model'; model_id: string };
 
 export interface ModelPackage {

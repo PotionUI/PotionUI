@@ -667,7 +667,8 @@ set in Administration -> Plugins, and the worker only ever receives a URL with n
 credential in it. A gated or private file with no valid key is reported as a
 warning line that names where to add the key. A link that names the same type and
 file name as a file a preset needs replaces it; two links to the same file are
-downloaded once.
+downloaded once. A link whose file is already on the worker is not downloaded again; when the link
+gives a sha256 and the worker reports one for that file, a different digest downloads it afresh.
 
 Admin API (admin only; responses use the usual `{success, data}` envelope):
 

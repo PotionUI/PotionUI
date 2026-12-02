@@ -20,6 +20,7 @@ from src.features.recipes.mode_slots import PlanApprovalError
 from src.features.remote_execution.model_bundle_builder import (
     ModelBundleResolutionError,
     build_bundle_manifest,
+    depot_relative_path,
     resolve_bundle_entry,
 )
 from src.features.remote_execution.model_bundle_staging import find_unstaged_entries
@@ -110,13 +111,14 @@ class ModelPackageFetcher:
             logger.warning(f"[MODEL_PACKAGES] Refreshing '{backend_id}' before fetching packages failed: {exc}")
         transport = transport_for(resolve_remote_backend_config(self._backend_registry, backend_id))
         files, problems, notes = await self._expand(backend_id, packages)
+        registry = await self._registry()
         files = await self._still_missing(files, transport)
+        files = await self._links_not_on_worker(files, transport, registry, notes)
         for note in notes:
             await report(note)
         total = len(files)
         if total:
             await report(f"Fetching model packages: 0 of {total} files")
-        registry = await self._registry()
         step = max(1, total // _MILESTONES)
         finished = 0
         failures: List[str] = []
@@ -266,6 +268,43 @@ class ModelPackageFetcher:
             package_file for package_file in files
             if package_file.bundle_entry is None or package_file.bundle_entry.logical_id in missing
         ]
+
+    async def _links_not_on_worker(
+        self, files: List[_PackageFile], transport: Any, registry: Any, notes: List[str],
+    ) -> List[_PackageFile]:
+        links = [package_file for package_file in files if package_file.url]
+        if not links:
+            return files
+        for package_file in links:
+            if not package_file.filename:
+                try:
+                    package_file.filename = await self._link_filename(package_file.url, registry)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    continue
+        try:
+            listing = await transport.list_models()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(f"[MODEL_PACKAGES] Could not list the worker's models before fetching links: {exc}")
+            return files
+        reported = {
+            str(entry.get("relative_path") or "").lower(): (entry.get("digest") or "").lower()
+            for entry in listing
+        }
+        remaining: List[_PackageFile] = []
+        for package_file in files:
+            if package_file.url and package_file.filename:
+                path = depot_relative_path(package_file.model_type, package_file.filename).lower()
+                if path in reported:
+                    wanted = (package_file.sha256 or "").lower()
+                    if not wanted or not reported[path] or reported[path] == wanted:
+                        notes.append(f"{package_file.display_name} is already on the worker")
+                        continue
+            remaining.append(package_file)
+        return remaining
 
     async def _obtain(self, backend_id: str, package_file: _PackageFile, transport: Any, registry: Any) -> Optional[str]:
         if package_file.url:

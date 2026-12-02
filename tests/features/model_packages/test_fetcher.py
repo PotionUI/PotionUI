@@ -125,9 +125,13 @@ class FakeStager:
 
 
 class FakeTransport:
-    def __init__(self, present=()):
+    def __init__(self, present=(), depot=()):
         self.present = set(present)
+        self.depot = list(depot)
         self.asked = []
+
+    async def list_models(self):
+        return list(self.depot)
 
     async def model_inventory(self, manifest):
         self.asked.append([entry.logical_id for entry in manifest.entries])
@@ -612,6 +616,55 @@ async def test_a_link_overrides_a_preset_file_with_the_same_name_and_duplicate_l
 
     urls = sorted(q["url"] for q in rig.downloads.queued)
     assert urls == ["https://mine.example/a/blob", "https://mine.example/vae.safetensors"]
+
+
+async def test_a_link_already_on_the_worker_by_name_is_not_downloaded_again(monkeypatch):
+    transport = FakeTransport(depot=[{"relative_path": "vae/my-vae.safetensors", "size_bytes": 5, "digest": None}])
+    rig = Rig(monkeypatch, packages=[_package(items=[_link(filename="my-vae.safetensors")])], transport=transport)
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued == []
+    assert "my-vae.safetensors is already on the worker" in rig.lines
+    assert rig.lines[-1] == "Model packages: everything is already on the worker"
+
+
+async def test_a_link_already_on_the_worker_with_the_same_digest_is_not_downloaded_again(monkeypatch):
+    transport = FakeTransport(depot=[{"relative_path": "vae/my-vae.safetensors", "size_bytes": 5, "digest": SHA_B}])
+    item = _link(filename="my-vae.safetensors", sha256=SHA_B)
+    rig = Rig(monkeypatch, packages=[_package(items=[item])], transport=transport)
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued == []
+    assert rig.lines[-1] == "Model packages: everything is already on the worker"
+
+
+async def test_a_link_on_the_worker_with_a_different_digest_is_downloaded_again(monkeypatch):
+    transport = FakeTransport(depot=[{"relative_path": "vae/my-vae.safetensors", "size_bytes": 5, "digest": SHA_A}])
+    item = _link(filename="my-vae.safetensors", sha256=SHA_B)
+    rig = Rig(monkeypatch, packages=[_package(items=[item])], transport=transport)
+
+    await rig.apply(["pkg-1"])
+
+    assert [q["filename"] for q in rig.downloads.queued] == ["my-vae.safetensors"]
+    assert rig.lines[-1] == "Model packages: all 1 files ready"
+
+
+async def test_a_link_absent_from_the_worker_is_downloaded_and_a_derived_name_is_checked(monkeypatch):
+    transport = FakeTransport(depot=[{"relative_path": "vae/other.safetensors", "size_bytes": 5, "digest": None}])
+    rig = Rig(monkeypatch, packages=[_package(items=[_link(filename="my-vae.safetensors"), _link("https://f.example/named.safetensors")])], transport=transport)
+
+    await rig.apply(["pkg-1"])
+
+    assert sorted(q["filename"] for q in rig.downloads.queued) == ["my-vae.safetensors", "named.safetensors"]
+
+    transport = FakeTransport(depot=[{"relative_path": "vae/custom-vae.safetensors", "size_bytes": 5, "digest": None}])
+    rig = Rig(monkeypatch, packages=[_package(items=[_link()])], transport=transport)
+
+    await rig.apply(["pkg-1"])
+
+    assert rig.downloads.queued == []
 
 
 async def test_a_running_download_for_the_linked_file_is_adopted(monkeypatch):

@@ -559,7 +559,9 @@ providers:
   on `/ws/admin` as `{"type": "compute_status", "row": {...}}` — the whole row,
   every time. The Infrastructure tab renders the timeline live; a failure lands
   as `failed` with the provider's message, and can be provisioned again or
-  terminated.
+  terminated. Terminating deletes the row, so it is announced once as
+  `{"type": "compute_removed", "row_id": "...", "backend_id": "..."}`; open
+  pages drop the card and the backend returns to "Not configured".
 - **Heartbeat.** `ComputeStatusMonitor` (started in the app lifespan) asks each
   provisioner for `status(handle)` every `provisioning.status_interval_seconds`
   (settings table; default 15, minimum 5). A pod paused or deleted in the

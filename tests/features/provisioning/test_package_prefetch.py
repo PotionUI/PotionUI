@@ -186,7 +186,7 @@ async def test_terminating_a_row_cancels_a_prefetch_still_running():
     await asyncio.sleep(0)
     task = c.jobs._package_tasks[row.id]
 
-    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.jobs, row.id)
+    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, row.id)
 
     assert task.cancelled()
 

@@ -110,7 +110,7 @@ async def test_terminate_clears_the_certificate_with_the_rest_of_the_connection(
     await _seed_remote_backend(c.backend_registry)
     row = await c.provision_and_wait()
 
-    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.jobs, row.id)
+    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, row.id)
 
     assert c.backend().tls_certificate is None
 

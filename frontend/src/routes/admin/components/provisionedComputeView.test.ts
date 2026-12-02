@@ -13,7 +13,9 @@ import {
 	canClone,
 	cloneConfirmMessage,
 	confirmTitle,
-	confirmMessage
+	confirmMessage,
+	isComputeGone,
+	acceptsComputeRow
 } from './provisionedComputeView';
 import type { ProvisionProgressEntry } from '$lib/services/admin-api';
 
@@ -232,5 +234,26 @@ describe('cloneConfirmMessage', () => {
 		expect(message).toContain('"Pod A"');
 		expect(message).toContain('billed separately');
 		expect(message).toContain('same storage');
+	});
+});
+
+describe('isComputeGone', () => {
+	it('is true only for a not_found failure', () => {
+		expect(isComputeGone({ success: false, error: 'not_found' })).toBe(true);
+		expect(isComputeGone({ success: false, error: 'unknown_provider' })).toBe(false);
+		expect(isComputeGone({ success: true })).toBe(false);
+	});
+});
+
+describe('acceptsComputeRow', () => {
+	it('rejects a row that was removed, however late it arrives', () => {
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(['r1']))).toBe(false);
+		expect(acceptsComputeRow({ id: 'r2' }, new Set(['r1']))).toBe(true);
+	});
+
+	it('for a poll result also requires it to still be the row on screen', () => {
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(), null, true)).toBe(false);
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(), { id: 'r2' }, true)).toBe(false);
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(), { id: 'r1' }, true)).toBe(true);
 	});
 });

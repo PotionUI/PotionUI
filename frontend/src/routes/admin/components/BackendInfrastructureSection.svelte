@@ -28,7 +28,9 @@
 		confirmMessage,
 		canClone,
 		cloneConfirmMessage,
-		CLONE_CONFIRM_TITLE
+		CLONE_CONFIRM_TITLE,
+		isComputeGone,
+		acceptsComputeRow
 	} from './provisionedComputeView';
 	import { startCompute, stopCompute, terminateCompute, cloneCompute } from './provisionedComputeActions';
 	import ComputeProvisionFormFields from './ComputeProvisionFormFields.svelte';
@@ -83,6 +85,8 @@
 	const POLL_INTERVAL_MS = 30000;
 	const CHECKED_AGO_TICK_MS = 5000;
 	let unsubscribeComputeStatus: (() => void) | null = null;
+	let unsubscribeComputeRemoved: (() => void) | null = null;
+	const removedRowIds = new Set<string>();
 
 	let loading = $state(true);
 	let row = $state<ProvisionedCompute | null>(null);
@@ -137,11 +141,27 @@
 		});
 	});
 
+	function dropRow(rowId: string) {
+		removedRowIds.add(rowId);
+		if (row?.id !== rowId) return;
+		statusPoll.stop();
+		row = null;
+		cloneConfirmOpen = false;
+		pendingAction = null;
+		if (backendDriver === NATIVE_REMOTE_DRIVER && form.providers.length === 0) void form.loadProviders();
+		onTerminated();
+	}
+
 	async function pollStatus() {
 		if (!row) return;
+		const polledId = row.id;
 		try {
-			const response = await refreshProvisionedComputeStatus(row.id);
-			if (response.success && response.data) row = response.data;
+			const response = await refreshProvisionedComputeStatus(polledId);
+			if (isComputeGone(response)) {
+				dropRow(polledId);
+			} else if (response.success && response.data && acceptsComputeRow(response.data, removedRowIds, row, true)) {
+				row = response.data;
+			}
 		} catch {
 			// Transient poll failure - the next tick retries, nothing to surface.
 		}
@@ -157,8 +177,9 @@
 		// broadcast that lands in that gap updates `row` instead of being missed
 		// until the next poll.
 		unsubscribeComputeStatus = adminWebSocket.onComputeStatus(({ row: incoming }) => {
-			if (incoming.backend_id === backendId) row = incoming;
+			if (incoming.backend_id === backendId && acceptsComputeRow(incoming, removedRowIds)) row = incoming;
 		});
+		unsubscribeComputeRemoved = adminWebSocket.onComputeRemoved(({ rowId }) => dropRow(rowId));
 		if (!adminWebSocket.isConnected()) {
 			adminWebSocket.connectAsync().catch((err) => {
 				logger.error('Admin WebSocket unavailable - infrastructure status will not stream live:', err);
@@ -169,7 +190,7 @@
 			const response = await getProvisionedComputeByBackend(backendId);
 			// A `compute_status` broadcast may have already set `row` while this
 			// awaited - only apply the fetch if nothing newer has landed.
-			if (response.success && response.data && !row) {
+			if (response.success && response.data && !row && acceptsComputeRow(response.data, removedRowIds)) {
 				row = response.data;
 			}
 			if (row) statusPoll.start();
@@ -192,6 +213,7 @@
 	onDestroy(() => {
 		statusPoll.stop();
 		unsubscribeComputeStatus?.();
+		unsubscribeComputeRemoved?.();
 		checkedAgoPoll.stop();
 	});
 
@@ -206,18 +228,17 @@
 	async function confirmPendingAction() {
 		if (!pendingAction || !row) return;
 		const kind = pendingAction;
+		const target = row;
 		acting = true;
 		try {
 			if (kind === 'stop') {
-				const updated = await stopCompute(row);
+				const updated = await stopCompute(target);
 				if (updated) {
 					row = updated;
 					onStopped();
 				}
-			} else if (await terminateCompute(row)) {
-				statusPoll.stop();
-				row = null;
-				onTerminated();
+			} else if (await terminateCompute(target)) {
+				dropRow(target.id);
 			}
 		} finally {
 			acting = false;

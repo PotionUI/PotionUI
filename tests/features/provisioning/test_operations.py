@@ -626,7 +626,7 @@ async def test_terminate_compute_clears_connection_and_disables_but_row_survives
     await _seed_remote_backend(c.backend_registry, backend_id="remote-1")
     row = await c.provision_and_wait()
 
-    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.jobs, row.id)
+    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, row.id)
 
     assert c.provisioner.terminated == ["RunPod A100"]
     backend = c.backend("remote-1")
@@ -642,6 +642,26 @@ async def test_terminate_compute_clears_connection_and_disables_but_row_survives
     second = await c.provision_and_wait()
     assert second.backend_id == "remote-1"
     assert c.backend("remote-1").enabled is True
+
+
+async def test_terminate_compute_announces_the_removal_so_open_pages_drop_the_row():
+    c = Collaborators()
+    await _seed_remote_backend(c.backend_registry, backend_id="remote-1")
+    row = await c.provision_and_wait()
+    c.hub.messages.clear()
+
+    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, row.id)
+
+    assert c.hub.messages == [{"type": "compute_removed", "row_id": row.id, "backend_id": "remote-1"}]
+
+
+async def test_terminate_compute_of_an_unknown_row_announces_nothing():
+    c = Collaborators()
+
+    with pytest.raises(ProvisionedComputeNotFoundError):
+        await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, "nope")
+
+    assert c.hub.messages == []
 
 
 class _HangingProvisioner(FakeProvisioner):
@@ -669,7 +689,7 @@ async def test_terminate_compute_while_provisioning_cancels_the_job():
     await asyncio.sleep(0)  # let the job reach its first report
     assert c.repository.get_by_id(row.id).progress[0]["stage"] == "creating"
 
-    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.jobs, row.id)
+    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, row.id)
 
     assert not c.jobs.is_running(row.id)
     assert c.provisioner.cleaned_up == ["RunPod A100"]  # the provisioner tore its own half-built pod down
@@ -683,7 +703,7 @@ async def test_terminate_compute_failed_row_without_handle_skips_the_provider():
     await _seed_remote_backend(c.backend_registry)
     row = await c.provision_and_wait()
 
-    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.jobs, row.id)
+    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, row.id)
 
     assert c.provisioner.terminated == []
     assert c.repository.get_by_id(row.id) is None
@@ -860,7 +880,7 @@ async def test_terminate_compute_while_starting_cancels_the_job_then_tears_down(
     await asyncio.sleep(0)
     assert c.jobs.is_running(row.id)
 
-    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.jobs, row.id)
+    await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, row.id)
 
     assert not c.jobs.is_running(row.id)
     assert c.provisioner.terminated == ["RunPod A100"]
@@ -886,7 +906,7 @@ async def test_terminate_compute_unknown_row_raises():
     c = Collaborators()
 
     with pytest.raises(ProvisionedComputeNotFoundError):
-        await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.jobs, "missing-row")
+        await operations.terminate_compute(c.registry, c.repository, c.backend_registry, c.hub, c.jobs, "missing-row")
 
 
 async def test_describe_fields_delegates_to_the_provisioner():

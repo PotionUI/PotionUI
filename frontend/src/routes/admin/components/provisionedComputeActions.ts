@@ -7,6 +7,7 @@ import {
 	terminateProvisionedCompute
 } from '$lib/services/admin-api';
 import type { ProvisionedCompute } from '$lib/services/admin-api';
+import { isComputeGone } from './provisionedComputeView';
 
 export async function stopCompute(row: ProvisionedCompute): Promise<ProvisionedCompute | null> {
 	try {
@@ -27,6 +28,10 @@ export async function terminateCompute(row: ProvisionedCompute): Promise<boolean
 		const response = await terminateProvisionedCompute(row.id);
 		if (response.success) {
 			toasts.success(`"${row.profile_name}" terminated`);
+			return true;
+		}
+		if (isComputeGone(response)) {
+			toasts.info(`"${row.profile_name}" was already removed`);
 			return true;
 		}
 		toasts.error(response.message || 'Failed to terminate compute');

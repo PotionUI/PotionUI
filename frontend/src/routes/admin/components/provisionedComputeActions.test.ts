@@ -63,6 +63,12 @@ describe('startCompute', () => {
 });
 
 describe('terminateCompute', () => {
+	it('treats a row the server no longer has as terminated', async () => {
+		terminate.mockResolvedValue({ success: false, error: 'not_found', message: 'No provisioned compute' });
+		expect(await terminateCompute(row)).toBe(true);
+		expect(toast.error).not.toHaveBeenCalled();
+	});
+
 	it('is true and toasts on success', async () => {
 		terminate.mockResolvedValue({ success: true });
 		expect(await terminateCompute(row)).toBe(true);

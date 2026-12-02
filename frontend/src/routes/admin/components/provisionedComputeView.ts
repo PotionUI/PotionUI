@@ -140,3 +140,17 @@ export function cloneConfirmMessage(row: { profile_name: string }): string {
 }
 
 export const RENT_NO_PROVIDERS_HINT = 'Enable a compute provider plugin in Admin → Plugins to rent GPUs.';
+
+export function isComputeGone(response: { success: boolean; error?: string }): boolean {
+	return !response.success && response.error === 'not_found';
+}
+
+export function acceptsComputeRow(
+	incoming: { id: string },
+	removedIds: ReadonlySet<string>,
+	current: { id: string } | null = null,
+	requireCurrent = false
+): boolean {
+	if (removedIds.has(incoming.id)) return false;
+	return !requireCurrent || current?.id === incoming.id;
+}

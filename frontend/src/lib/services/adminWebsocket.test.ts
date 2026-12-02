@@ -33,3 +33,17 @@ describe('indexing status frames', () => {
 		off();
 	});
 });
+
+describe('compute removed frames', () => {
+	it('hands a pushed compute_removed to every listener until it unsubscribes', () => {
+		const listener = vi.fn();
+		const off = adminWebSocket.onComputeRemoved(listener);
+
+		receive({ type: 'compute_removed', row_id: 'r1', backend_id: 'b1' });
+		expect(listener).toHaveBeenCalledWith({ rowId: 'r1', backendId: 'b1' });
+
+		off();
+		receive({ type: 'compute_removed', row_id: 'r2', backend_id: null });
+		expect(listener).toHaveBeenCalledTimes(1);
+	});
+});

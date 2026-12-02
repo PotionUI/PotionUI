@@ -414,6 +414,7 @@
 					loadBackendsHealth();
 				}
 			} else if (await terminateCompute(pending.row)) {
+				removedComputeIds.add(pending.row.id);
 				dropCompute(pending.row);
 				loadBackends();
 				loadBackendsHealth();
@@ -440,12 +441,25 @@
 		}
 	}
 
+	const removedComputeIds = new Set<string>();
 	const unsubscribeComputeStatus = adminWebSocket.onComputeStatus(({ row }) => {
-		if (row.backend_id) computeByBackend = { ...computeByBackend, [row.backend_id]: row };
+		if (row.backend_id && !removedComputeIds.has(row.id)) computeByBackend = { ...computeByBackend, [row.backend_id]: row };
 		loadBackends();
 		loadBackendsHealth();
 	});
 	onDestroy(unsubscribeComputeStatus);
+
+	const unsubscribeComputeRemoved = adminWebSocket.onComputeRemoved(({ rowId, backendId }) => {
+		removedComputeIds.add(rowId);
+		if (backendId && computeByBackend[backendId]?.id === rowId) {
+			computeByBackend = Object.fromEntries(
+				Object.entries(computeByBackend).filter(([id]) => id !== backendId)
+			);
+		}
+		loadBackends();
+		loadBackendsHealth();
+	});
+	onDestroy(unsubscribeComputeRemoved);
 
 	async function loadEngines() {
 		try {

@@ -250,7 +250,7 @@ class ProvisioningController(BaseController):
     async def terminate(self, row_id: str) -> APIResponse:
         try:
             await operations.terminate_compute(
-                self.registry, self.repository, self.backend_registry, self.jobs, row_id
+                self.registry, self.repository, self.backend_registry, self.hub, self.jobs, row_id
             )
         except ProvisionedComputeNotFoundError as e:
             return self.error_api_response(error="not_found", message=str(e))

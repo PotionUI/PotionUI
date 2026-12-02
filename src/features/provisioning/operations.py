@@ -55,6 +55,11 @@ logger = logging.getLogger(__name__)
 #: `ProvisionedCompute.to_dict()` every time - the client replaces, never merges.
 COMPUTE_STATUS_MESSAGE_TYPE = "compute_status"
 
+#: Sent once when a row is deleted by terminate: `{row_id, backend_id}`. A row
+#: that no longer exists can never be pushed as a `compute_status`, so this is
+#: how every open admin page learns the compute is gone.
+COMPUTE_REMOVED_MESSAGE_TYPE = "compute_removed"
+
 #: States `start_compute` accepts: the resource exists on the provider and
 #: is not (as far as core knows) already up. `starting`/`provisioning` have a
 #: job running; `running` needs nothing; `missing` has nothing to start;
@@ -170,6 +175,15 @@ async def broadcast_compute_status(hub, row: ProvisionedCompute) -> None:
         await hub.broadcast({"type": COMPUTE_STATUS_MESSAGE_TYPE, "row": row.to_dict()})
     except Exception as exc:
         logger.warning("Failed to broadcast %s for row %s: %s", COMPUTE_STATUS_MESSAGE_TYPE, row.id, exc)
+
+
+async def broadcast_compute_removed(hub, row: ProvisionedCompute) -> None:
+    try:
+        await hub.broadcast(
+            {"type": COMPUTE_REMOVED_MESSAGE_TYPE, "row_id": row.id, "backend_id": row.backend_id}
+        )
+    except Exception as exc:
+        logger.warning("Failed to broadcast %s for row %s: %s", COMPUTE_REMOVED_MESSAGE_TYPE, row.id, exc)
 
 
 async def disable_backend(backend_registry: BackendRegistry, backend_id: Optional[str]) -> bool:
@@ -720,6 +734,7 @@ async def terminate_compute(
     registry: ComputeProvisionerRegistry,
     repository: ProvisionedComputeRepository,
     backend_registry: BackendRegistry,
+    hub,
     jobs: ComputeProvisioningJobs,
     row_id: str,
 ) -> None:
@@ -751,3 +766,4 @@ async def terminate_compute(
             await backend_registry.update_backend(row.backend_id, backend)
 
     repository.delete(row_id)
+    await broadcast_compute_removed(hub, row)

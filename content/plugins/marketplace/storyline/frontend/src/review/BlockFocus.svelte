@@ -8,7 +8,7 @@
 	import CompareStage from './CompareStage.svelte';
 	import Candidates from './Candidates.svelte';
 	import { bindHost, isTypingTarget, toast } from './host.ts';
-	import { commentCounts, frameTitle, neighbour, nextNumber, pendingCandidateGroup, scopeComments, shownPins, viewedRevision, visibleRevisions } from './comments.ts';
+	import { commentCounts, frameTitle, neighbour, nextNumber, pendingCandidateGroup, pendingCandidateSets, scopeComments, shownPins, viewedRevision, visibleRevisions } from './comments.ts';
 	import * as api from '../api.ts';
 	import { refresh } from '../store.svelte.ts';
 	let { storyline, blockId, frameId = null, go, back, host = null, compare = undefined } = $props();
@@ -34,7 +34,7 @@
 	let showGhosts = $state(true);
 	let compareIds = $state(null);
 	let compareMode = $state('side');
-	let candidatesOpen = $state(true);
+	let candidatesOpen = $state(false);
 	let busy = $state(false);
 	let media = $state(null);
 	let stageEl = $state();
@@ -50,8 +50,9 @@
 	let comments = $derived(block ? scopeComments(storyline, { kind: 'block', id: block.id }) : []);
 	let counts = $derived(commentCounts(comments));
 	let shown = $derived(activeFrame ? shownPins(comments, activeFrame.id, viewed) : { real: [], ghosts: [], ghostLabel: '' });
-	let candidates = $derived(activeFrame ? pendingCandidateGroup(activeFrame) : []);
-	let inCandidates = $derived(candidates.length > 0 && candidatesOpen);
+	let candidateSets = $derived(activeFrame ? pendingCandidateSets(activeFrame) : []);
+	let candidates = $derived(candidateSets[0] ?? []);
+	let inCandidates = $derived(candidates.length > 0 && (candidatesOpen || !viewed));
 	let compareRevs = $derived.by(() => {
 		if (!compareIds || compareIds.length < 2 || !activeFrame)
 			return null;
@@ -81,7 +82,7 @@
 		selectedId = null;
 		pin = null;
 		compareIds = null;
-		candidatesOpen = true;
+		candidatesOpen = false;
 		viewedByFrame = {};
 	});
 	$effect(() => {
@@ -120,7 +121,7 @@
 		ownFrameId = id;
 		pin = null;
 		compareIds = null;
-		candidatesOpen = true;
+		candidatesOpen = false;
 		go({ frame: id, compare: null });
 	}
 	function viewRevision(revision) {
@@ -191,9 +192,12 @@
 		if (!activeFrame)
 			return;
 		const frame = activeFrame;
+		const before = viewedByFrame;
+		viewedByFrame = { ...viewedByFrame, [frame.id]: revision.id };
+		candidatesOpen = false;
 		const ok = await act(() => api.pickCandidate(frame.id, revision.id), 'Could not pick this candidate');
-		if (ok) {
-			viewedByFrame = { ...viewedByFrame, [frame.id]: revision.id };
+		if (!ok) {
+			viewedByFrame = before;
 			candidatesOpen = true;
 		}
 	}
@@ -270,6 +274,7 @@
 						title={frameTitle(activeFrame, activeIndex)}
 						{candidates}
 						{busy}
+						setLabel={candidateSets.length > 1 ? `Set 1 of ${candidateSets.length}` : ''}
 						onPick={pick}
 						onBack={viewed ? () => (candidatesOpen = false) : undefined}
 						backLabel={viewed ? `Keep v${viewed.number}` : ''}
@@ -310,6 +315,9 @@
 						{#if dims}<span class="rounded border border-line-strong bg-canvas/90 px-2 py-1 font-mono tabular-nums text-fg-muted max-md:hidden">{dims}</span>{/if}
 					</div>
 					<div class="absolute right-3 top-3 z-20 flex items-center gap-2">
+						{#if candidates.length > 0}
+							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'copy', onclick: () => (candidatesOpen = true), children: `Pick 1 of ${candidates.length}${candidateSets.length > 1 ? ` · set 1 of ${candidateSets.length}` : ''}` }} />
+						{/if}
 						{#if shown.ghosts.length > 0 && shown.ghostLabel}
 							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: showGhosts ? 'eyes' : 'eye-off', pressed: showGhosts, onclick: () => (showGhosts = !showGhosts), children: shown.ghostLabel }} />
 							<span class="max-md:hidden">

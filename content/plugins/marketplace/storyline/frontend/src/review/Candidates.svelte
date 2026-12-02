@@ -3,7 +3,7 @@
 	import PendingState from './PendingState.svelte';
 	import { generationHref, isTypingTarget, shortId } from './host.ts';
 	import { relativeTime } from '../format.ts';
-	let { title, candidates, agentLabel = '', busy = false, onPick, onBack, backLabel = '' } = $props();
+	let { title, candidates, agentLabel = '', busy = false, onPick, onBack, backLabel = '', setLabel = '' } = $props();
 	let newest = $derived(candidates.reduce((a, b) => (!a || Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a), null));
 	let who = $derived(agentLabel || newest?.created_by.label || 'The agent');
 	function onKey(event) {
@@ -24,7 +24,7 @@
 
 <div class="flex h-full min-h-0 flex-col bg-black" data-candidates>
 	<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 pt-4">
-		<h3 class="text-base font-semibold text-fg">{title} · {candidates.length} candidates</h3>
+		<h3 class="text-base font-semibold text-fg">{title} · {candidates.length} candidates{setLabel ? ` · ${setLabel}` : ''}</h3>
 		<p class="text-sm text-fg-muted">
 			{who} added these {newest ? relativeTime(newest.created_at) : ''}. Pick one; the others move to this frame's history.
 		</p>

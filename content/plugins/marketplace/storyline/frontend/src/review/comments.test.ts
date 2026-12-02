@@ -12,6 +12,8 @@ import {
 	joinNumbers,
 	neighbour,
 	pendingCandidateGroup,
+	pendingCandidateSets,
+	shownRevision,
 	scopeComments,
 	shownPins,
 	splitResolved,
@@ -190,5 +192,34 @@ describe('all-comments grouping', () => {
 		expect(groups[0].comments).toHaveLength(5);
 		expect(groups[0].label).toBe('01 · Bench');
 		expect(groups[1].label).toBe('C1 · Lab');
+	});
+});
+
+describe('candidate sets on one frame', () => {
+	const at = (n: number) => `2026-01-01T00:0${n}:00Z`;
+	const f = frame('fC', [
+		revision('v1', 1),
+		revision('v2', 2),
+		revision('v3', 3, { candidate_group: 'X', candidate_state: 'pending', created_at: at(3) }),
+		revision('v4', 4, { candidate_group: 'X', candidate_state: 'pending', created_at: at(3) }),
+		revision('v5', 5, { candidate_group: 'Y', candidate_state: 'picked', created_at: at(1) }),
+		revision('v6', 6, { candidate_group: 'Y', candidate_state: 'dismissed', created_at: at(1) })
+	], 'v5');
+
+	it('shows the current revision and only the pending set as candidates', () => {
+		expect(shownRevision(f)?.id).toBe('v5');
+		expect(pendingCandidateSets(f).map((set) => set.map((r) => r.id))).toEqual([['v3', 'v4']]);
+		expect(shownRevision(frame('e', [], null))).toBeNull();
+	});
+
+	it('keeps pending groups separate and puts the newest first', () => {
+		const two = frame('fD', [
+			revision('a', 1, { candidate_group: 'A', candidate_state: 'pending', created_at: at(1) }),
+			revision('b', 2, { candidate_group: 'A', candidate_state: 'pending', created_at: at(1) }),
+			revision('c', 3, { candidate_group: 'B', candidate_state: 'pending', created_at: at(5) }),
+			revision('d', 4, { candidate_group: 'B', candidate_state: 'pending', created_at: at(5) })
+		], null);
+		expect(pendingCandidateSets(two).map((set) => set.map((r) => r.id))).toEqual([['c', 'd'], ['a', 'b']]);
+		expect(pendingCandidateGroup(two).map((r) => r.id)).toEqual(['c', 'd']);
 	});
 });

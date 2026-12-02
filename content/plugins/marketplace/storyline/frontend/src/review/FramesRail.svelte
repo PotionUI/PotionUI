@@ -1,9 +1,9 @@
 <script>
 	import Host from './Host.svelte';
-	import { frameTitle, pendingCandidateGroup } from './comments.ts';
+	import { frameTitle, pendingCandidateGroup, shownRevision } from './comments.ts';
 	let { frames, activeId, comments = [], onSelect, onAdd } = $props();
 	function current(frame) {
-		return frame.revisions.find((r) => r.id === frame.current_revision_id) ?? null;
+		return shownRevision(frame);
 	}
 	function isNew(frame) {
 		const revision = current(frame);

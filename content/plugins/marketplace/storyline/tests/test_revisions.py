@@ -253,3 +253,84 @@ def test_frame_roles_are_restricted(world):
     tree = make(world.user)
     with raises(422, "validation_error"):
         service.add_frame(world.user, tree["blocks"][0]["id"], {"role": "hero", "source": {"output_id": "img2"}})
+
+
+def offer(world, frame_id, first, second):
+    return service.add_candidates(world.agent, frame_id, {"sources": [{"output_id": first}, {"output_id": second}]})
+
+
+def states(world, tree):
+    return {item["id"]: item["candidate_state"] for item in frame_state(world, tree)["revisions"]}
+
+
+def waiting_candidates(world, tree):
+    return [item for item in service.get_storyline(world.user, tree["id"])["waiting"] if item["kind"] == "candidates"]
+
+
+def test_picking_in_the_newer_group_dismisses_the_older_pending_group(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    older = offer(world, frame["id"], "img2", "img3")
+    newer = offer(world, frame["id"], "img4", "img5")
+    world.pushes.socket("u1")
+    world.pushes.messages.clear()
+    service.pick_candidate(world.user, frame["id"], newer[0]["id"])
+    found = states(world, tree)
+    assert found[newer[0]["id"]] == "picked" and found[newer[1]["id"]] == "dismissed"
+    assert {found[item["id"]] for item in older} == {"dismissed"}
+    assert frame_state(world, tree)["current_revision_id"] == newer[0]["id"]
+    assert waiting_candidates(world, tree) == []
+    assert service.feedback(world.user, tree["id"])["pending_candidates"] == []
+    assert len(world.pushes.messages) == 1
+
+
+def test_picking_in_the_older_group_dismisses_the_newer_pending_group(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    older = offer(world, frame["id"], "img2", "img3")
+    newer = offer(world, frame["id"], "img4", "img5")
+    world.pushes.socket("u1")
+    world.pushes.messages.clear()
+    service.pick_candidate(world.user, frame["id"], older[1]["id"])
+    found = states(world, tree)
+    assert found[older[1]["id"]] == "picked" and found[older[0]["id"]] == "dismissed"
+    assert {found[item["id"]] for item in newer} == {"dismissed"}
+    assert waiting_candidates(world, tree) == []
+    assert len(world.pushes.messages) == 1
+
+
+def test_frame_set_dismisses_every_pending_candidate_group(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    groups = offer(world, frame["id"], "img2", "img3") + offer(world, frame["id"], "img4", "img5")
+    world.pushes.socket("u1")
+    world.pushes.messages.clear()
+    service.add_frame_revision(world.agent, frame["id"], {"source": {"output_id": "img1"}})
+    assert {states(world, tree)[item["id"]] for item in groups} == {"dismissed"}
+    assert waiting_candidates(world, tree) == []
+    assert len(world.pushes.messages) == 1
+
+
+def test_switching_current_dismisses_pending_candidates_and_keeps_picked(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    first = frame_state(world, tree)["revisions"][0]["id"]
+    picked = offer(world, frame["id"], "img2", "img3")
+    service.pick_candidate(world.user, frame["id"], picked[0]["id"])
+    open_set = offer(world, frame["id"], "img4", "img5")
+    world.pushes.socket("u1")
+    world.pushes.messages.clear()
+    service.set_frame_current(world.user, frame["id"], first)
+    found = states(world, tree)
+    assert {found[item["id"]] for item in open_set} == {"dismissed"}
+    assert found[picked[0]["id"]] == "picked"
+    assert len(world.pushes.messages) == 1
+
+
+def test_a_failed_revision_leaves_open_candidates_alone(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    open_set = offer(world, frame["id"], "img2", "img3")
+    world.media.add_running("genf", "failed")
+    service.add_frame_revision(world.agent, frame["id"], {"source": {"generation_id": "genf"}})
+    assert {states(world, tree)[item["id"]] for item in open_set} == {"pending"}

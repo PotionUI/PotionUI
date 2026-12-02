@@ -498,6 +498,12 @@ def _frame_scope(board: model.Board, frame: Dict[str, Any]) -> set:
     return {("frame", frame["id"]), ("block", frame["block_id"])}
 
 
+def _dismiss_open_candidates(board: model.Board, frame_id: str, keep: str) -> None:
+    for item in board.revisions_of("frame", frame_id):
+        if item["id"] != keep and item["candidate_group"] and item["candidate_state"] == "pending":
+            repo.update("storyline_revisions", item["id"], {"candidate_state": "dismissed"})
+
+
 def add_frame_revision(caller: Caller, frame_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     board, frame = _frame_board(caller, frame_id)
     resolved = sources.resolve(caller.user, payload.get("source"), "image")
@@ -506,6 +512,7 @@ def add_frame_revision(caller: Caller, frame_id: str, payload: Dict[str, Any]) -
     revision = _insert_revision(caller, board.storyline["id"], "frame", frame_id, resolved, message, addresses)
     if resolved.state != "failed":
         repo.update("storyline_frames", frame_id, {"current_revision_id": revision["id"]})
+        _dismiss_open_candidates(board, frame_id, revision["id"])
     _mark_addressed(board, addresses, revision["id"])
     block = board.block_by_id[frame["block_id"]]
     fresh = _done(
@@ -528,6 +535,7 @@ def set_frame_current(caller: Caller, frame_id: str, revision_id: Any) -> Dict[s
     if revision["state"] != "ready" or revision["candidate_state"] in ("pending", "dismissed"):
         raise conflict("revision_not_usable", "Only a finished revision that is not an open candidate can be made current")
     repo.update("storyline_frames", frame_id, {"current_revision_id": revision["id"]})
+    _dismiss_open_candidates(board, frame_id, revision["id"])
     block = board.block_by_id[frame["block_id"]]
     fresh = _done(
         caller, board, "frame.switched", f"{caller.actor_label} switched a frame of {_quote(block['title'])} to revision {revision['number']}",
@@ -565,11 +573,8 @@ def pick_candidate(caller: Caller, frame_id: str, revision_id: Any) -> Dict[str,
         raise conflict("not_a_candidate", "This revision is not an open candidate")
     if revision["state"] != "ready":
         raise conflict("revision_not_ready", "This candidate is not finished yet")
-    for sibling in board.revisions_of("frame", frame_id):
-        if sibling["candidate_group"] == revision["candidate_group"] and sibling["candidate_state"] == "pending":
-            repo.update(
-                "storyline_revisions", sibling["id"], {"candidate_state": "picked" if sibling["id"] == revision["id"] else "dismissed"}
-            )
+    repo.update("storyline_revisions", revision["id"], {"candidate_state": "picked"})
+    _dismiss_open_candidates(board, frame_id, revision["id"])
     repo.update("storyline_frames", frame_id, {"current_revision_id": revision["id"]})
     block = board.block_by_id[frame["block_id"]]
     fresh = _done(

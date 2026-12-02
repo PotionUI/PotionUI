@@ -1,5 +1,6 @@
 import type { Block, BlockStatus, Clip, Frame, Revision, Storyline } from './types.ts';
 import { formatDuration, frameLetter } from './format.ts';
+import { pendingCandidateGroup, shownRevision } from './review/comments.ts';
 
 export const STATUS_ORDER: BlockStatus[] = ['draft', 'changes_requested', 'approved', 'in_clip', 'clip_ready'];
 
@@ -50,8 +51,7 @@ export function frameTag(frame: Frame, index: number, frames: Frame[]): string {
 }
 
 export function frameRevision(frame: Frame): Revision | null {
-	if (!frame.current_revision_id) return null;
-	return frame.revisions.find((r) => r.id === frame.current_revision_id) ?? null;
+	return shownRevision(frame);
 }
 
 export function frameVersion(frame: Frame): number {
@@ -63,7 +63,7 @@ export function pendingRevision(frame: Frame): Revision | null {
 }
 
 export function pendingCandidates(frame: Frame): Revision[] {
-	return frame.revisions.filter((r) => r.candidate_group && r.candidate_state === 'pending');
+	return pendingCandidateGroup(frame);
 }
 
 export function blockPendingCandidates(block: Block): number {

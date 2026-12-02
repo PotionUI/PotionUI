@@ -180,11 +180,28 @@ export function ghostSource(comment: Comment): string {
 	return comment.revision_number ? `from v${comment.revision_number}` : 'earlier';
 }
 
+export function shownRevision(frame: Frame): Revision | null {
+	if (!frame.current_revision_id) return null;
+	return frame.revisions.find((r) => r.id === frame.current_revision_id) ?? null;
+}
+
+export function pendingCandidateSets(frame: Frame): Revision[][] {
+	const sets = new Map<string, Revision[]>();
+	for (const revision of frame.revisions) {
+		if (revision.candidate_group === null || revision.candidate_state !== 'pending') continue;
+		const list = sets.get(revision.candidate_group) ?? [];
+		list.push(revision);
+		sets.set(revision.candidate_group, list);
+	}
+	const newest = (set: Revision[]) => Math.max(...set.map((r) => Date.parse(r.created_at) || 0));
+	const top = (set: Revision[]) => Math.max(...set.map((r) => r.number));
+	return [...sets.values()]
+		.map((set) => set.sort((a, b) => a.number - b.number))
+		.sort((a, b) => newest(b) - newest(a) || top(b) - top(a));
+}
+
 export function pendingCandidateGroup(frame: Frame): Revision[] {
-	const pending = frame.revisions.filter((r) => r.candidate_group !== null && r.candidate_state === 'pending');
-	if (pending.length === 0) return [];
-	const latest = pending.reduce((a, b) => (b.number > a.number ? b : a));
-	return pending.filter((r) => r.candidate_group === latest.candidate_group).sort((a, b) => a.number - b.number);
+	return pendingCandidateSets(frame)[0] ?? [];
 }
 
 export function revisionAddressedBy(comment: Comment, revisions: Revision[]): { before: Revision | null; after: Revision | null } {

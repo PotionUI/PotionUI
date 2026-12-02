@@ -19,9 +19,9 @@ def prepare(world):
     service.resolve_comment(world.user, resolved["id"], True)
     clip = approved_clip(world.user, tree, [2])
     take = service.add_clip_revision(world.agent, clip["id"], {"source": {"output_id": "vid1"}})
-    candidates = service.add_candidates(world.agent, other_frame, {"sources": [{"output_id": "img2"}, {"output_id": "img3"}]})
     world.media.add_running("genp")
     service.add_frame_revision(world.agent, frame_of(tree, 1)["id"], {"source": {"generation_id": "genp"}})
+    candidates = service.add_candidates(world.agent, other_frame, {"sources": [{"output_id": "img2"}, {"output_id": "img3"}]})
     world.media.finish("genp", "outp")
     spare = service.add_clip_revision(world.agent, clip["id"], {"source": {"output_id": "vid2"}})
     return dict(tree=tree, ids=ids, frame=frame, other_frame=other_frame, first_revision=first_revision, thread=thread["id"],

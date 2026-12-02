@@ -19,7 +19,7 @@
 	{isOpen}
 	{title}
 	{subtitle}
-	sizeClass="md:max-w-6xl md:w-full"
+	sizeClass="md:max-w-6xl 2xl:max-w-[88rem] min-[2200px]:max-w-[100rem] md:w-full"
 	on:close={onClose}
 >
 	<div class="h-full flex flex-col">

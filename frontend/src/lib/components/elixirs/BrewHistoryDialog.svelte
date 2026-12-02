@@ -328,7 +328,7 @@
 <BaseModal
 	isOpen
 	title="Brew history — {elixirName}"
-	sizeClass="md:w-[min(960px,calc(100vw-64px))] md:max-w-none md:h-[min(780px,90vh)]"
+	sizeClass="md:w-[min(960px,calc(100vw-64px))] 2xl:w-[min(1280px,calc(100vw-64px))] md:max-w-none md:h-[min(780px,90vh)] 2xl:h-[min(920px,90vh)]"
 	on:close={onclose}
 >
 	<div class="flex h-full min-h-0 flex-1 flex-col" data-testid="brew-history">

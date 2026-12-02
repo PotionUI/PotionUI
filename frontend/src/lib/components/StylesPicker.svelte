@@ -178,7 +178,7 @@
 	{isOpen}
 	title="Styles"
 	subtitle="Wrap the prompt with a curated style"
-	sizeClass="md:max-w-6xl md:w-full md:max-h-[90vh]"
+	sizeClass="md:max-w-6xl 2xl:max-w-[88rem] min-[2200px]:max-w-[100rem] md:w-full md:max-h-[90vh]"
 	{confirmLabel}
 	confirmDisabled={!selectedStyle}
 	{summary}

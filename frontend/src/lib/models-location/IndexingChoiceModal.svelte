@@ -40,7 +40,7 @@
 	const PAGE_SIZE = 50;
 	const SEARCH_DEBOUNCE_MS = 250;
 	const TYPE_ORDER = ['checkpoint', 'diffusion_model', 'lora', 'vae', 'text_encoder', 'controlnet', 'upscaler'];
-	const PICK_SIZE_CLASS = 'md:max-w-3xl md:w-full md:h-[640px]';
+	const PICK_SIZE_CLASS = 'md:max-w-3xl 2xl:max-w-5xl md:w-full md:h-[640px] 2xl:h-[760px]';
 	const SAVE_FAILED = 'The change could not be saved.';
 
 	const isAdmin = $derived($authStore.user?.account_type === 'ADMIN');

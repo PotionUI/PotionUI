@@ -70,7 +70,7 @@
 	const TIER_CLASSES: Record<SegmentModalTier, string> = {
 		S: 'md:w-[420px] md:max-w-[calc(100vw-3rem)]',
 		M: 'md:w-[600px] md:max-w-[calc(100vw-3rem)]',
-		L: 'md:w-[1040px] md:max-w-[calc(100vw-3rem)] md:h-[min(760px,calc(100dvh-4rem))]'
+		L: 'md:w-[1040px] 2xl:w-[1320px] md:max-w-[calc(100vw-3rem)] md:h-[min(760px,calc(100dvh-4rem))] 2xl:h-[min(920px,calc(100dvh-4rem))]'
 	};
 
 	const TONE_CLASSES: Record<SegmentModalTone, string> = {

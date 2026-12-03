@@ -23,6 +23,9 @@ USER_AGENT = "PotionUI (+https://github.com/PotionUI/PotionUI)"
 
 CACHE_TTL_SECONDS = 60.0
 
+MAX_CATALOG_PAGES = 20
+CATALOG_PAGE_SIZE = 100
+
 _PARAMS = {"include": "AVAILABILITY", "product": "POD", "cloud": "SECURE"}
 
 
@@ -77,23 +80,34 @@ async def fetch_catalog(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     transport: Optional[httpx.BaseTransport] = None,
 ) -> DataCenterList:
+    raw_gpus: List[Dict[str, Any]] = []
+    cursor: Optional[str] = None
     try:
         async with httpx.AsyncClient(timeout=timeout, transport=transport, verify=client_ssl_context()) as http:
-            response = await http.get(
-                url,
-                params=_PARAMS,
-                headers={"Authorization": f"Bearer {api_key}", "User-Agent": USER_AGENT},
-            )
+            for _ in range(MAX_CATALOG_PAGES):
+                params = {**_PARAMS, "limit": str(CATALOG_PAGE_SIZE)}
+                if cursor:
+                    params["cursor"] = cursor
+                response = await http.get(
+                    url,
+                    params=params,
+                    headers={"Authorization": f"Bearer {api_key}", "User-Agent": USER_AGENT},
+                )
+                if response.status_code >= 400:
+                    raise RunPodCatalogError(
+                        f"catalog HTTP error {response.status_code}: {_error_message(response)}"
+                    )
+                try:
+                    body = response.json() or {}
+                except ValueError as exc:
+                    raise RunPodCatalogError("catalog returned a non-JSON body") from exc
+                raw_gpus.extend(body.get("gpus") or [])
+                pagination = body.get("pagination") or {}
+                cursor = pagination.get("nextCursor")
+                if not (pagination.get("hasNextPage") and cursor):
+                    break
     except httpx.HTTPError as exc:
         raise RunPodCatalogError(f"connection error: {exc}") from exc
-
-    if response.status_code >= 400:
-        raise RunPodCatalogError(f"catalog HTTP error {response.status_code}: {_error_message(response)}")
-
-    try:
-        raw_gpus = (response.json() or {}).get("gpus") or []
-    except ValueError as exc:
-        raise RunPodCatalogError("catalog returned a non-JSON body") from exc
 
     by_data_center: Dict[str, Dict[str, Any]] = {}
     unplaced: List[GpuAvailability] = []
@@ -103,6 +117,8 @@ async def fetch_catalog(
             continue
         placements = [dc for dc in gpu.get("dataCenters") or [] if dc.get("id")]
         if not placements:
+            if gpu.get("secure") is False or (gpu.get("maxCount") or {}).get("secure") == 0:
+                continue
             unplaced.append(
                 GpuAvailability(
                     gpu_type_id=gpu_id,

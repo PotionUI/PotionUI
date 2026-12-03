@@ -346,6 +346,60 @@ async def test_describe_fields_gpu_type_lists_a_gpu_with_no_stock_anywhere_last_
     assert [(b.label, b.tone) for b in h100.badges] == [("80 GB", "neutral"), ("Out of stock", "danger")]
 
 
+def _fake_catalog_with_unplaced_gpu(monkeypatch):
+    data_centers = _fake_live_catalog(monkeypatch)
+    catalog = provisioner_module.catalog_client.DataCenterList(
+        data_centers,
+        [GpuAvailability("NVIDIA RTX A4500", "RTX A4500", "None", 20, 0.19)],
+    )
+
+    async def _get_catalog(api_key, **kwargs):
+        return catalog
+
+    monkeypatch.setattr(provisioner_module.catalog_client, "get_catalog", _get_catalog)
+    return catalog
+
+
+async def test_describe_fields_lists_a_gpu_with_no_data_centers_as_out_of_stock_in_the_unscoped_view(
+    provisioner, monkeypatch
+):
+    _fake_catalog_with_unplaced_gpu(monkeypatch)
+
+    gpu_field = {f.key: f for f in await provisioner.describe_fields()}["gpu_type_id"]
+
+    a4500 = next(o for o in gpu_field.options if o.value == "NVIDIA RTX A4500")
+    assert a4500.group == "out_of_stock"
+    assert a4500.cells == {
+        "gpu": "RTX A4500",
+        "vram_gb": 20,
+        "price": 0.19,
+        "stock": "out",
+        "data_centers": [],
+    }
+    assert a4500.detail == "Out of stock in every data center"
+    assert gpu_field.default == "NVIDIA GeForce RTX 4090"
+
+
+async def test_describe_fields_omits_a_gpu_with_no_data_centers_from_a_scoped_view(provisioner, monkeypatch):
+    _fake_catalog_with_unplaced_gpu(monkeypatch)
+
+    texas = await provisioner.describe_fields({"data_center_id": "US-TX-3"})
+
+    assert "NVIDIA RTX A4500" not in _gpu_values(texas)
+
+
+async def test_provision_of_a_gpu_with_no_data_centers_waits_for_capacity(provisioner, repo, monkeypatch):
+    repo._store.pop((PLUGIN_ID, "region"))
+    _fake_catalog_with_unplaced_gpu(monkeypatch)
+
+    with pytest.raises(ComputeCapacityError, match="no stock in any data center"):
+        await provisioner.provision(
+            ProvisionRequest(profile_name="prof-1", values={"gpu_type_id": "NVIDIA RTX A4500"}), _noop_report
+        )
+
+    assert FakeRunPodClient.instances == []
+
+
 async def test_describe_fields_gpu_type_is_an_offer_table_with_columns_and_groups(provisioner, monkeypatch):
     _fake_live_catalog(monkeypatch)
 

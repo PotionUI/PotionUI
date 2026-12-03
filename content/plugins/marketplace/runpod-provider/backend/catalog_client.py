@@ -53,6 +53,16 @@ class DataCenter:
     gpus: List[GpuAvailability]
 
 
+class DataCenterList(List[DataCenter]):
+    def __init__(self, data_centers=(), unplaced: Optional[List[GpuAvailability]] = None) -> None:
+        super().__init__(data_centers)
+        self.unplaced: List[GpuAvailability] = list(unplaced or [])
+
+
+def unplaced_gpus(data_centers: List[DataCenter]) -> List[GpuAvailability]:
+    return list(getattr(data_centers, "unplaced", ()))
+
+
 def _secure_price(gpu: Dict[str, Any]) -> Optional[float]:
     price = (gpu.get("price") or {}).get("secure")
     if isinstance(price, bool) or not isinstance(price, (int, float)) or price <= 0:
@@ -66,7 +76,7 @@ async def fetch_catalog(
     url: str = DEFAULT_CATALOG_URL,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     transport: Optional[httpx.BaseTransport] = None,
-) -> List[DataCenter]:
+) -> DataCenterList:
     try:
         async with httpx.AsyncClient(timeout=timeout, transport=transport, verify=client_ssl_context()) as http:
             response = await http.get(
@@ -86,13 +96,23 @@ async def fetch_catalog(
         raise RunPodCatalogError("catalog returned a non-JSON body") from exc
 
     by_data_center: Dict[str, Dict[str, Any]] = {}
+    unplaced: List[GpuAvailability] = []
     for gpu in raw_gpus:
         gpu_id = gpu.get("id")
         if not gpu_id:
             continue
-        for dc in gpu.get("dataCenters") or []:
-            if not dc.get("id"):
-                continue
+        placements = [dc for dc in gpu.get("dataCenters") or [] if dc.get("id")]
+        if not placements:
+            unplaced.append(
+                GpuAvailability(
+                    gpu_type_id=gpu_id,
+                    gpu_type_display_name=gpu.get("name") or gpu_id,
+                    stock_status="None",
+                    memory_gb=gpu.get("memory"),
+                    price_per_hr=_secure_price(gpu),
+                )
+            )
+        for dc in placements:
             entry = by_data_center.setdefault(dc["id"], {"name": dc.get("name") or dc["id"], "gpus": []})
             entry["gpus"].append(
                 GpuAvailability(
@@ -104,16 +124,19 @@ async def fetch_catalog(
                 )
             )
 
-    if not by_data_center:
+    if not by_data_center and not unplaced:
         raise RunPodCatalogError(
             "the catalog listed no data centers with GPU availability - the API key was "
             "not accepted by the catalog endpoint or the account has no visibility"
         )
 
-    return [
-        DataCenter(id=dc_id, name=entry["name"], location=None, gpus=entry["gpus"])
-        for dc_id, entry in by_data_center.items()
-    ]
+    return DataCenterList(
+        [
+            DataCenter(id=dc_id, name=entry["name"], location=None, gpus=entry["gpus"])
+            for dc_id, entry in by_data_center.items()
+        ],
+        unplaced,
+    )
 
 
 @dataclass

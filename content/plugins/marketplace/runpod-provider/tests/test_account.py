@@ -99,6 +99,25 @@ async def test_gpu_options_list_in_stock_first_with_a_badge(monkeypatch):
     assert [bool(o.badges) for o in options] == [True, False]
 
 
+async def test_gpu_options_list_a_gpu_with_no_data_centers_last_without_a_badge(monkeypatch):
+    async def fake_catalog(api_key):
+        return catalog_client.DataCenterList(
+            _catalog(), [GpuAvailability("NVIDIA RTX A4500", "RTX A4500", "None", 20)]
+        )
+
+    monkeypatch.setattr(catalog_client, "get_catalog", fake_catalog)
+
+    options = await account.gpu_options("key")
+
+    assert [o.value for o in options] == [
+        "NVIDIA GeForce RTX 4090",
+        "NVIDIA H100 80GB HBM3",
+        "NVIDIA RTX A4500",
+    ]
+    assert [bool(o.badges) for o in options] == [True, False, False]
+    assert options[2].detail == "20 GB"
+
+
 async def test_gpu_options_fall_back_to_the_static_catalog(monkeypatch):
     async def failing(api_key):
         raise RunPodCatalogError("down")

@@ -32,7 +32,7 @@ from src.plugin_api.compute import (
 
 from . import account, catalog_client
 from .catalog_client import DataCenter as LiveDataCenter
-from .catalog_client import GpuAvailability, GpuSpec, RunPodCatalogError
+from .catalog_client import GpuAvailability, GpuSpec, RunPodCatalogError, unplaced_gpus
 from .client import GlobalVolume, NetworkVolume, RunPodAPIError, RunPodClient, RunPodPlacementError
 from .provisioning import (
     GLOBAL_VOLUME_PREFIX,
@@ -158,6 +158,8 @@ def _gpu_union_detail(entries: List[GpuAvailability], data_center_id: Optional[s
     if data_center_id:
         return f"In {data_center_id}"
     count = len(entries)
+    if not count:
+        return "Out of stock in every data center"
     return f"In {count} data center{'s' if count != 1 else ''}"
 
 
@@ -411,6 +413,14 @@ class RunpodComputeProvisioner(ComputeProvisioner):
         if settings.region:
             return settings.region
 
+        if live_data_centers is not None and any(
+            gpu.gpu_type_id == gpu_type_id for gpu in unplaced_gpus(live_data_centers)
+        ):
+            raise ComputeCapacityError(
+                "This GPU has no stock in any data center right now, so there is nowhere to "
+                "place it. Wait for capacity, or choose another GPU."
+            )
+
         raise ComputeProvisionerError(
             "'data_center_id' is required - RunPod's live catalog is unavailable, so a data "
             "center can't be picked automatically. Choose one explicitly, or set 'region' in "
@@ -463,6 +473,13 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 by_gpu.setdefault(gpu.gpu_type_id, []).append(gpu)
                 stocked = (gpu.stock_status or "").strip().lower() not in _OUT_OF_STOCK
                 centers_by_gpu.setdefault(gpu.gpu_type_id, []).append((dc.id, stocked))
+        unplaced_ids = set()
+        if not scope_id:
+            for gpu in unplaced_gpus(live_data_centers):
+                if gpu.gpu_type_id not in by_gpu:
+                    by_gpu[gpu.gpu_type_id] = [gpu]
+                    centers_by_gpu[gpu.gpu_type_id] = []
+                    unplaced_ids.add(gpu.gpu_type_id)
 
         def _in_stock(entries: List[GpuAvailability]) -> bool:
             return any((g.stock_status or "").strip().lower() not in _OUT_OF_STOCK for g in entries)
@@ -475,7 +492,7 @@ class RunpodComputeProvisioner(ComputeProvisioner):
                 in_stock_ids.add(gpu_type_id)
             spec = specs.get((gpu_type_id, scope_id)) or specs.get((gpu_type_id, None))
             badges = _gpu_union_badges(entries, spec)
-            detail = _gpu_union_detail(entries, scope_id)
+            detail = _gpu_union_detail([] if gpu_type_id in unplaced_ids else entries, scope_id)
             shortfall = _host_shortfall(spec, min_ram, min_vcpu)
             if shortfall:
                 badges.append(ComputeFieldBadgeV1(label="May lack hosts", tone="warning"))

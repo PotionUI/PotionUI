@@ -255,3 +255,34 @@ async def test_fetch_catalog_reads_the_secure_price():
 
     rtx = next(g for dc in data_centers for g in dc.gpus if g.gpu_type_id == "NVIDIA GeForce RTX 4090")
     assert rtx.price_per_hr == 0.44
+
+
+async def test_fetch_catalog_keeps_a_gpu_with_no_data_centers_as_unplaced_out_of_stock():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=CATALOG_PAYLOAD)
+
+    result = await fetch_catalog("key", transport=_transport(handler))
+
+    assert [g.gpu_type_id for g in catalog_client.unplaced_gpus(result)] == ["NVIDIA RTX A4500"]
+    a4500 = catalog_client.unplaced_gpus(result)[0]
+    assert (a4500.stock_status, a4500.memory_gb, a4500.price_per_hr) == ("None", 20, 0.19)
+    assert all(g.gpu_type_id != "NVIDIA RTX A4500" for dc in result for g in dc.gpus)
+
+
+async def test_fetch_catalog_accepts_a_catalog_where_every_gpu_is_unplaced():
+    payload = {"gpus": [{"id": "g", "name": "G", "memory": 24, "availability": "NONE"}]}
+
+    result = await fetch_catalog("key", transport=_transport(lambda request: httpx.Response(200, json=payload)))
+
+    assert list(result) == []
+    assert [g.gpu_type_id for g in catalog_client.unplaced_gpus(result)] == ["g"]
+
+
+async def test_get_catalog_cache_keeps_the_unplaced_gpus():
+    payload = CATALOG_PAYLOAD
+
+    first = await get_catalog("key", transport=_transport(lambda request: httpx.Response(200, json=payload)))
+    second = await get_catalog("key", transport=_transport(lambda request: httpx.Response(500)))
+
+    assert [g.gpu_type_id for g in catalog_client.unplaced_gpus(second)] == ["NVIDIA RTX A4500"]
+    assert first is second

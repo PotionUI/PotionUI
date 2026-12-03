@@ -13,7 +13,7 @@ from src.plugin_api.compute import (
 )
 
 from . import catalog_client
-from .catalog_client import RunPodCatalogError
+from .catalog_client import RunPodCatalogError, unplaced_gpus
 from .client import RunPodAPIError, RunPodAuthError, RunPodClient, RunPodNotFoundError
 from .gpu_catalog import STATIC_GPU_CATALOG
 
@@ -84,6 +84,8 @@ async def gpu_options(api_key: Optional[str]) -> List[ComputeFieldOptionV1]:
 
 def _live_gpu_options(data_centers) -> List[ComputeFieldOptionV1]:
     best = {}
+    for gpu in unplaced_gpus(data_centers):
+        best[gpu.gpu_type_id] = (gpu, False)
     for data_center in data_centers:
         for gpu in data_center.gpus:
             in_stock = (gpu.stock_status or "").lower() not in ("", "none")

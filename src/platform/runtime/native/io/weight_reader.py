@@ -5,6 +5,7 @@ import logging
 import os
 import struct
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -171,11 +172,24 @@ def plan_read(path: str | Path, nbytes: int, *, mountinfo_path: str = MOUNTINFO_
     return ReadPlan(MODE_EAGER, threads, why)
 
 
+_seek_lock = threading.Lock()
+
+
+def _pread_into(fd: int, view: memoryview, offset: int) -> int:
+    if hasattr(os, "preadv"):
+        return os.preadv(fd, [view], offset)
+    with _seek_lock:
+        os.lseek(fd, offset, os.SEEK_SET)
+        data = os.read(fd, len(view))
+    view[: len(data)] = data
+    return len(data)
+
+
 def _read_full(fd: int, view: memoryview, offset: int) -> None:
     done = 0
     total = len(view)
     while done < total:
-        got = os.preadv(fd, [view[done:]], offset + done)
+        got = _pread_into(fd, view[done:], offset + done)
         if got <= 0:
             raise EOFError(f"unexpected end of file at byte {offset + done}")
         done += got

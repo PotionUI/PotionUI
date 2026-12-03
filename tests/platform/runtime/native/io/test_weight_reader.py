@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +24,9 @@ MOUNTINFO = """\
 """
 
 
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="mountinfo describes Linux mounts")
+
+
 @pytest.fixture
 def mountinfo(tmp_path):
     path = tmp_path / "mountinfo"
@@ -40,6 +45,7 @@ def _set(key, value):
     runtime_flags._values[key] = value
 
 
+@posix_only
 @pytest.mark.parametrize(
     "path,fstype,network",
     [
@@ -68,6 +74,7 @@ def _plan(path, mountinfo, nbytes=1024):
     return weight_reader.plan_read(path, nbytes, mountinfo_path=mountinfo)
 
 
+@posix_only
 def test_auto_picks_eager_on_fuse_and_mmap_on_local(mountinfo, monkeypatch):
     monkeypatch.setattr(weight_reader, "get_system_memory", lambda: SimpleNamespace(available_gb=64.0))
     assert _plan("/models/a.safetensors", mountinfo).mode == "eager"
@@ -91,6 +98,7 @@ def test_explicit_modes_override_detection(mountinfo, monkeypatch):
     assert _plan("/data/a.safetensors", mountinfo).mode == "eager"
 
 
+@posix_only
 def test_threads_flag(mountinfo, monkeypatch):
     monkeypatch.setattr(weight_reader, "get_system_memory", lambda: SimpleNamespace(available_gb=64.0))
     assert _plan("/models/a", mountinfo).threads == weight_reader.DEFAULT_THREADS
@@ -98,6 +106,7 @@ def test_threads_flag(mountinfo, monkeypatch):
     assert _plan("/models/a", mountinfo).threads == 5
 
 
+@posix_only
 def test_ram_shortage_falls_back_to_mmap(mountinfo, monkeypatch):
     monkeypatch.setattr(weight_reader, "get_system_memory", lambda: SimpleNamespace(available_gb=3.0))
     plan = _plan("/models/a.safetensors", mountinfo, nbytes=8 * 1024 ** 3)
@@ -143,6 +152,26 @@ def test_eager_reader_matches_safetensors(tmp_path, monkeypatch, chunk, threads)
     assert set(got) == set(state)
     for key, ref in state.items():
         _same(got[key], ref)
+
+
+def test_eager_reader_without_preadv_matches_safetensors(tmp_path, monkeypatch):
+    monkeypatch.delattr(os, "preadv", raising=False)
+    monkeypatch.setattr(weight_reader, "CHUNK_BYTES", 100)
+    monkeypatch.setattr(weight_reader, "GROUP_GAP_BYTES", 8)
+    state = _sample_state()
+    path = tmp_path / "m.safetensors"
+    save_file(state, str(path))
+    header, start = weight_reader.read_header(path)
+    got = weight_reader.read_tensors(path, header, start, list(state), threads=4)
+    for key, ref in state.items():
+        _same(got[key], ref)
+
+
+def test_windows_network_drive_picks_eager(monkeypatch):
+    monkeypatch.setattr(weight_reader, "get_system_memory", lambda: SimpleNamespace(available_gb=64.0))
+    monkeypatch.setattr(weight_reader.sys, "platform", "win32")
+    monkeypatch.setattr(weight_reader, "_windows_is_network", lambda path: True)
+    assert weight_reader.plan_read("Z:/m.safetensors", 1024).mode == "eager"
 
 
 def test_eager_reader_subset_of_keys(tmp_path, monkeypatch):

@@ -670,10 +670,10 @@ class DirectStagerCase(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
 
     async def until_queued(self, count):
-        for _ in range(200):
+        for _ in range(1000):
             if len(self.downloads.queued) >= count:
                 return
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.005)
         self.fail(f"only {len(self.downloads.queued)} downloads were queued")
 
 

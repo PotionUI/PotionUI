@@ -1,9 +1,9 @@
 {
-	"js_raw": 598016,
-	"css_raw": 212992,
+	"js_raw": 607232,
+	"css_raw": 236544,
 	"routes": {
 		"/generate": {
-			"js_raw": 2314240,
+			"js_raw": 2406400,
 			"css_raw": 47104
 		}
 	},

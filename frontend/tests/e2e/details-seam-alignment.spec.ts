@@ -65,7 +65,7 @@ async function openHistoryDetails(page: Page) {
 	});
 	await loginAsOwner(page);
 	await page.goto('/history');
-	await page.waitForLoadState('networkidle');
+	await page.locator('[data-generation-card]').first().waitFor();
 	await page.locator('[data-generation-card]').getByRole('button', { name: 'Item actions' }).first().click({ force: true });
 	await page.getByRole('menuitem', { name: 'Open details' }).click();
 	await page.waitForSelector('[data-details-info] [data-testid="parameter-block"]');

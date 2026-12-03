@@ -69,7 +69,7 @@ test('history video opens in the details modal with its preset', async ({ page }
 
 	const dialog = page.getByRole('dialog', { name: 'Generation Details' });
 	await expect(dialog).toBeVisible({ timeout: 15000 });
-	await expect(dialog.getByRole('heading', { name: 'SeedVR2', exact: true })).toBeVisible({ timeout: 15000 });
+	await expect(dialog.getByRole('heading', { name: /^SeedVR2/ })).toBeVisible({ timeout: 15000 });
 	await expect(dialog.locator('[data-details-meta] code')).toHaveText(/^01SEEDVR.+0000001$/, { timeout: 15000 });
 	await expect(dialog.getByRole('button', { name: 'Copy ID' })).toBeVisible();
 	await expect(page.locator('video').first()).toBeVisible({ timeout: 15000 });

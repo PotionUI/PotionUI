@@ -1011,10 +1011,7 @@
 	{#snippet headerRight()}
 		{#if activeGeneration}
 			<MediaDetailsHeader title={hostTitle ? title : presetLabel}>
-				{#snippet version()}
-					{#if !hostTitle && activeGeneration.preset_version}<span class="font-normal text-fg-muted">{' v'}{activeGeneration.preset_version}</span>{/if}
-					{#if !hostTitle && modeLabel(activeGeneration.mode)}<span class="ml-2 inline-flex items-center align-middle" data-details-mode><Badge variant="neutral" size="sm">{modeLabel(activeGeneration.mode)}</Badge></span>{/if}
-				{/snippet}
+				{#snippet version()}{#if !hostTitle && activeGeneration.preset_version}<span class="font-normal text-fg-muted">{' v'}{activeGeneration.preset_version}</span>{/if}{#if !hostTitle && modeLabel(activeGeneration.mode)}<span class="ml-2 inline-flex items-center align-middle" data-details-mode><Badge variant="neutral" size="sm">{modeLabel(activeGeneration.mode)}</Badge></span>{/if}{/snippet}
 				{#snippet rating()}
 					{#if !recordLive}<StarRating value={activeGeneration.rating} onChange={handleRatingChange} />{/if}
 				{/snippet}

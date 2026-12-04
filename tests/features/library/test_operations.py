@@ -490,5 +490,30 @@ class TestStorageDriverBypassClosed(LibraryTestBase):
         self.assertIsNone(self.upload_repo.get_by_id(upload.id, self.user_id))
 
 
+class TestActiveContentCopy(LibraryTestBase):
+
+    def test_a_stored_svg_generation_file_is_not_copied_to_the_library(self):
+        generation_id = generate_ulid()
+        with self.db.get_cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO generations (id, preset_id, form_data, user_id, status) VALUES (?, ?, ?, ?, ?)",
+                (generation_id, "test_preset", "{}", self.user_id, "completed"),
+            )
+        directory = Path(self.file_store.base_storage_dir) / "generations" / "2026-01-01" / generation_id
+        directory.mkdir(parents=True, exist_ok=True)
+        on_disk = directory / "0.svg"
+        on_disk.write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")
+        file_record = self.file_repo.create(File(
+            file_path=self.file_store.get_relative_path(str(on_disk)), file_type="IMAGE", user_id=self.user_id,
+            mime_type="image/svg+xml", file_size=on_disk.stat().st_size,
+        ))
+        self.file_repo.associate_with_generation(generation_id, file_record.id)
+
+        with self.assertRaises(ValueError):
+            operations.copy_generation_file(self.collaborators, file_record.id, self.user_id)
+
+        self.assertEqual(self.upload_repo.list_for_user(self.user_id), [])
+
+
 if __name__ == '__main__':
     unittest.main()

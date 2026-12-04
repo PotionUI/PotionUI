@@ -13,9 +13,10 @@ import os
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tests.fixtures.persistence_base import PersistenceTestBase
+from src.platform.http.errors import InvalidInputError
 from src.features.fields.builtin import register_builtin_fields
 from src.features.generation.file_repository import FileRepository
 from src.features.generation.parameter_repository import GenerationParameterRepository
@@ -621,6 +622,25 @@ class TestCollections(InspirationTestBase):
 
         with self.assertRaises(ValueError):
             operations.delete_collection(self.collaborators, theirs.id, self.user_id)
+
+
+class TestActiveContentInspirations(InspirationTestBase):
+
+    def test_a_stored_svg_cannot_be_published(self):
+        generation_id, _, source = self._generated_file(content=b"<svg/>", suffix=".svg")
+
+        with self.assertRaises(InvalidInputError):
+            operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Mine")
+
+    def test_an_svg_already_published_is_not_saved_to_a_library(self):
+        generation_id, _, source = self._generated_file(content=b"<svg/>", suffix=".svg")
+        with patch("src.features.inspirations.operations.publishing.has_active_extension", return_value=False):
+            insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Old")
+
+        with self.assertRaises(InvalidInputError):
+            operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
+
+        self.assertEqual(self.upload_repo.list_for_user(self.other_user_id), [])
 
 
 if __name__ == "__main__":

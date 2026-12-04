@@ -664,7 +664,7 @@ async def test_every_listed_extension_is_stored_as_its_media_type(world, tmp_pat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("extension", [".txt", ".tiff", ".pdf", ""])
+@pytest.mark.parametrize("extension", [".txt", ".tiff", ".pdf", "", ".svg", ".SVG"])
 async def test_an_extension_the_formats_do_not_list_is_unsupported(world, tmp_path, extension):
     path = tmp_path / f"made{extension}"
     path.write_bytes(b"made by a plugin")

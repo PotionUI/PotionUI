@@ -25,6 +25,7 @@ from src.features.media.file_resolver import FilePathResolver
 from src.features.media.image_processor import ImageProcessor
 from src.features.media.media_types import MediaTypeResolver
 from src.platform.database.rows import dt_iso
+from src.platform.filesystem.active_content import ACTIVE_CONTENT_REFUSED, is_active_media_type, is_active_upload
 from src.platform.media_tools.probe import has_alpha_mode
 from src.platform.plugins import PluginRegistry
 from src.platform.plugins.hooks import execute_hook, run_veto_hook
@@ -250,10 +251,11 @@ class MediaStore:
 
         # Generate ETag
         etag_suffix = f"-{size}" if size else ""
-        etag = f'"{generation_id}-{filename}{etag_suffix}"'
+        active = is_active_media_type(media_type)
+        etag = f'"{generation_id}-{filename}{etag_suffix}{"-attachment" if active else ""}"'
 
         headers = {
-            "Cache-Control": "private, max-age=3600",
+            "Cache-Control": "no-store" if active else "private, max-age=3600",
             "ETag": etag,
             "Accept-Ranges": "bytes",
             "Content-Length": str(file_size),
@@ -512,6 +514,8 @@ class MediaStore:
         # Validate content type
         if not self.media_types.is_valid_media_type(content_type):
             raise ValueError("Only image, video, and audio files are allowed")
+        if is_active_upload(filename, content_type, file_data):
+            raise ValueError(ACTIVE_CONTENT_REFUSED)
 
         # Execute before_upload hook
         run_veto_hook(self.plugins,

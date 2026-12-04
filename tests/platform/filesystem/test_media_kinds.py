@@ -63,3 +63,9 @@ def test_items_of_kind_empty_and_scalar_inputs():
     assert items_of_kind([], "image") == []
     assert items_of_kind("a.png", "image") == ["a.png"]
     assert items_of_kind({"type": "video", "path": "a.mp4"}, "image") == []
+
+
+def test_an_item_declared_vector_is_not_an_image_despite_its_svg_name():
+    assert media_item_kind({"file_type": "VECTOR", "path": "generations/x/1.svg"}) is None
+    assert media_item_kind({"media_type": "vector", "name": "1.svg"}) is None
+    assert items_of_kind([{"file_type": "VECTOR", "path": "1.svg"}, {"path": "2.png"}], "image") == [{"path": "2.png"}]

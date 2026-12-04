@@ -150,6 +150,7 @@ from src.plugin_api.pipes import (
     SerializeContext,
     TextArtifactAction,
     TextGenerationOutput,
+    VectorGenerationOutput,
     VideoGenerationOutput,
     output_type_registry,
 )
@@ -502,6 +503,7 @@ __all__ = [
     "ModelFileGenerationOutput",
     "TextArtifactAction",
     "TextGenerationOutput",
+    "VectorGenerationOutput",
     "VideoGenerationOutput",
     "output_type_registry",
     # Native engine generation

@@ -20,6 +20,11 @@ from src.features.generation.handlers.mesh_handler import (
     mesh_api_path,
     mesh_format_of,
 )
+from src.features.generation.handlers.vector_handler import (
+    VectorGenerationOutputHandler,
+    vector_api_path,
+    vector_payload,
+)
 from src.features.generation.output_types import OutputTypeSpec, SerializeContext, output_type_registry
 from src.features.generation.media_utils import create_base64_image
 from src.platform.settings.settings import Settings
@@ -48,10 +53,12 @@ class GalleryGenerationOutputHandler(BaseGenerationOutputHandler):
             'video_count': len(output.videos) if output.videos else 0,
             'audio_count': len(output.audios) if output.audios else 0,
             'mesh_count': len(output.meshes) if output.meshes else 0,
+            'vector_count': len(output.vectors) if output.vectors else 0,
             'processed_images': [],
             'processed_videos': [],
             'processed_audios': [],
-            'processed_meshes': []
+            'processed_meshes': [],
+            'processed_vectors': []
         }
 
         try:
@@ -122,6 +129,18 @@ class GalleryGenerationOutputHandler(BaseGenerationOutputHandler):
                     # Update our counter
                     self.image_counter = mesh_handler.image_counter
 
+            if output.vectors:
+                vector_handler = VectorGenerationOutputHandler(self.generation_id, self.user_id, self.settings, self.storage_driver)
+
+                for idx, vector_output in enumerate(output.vectors):
+                    vector_handler.image_counter = self.image_counter
+
+                    vector_metadata = vector_handler.handle(vector_output)
+                    vector_metadata['gallery_index'] = idx
+                    metadata['processed_vectors'].append(vector_metadata)
+
+                    self.image_counter = vector_handler.image_counter
+
             return metadata
 
         except Exception as e:
@@ -141,7 +160,9 @@ def serialize_gallery_output(output: GalleryGenerationOutput, ctx: SerializeCont
         'audios': [],
         'audio_urls_list': [],
         'meshes': [],
-        'mesh_urls_list': []
+        'mesh_urls_list': [],
+        'vectors': [],
+        'vector_urls_list': []
     }
 
     if output.images:
@@ -344,6 +365,26 @@ def serialize_gallery_output(output: GalleryGenerationOutput, ctx: SerializeCont
         except Exception as e:
             logger.error(f"Failed to serialize gallery meshes: {str(e)}")
             result['meshes'] = []
+
+    if getattr(output, 'vectors', None):
+        try:
+            vectors_list = []
+
+            for vector_output in output.vectors:
+                vector_data = vector_payload(vector_output)
+
+                api_path = vector_api_path(vector_output, ctx.generation_id)
+                if api_path and not getattr(vector_output, 'temporary', True):
+                    vector_data['path'] = api_path
+                    result['vector_urls_list'].append(vector_data)
+
+                vectors_list.append(vector_data)
+
+            result['vectors'] = vectors_list
+
+        except Exception as e:
+            logger.error(f"Failed to serialize gallery vectors: {str(e)}")
+            result['vectors'] = []
 
     return result
 

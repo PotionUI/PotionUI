@@ -10,6 +10,7 @@ from src.features.library.dto import LibraryItem
 from src.features.library.mappers import upload_key, upload_to_item
 from src.features.library.operations.guards import get_owned_or_raise
 from src.features.media.records import Upload
+from src.platform.filesystem.active_content import has_active_extension
 from src.platform.plugins.limit_kinds import AdmissionRequest
 from src.platform.util.video_stream import audio_presence
 
@@ -68,6 +69,8 @@ def copy_generation_file(collaborators: LibraryCollaborators, file_id: str, user
         raise ValueError(f"Cannot add a {file_record.file_type} file to the library")
 
     source = Path(collaborators.file_store.get_full_path(file_record.file_path))
+    if has_active_extension(source.name):
+        raise ValueError("SVG, HTML and XML files cannot be added to the library")
     storage_root = Path(collaborators.file_store.base_storage_dir)
     if not collaborators.file_resolver.validate_path_security(source, storage_root):
         logger.warning(f"Refused library copy of out-of-tree file path: {file_record.file_path}")

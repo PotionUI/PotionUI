@@ -343,7 +343,6 @@ async function generationImageRoutes(page: Page) {
 async function openDetails(page: Page, generationId: string) {
 	await loginAsOwner(page);
 	await page.goto(`/history?generation=${generationId}`);
-	await page.waitForLoadState('networkidle');
 	await expect(page.locator('[data-details-window]')).toBeVisible({ timeout: 15000 });
 }
 
@@ -529,7 +528,6 @@ test.describe('generation notes at desktop width', () => {
 		await mock(page, fake);
 		await loginAsOwner(page);
 		await page.goto('/history');
-		await page.waitForLoadState('networkidle');
 
 		const badges = page.locator('[data-note-badge]');
 		await expect(badges.first()).toBeVisible({ timeout: 15000 });
@@ -552,7 +550,6 @@ test.describe('generation notes at desktop width', () => {
 		await mock(page, fake);
 		await loginAsOwner(page);
 		await page.goto('/history?has_open_notes=1');
-		await page.waitForLoadState('networkidle');
 		await expect.poll(() => fake.historyQueries.some((q) => q.includes('has_open_notes=true'))).toBe(true);
 		await expect(page.locator('[data-history-notes-filter]')).toHaveAttribute('aria-pressed', 'true');
 		await expect(page.locator('[data-history-notes-summary]')).toBeVisible();
@@ -582,7 +579,7 @@ test.describe('generation notes at desktop width', () => {
 		await mock(page, seed());
 		await loginAsOwner(page);
 		await page.goto('/library');
-		await page.waitForLoadState('networkidle');
+		await page.locator('[data-library-card-body]').first().waitFor();
 		await page.locator('[data-library-card-body]').first().click();
 		const row = panel(page).locator('[data-note-row="l-n2"]');
 		await expect(stage(page).locator('[data-pin-marker="l-n2"]')).toHaveText('2');
@@ -596,7 +593,7 @@ test.describe('generation notes at desktop width', () => {
 		await mock(page, seed());
 		await loginAsOwner(page);
 		await page.goto('/library');
-		await page.waitForLoadState('networkidle');
+		await page.locator('[data-library-card-body]').first().waitFor();
 		await expect(page.locator('[data-library-card] [data-note-badge]').first()).toBeVisible({ timeout: 15000 });
 		await page.locator('[data-library-card-body]').first().click();
 
@@ -654,7 +651,7 @@ test.describe('generation notes on a phone', () => {
 		await mock(page, seed());
 		await loginAsOwner(page);
 		await page.goto('/library');
-		await page.waitForLoadState('networkidle');
+		await page.locator('[data-library-card-body]').first().waitFor();
 		await page.locator('[data-library-card-body]').first().click();
 		await expect(panel(page)).toBeVisible({ timeout: 15000 });
 		await screenshot(page, JOURNEY, '12-phone-library-390');

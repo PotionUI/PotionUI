@@ -27,7 +27,8 @@ Every family below except SDXL and RIFE runs on the native engine ([Native Engin
 - [MiniMax-H3](minimax_h3.md) — Text to Video, Image to Video, First to Last Frame, Video Director, Perfect loop, references, extend, remix, talk, motion transfer and upscale (territorially restricted weights)
 - [MiniMax-Music3](minimax_music3.md) — text-to-music, structured caption + tagged lyrics
 - [YuE2](yue2.md) — text-to-music, style tags + tagged lyrics, optional chain-of-thought
-- [DeepSeek-OCR / Unlimited-SVG](deepseek_ocr.md) — image-to-SVG vectorisation, through the `model_loader/deepseek_ocr` and `generator/deepseek_ocr` pipes
+- [Unlimited-SVG](unlimited_svg.md) — image to editable SVG (preset, recipe, quality by image type)
+- [DeepSeek-OCR / Unlimited-SVG architecture](deepseek_ocr.md) — the native port behind it: numerics, pipes, measurements
 - [SDXL](sdxl.md) — text-to-image, image-to-image, inpaint (diffusers pipeline)
 - [SeedVR2](seedvr2.md) — image and video upscaling
 - [RIFE](rife.md) — video frame interpolation, to a multiple of the frame rate or to a target rate (Video Tools)

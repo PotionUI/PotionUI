@@ -1,0 +1,54 @@
+schema: 1
+id: "01M910ZR1AG4C9ATYASPMYFE6C"
+name: "Unlimited-SVG"
+category: "image"
+version: "1.0.0"
+engine: "native"
+tags: ["unlimited-svg", "deepseek-ocr", "svg", "vector", "vectorize", "image-to-svg", "local"]
+
+requires:
+  min_vram_gb: 10
+  recommended_vram_gb: 12
+
+configuration:
+  checkpoint_tags:
+    type: "model_tags"
+    label: "Checkpoint tags"
+    description: "Only models with any of these tags appear in the Unlimited-SVG picker."
+
+vars:
+  promptless_modes: [vectorize]
+
+llm:
+  guide: |
+    Unlimited-SVG redraws one image as an editable SVG document. There is no
+    text prompt: the image is the whole input, so never write or improve a
+    prompt here. Help the user pick the image type and the token budget.
+
+    Image type sets the sampling. "Diagram / CAD" decodes greedily, the
+    reproducible choice the model card recommends for CAD drawings, diagrams,
+    charts and tables, where exact geometry and text matter. "Photo /
+    illustration" samples at temperature 0.6, inside the 0.5 to 0.8 range the
+    card gives for natural scenes, which avoids repetitive loops; the drawing
+    then depends on the seed. A photo always comes out as a stylized
+    illustration, not a faithful trace.
+
+    The token budget caps the length of the SVG. A simple chart takes a few
+    hundred tokens, a dense diagram several thousand, a detailed photo can
+    pass 10,000. A drawing still open when the budget runs out fails, so only
+    lower it to stop a runaway generation early.
+
+    Images that go wrong: a dense dark interface screenshot can come back with
+    invented content, and a light logo on a transparent background disappears,
+    because transparency is flattened onto white before the model sees it.
+
+formulas:
+  groups:
+    drawing: { label: "Drawing" }
+    models:  { label: "Models", preselect: false }
+
+negative_prompt:
+  applies_when: false
+
+modes:
+  - vectorize

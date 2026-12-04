@@ -9,7 +9,8 @@ category: Presets / Models
 engine. The target checkpoint is `baidu/Unlimited-SVG`, a fine-tune of DeepSeek-OCR that turns an
 image into an SVG document: one safetensors file, BF16, 6.21 GiB, 3.34 B parameters, MIT licence.
 The engine detects it as the `deepseek_ocr` family, and the `model_loader/deepseek_ocr` and
-`generator/deepseek_ocr` pipes drive it (see "Engine and pipes" below).
+`generator/deepseek_ocr` pipes drive it (see "Engine and pipes" below). The preset and the recipe
+are described in [Unlimited-SVG](unlimited_svg.md).
 
 ## What the model is
 

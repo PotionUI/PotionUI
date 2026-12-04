@@ -48,7 +48,7 @@
 	import NotesTimeline from '$lib/components/notes/NotesTimeline.svelte';
 	import { NotesSession, allNotes, summaryOf } from '$lib/notes/session';
 	import { loadNoteTags } from '$lib/stores/notes';
-	import { audioTracksFor, isAudioFile, isMeshFile, isVideoFile, resolveAudioFormat } from '$lib/components/media-details/mediaFile';
+	import { audioTracksFor, isAudioFile, isMeshFile, isVectorFile, isVideoFile, resolveAudioFormat } from '$lib/components/media-details/mediaFile';
 	import ParametersView from '$lib/components/generation/ParametersView.svelte';
 	import GenerationOriginChip from '$lib/components/GenerationOriginChip.svelte';
 	import { describeOrigin, offersOpenInTab } from '$lib/generation/origin';
@@ -846,6 +846,8 @@
 			? 'mp4'
 			: isMeshFile(currentFile)
 				? resolveMeshFormat(currentFile)
+				: isVectorFile(currentFile)
+					? 'svg'
 				: isAudioFile(currentFile)
 					? resolveAudioFormat(currentFile)
 					: 'png';
@@ -938,15 +940,19 @@
 		}
 	] satisfies BarAction[];
 
-	$: moreActions = [
-		{
-			id: 'publish',
-			label: 'Publish to Inspirations',
-			icon: 'lightbulb',
-			onclick: () => (showPublishModal = true)
-		},
-		{ id: 'open-new-tab', label: 'Open in new tab', icon: 'external-link', onclick: openCurrentFileInTab }
-	] satisfies BarAction[];
+	$: moreActions = (
+		isVectorFile(currentFile)
+			? []
+			: [
+					{
+						id: 'publish',
+						label: 'Publish to Inspirations',
+						icon: 'lightbulb',
+						onclick: () => (showPublishModal = true)
+					},
+					{ id: 'open-new-tab', label: 'Open in new tab', icon: 'external-link', onclick: openCurrentFileInTab }
+				]
+	) satisfies BarAction[];
 
 	$: pluginActionContext =
 		activeGeneration && currentFile
@@ -964,8 +970,8 @@
 	}
 
 	function openCurrentFileInTab() {
-		if (!currentFile) return;
-		window.open(getImageUrl(currentFile), '_blank');
+		if (!currentFile || isVectorFile(currentFile)) return;
+		window.open(getImageUrl(currentFile), '_blank', 'noopener,noreferrer');
 	}
 
 	function openModelInTab(model: any) {

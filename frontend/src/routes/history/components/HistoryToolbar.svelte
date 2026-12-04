@@ -90,14 +90,16 @@
 		{ value: 'image', icon: 'image', tooltip: 'Images only' },
 		{ value: 'video', icon: 'video', tooltip: 'Videos only' },
 		{ value: 'audio', icon: 'audio', tooltip: 'Audio only' },
-		{ value: 'mesh', icon: 'cube', tooltip: '3D only' }
+		{ value: 'mesh', icon: 'cube', tooltip: '3D only' },
+		{ value: 'vector', icon: 'pencil', tooltip: 'SVG only' }
 	];
 
 	const mediaTypeLabels: Record<string, string> = {
 		image: 'Images',
 		video: 'Videos',
 		audio: 'Audio',
-		mesh: '3D'
+		mesh: '3D',
+		vector: 'SVG'
 	};
 
 	const datePresets: Array<{ value: 'all' | 'today' | 'yesterday' | 'last_week' | 'last_month'; label: string }> = [
@@ -179,7 +181,7 @@
 	}
 
 	async function handleMediaTypeChange(mediaType: string) {
-		historyStore.setFilter('mediaType', mediaType as 'all' | 'image' | 'video' | 'audio' | 'mesh');
+		historyStore.setFilter('mediaType', mediaType as 'all' | 'image' | 'video' | 'audio' | 'mesh' | 'vector');
 		await historyStore.loadGenerations();
 	}
 

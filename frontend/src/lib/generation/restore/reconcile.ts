@@ -222,16 +222,18 @@ export function isConfirmedMissing(err: unknown, response?: APIResponse<unknown>
 
 function leadOutputInfo(outputs: RestoredGenerationData | null): {
 	url: string | null;
-	fileType: 'image' | 'video' | 'audio' | 'mesh' | null;
+	fileType: 'image' | 'video' | 'audio' | 'mesh' | 'vector' | null;
 } {
 	if (!outputs) return { url: null, fileType: null };
 	const { images, videos, audios, meshes } = outputs;
-	const all = [...images, ...videos, ...audios, ...meshes];
+	const vectors = outputs.vectors ?? [];
+	const all = [...images, ...videos, ...audios, ...meshes, ...vectors];
 	if (all.length === 0) return { url: null, fileType: null };
 	const idx = leadIndex(all);
 	const item = all[idx] as { url?: string; originalUrl?: string } | undefined;
-	let fileType: 'image' | 'video' | 'audio' | 'mesh' = 'image';
-	if (idx >= images.length + videos.length + audios.length) fileType = 'mesh';
+	let fileType: 'image' | 'video' | 'audio' | 'mesh' | 'vector' = 'image';
+	if (idx >= images.length + videos.length + audios.length + meshes.length) fileType = 'vector';
+	else if (idx >= images.length + videos.length + audios.length) fileType = 'mesh';
 	else if (idx >= images.length + videos.length) fileType = 'audio';
 	else if (idx >= images.length) fileType = 'video';
 	return { url: item?.originalUrl ?? item?.url ?? null, fileType };
@@ -303,7 +305,8 @@ export function buildActiveCompletionPatch(
 		};
 	}
 	const { images, videos, audios, meshes } = outputs;
-	const all = [...images, ...videos, ...audios, ...meshes];
+	const vectors = outputs.vectors ?? [];
+	const all = [...images, ...videos, ...audios, ...meshes, ...vectors];
 	const workbenchIndex = leadIndex(all);
 	const { url: leadUrl, fileType } = leadOutputInfo(outputs);
 	const leadAudio = fileType === 'audio' ? audios[workbenchIndex - images.length - videos.length] : null;
@@ -319,6 +322,7 @@ export function buildActiveCompletionPatch(
 						current_video: fileType === 'video' ? leadUrl : null,
 						current_audio: fileType === 'audio' ? leadAudio : null,
 						current_mesh: fileType === 'mesh' ? leadUrl : null,
+						current_vector: fileType === 'vector' ? leadUrl : null,
 						file_type: fileType
 					}
 				: { status: 'completed', id: generationId, generation_id: generationId },
@@ -326,6 +330,7 @@ export function buildActiveCompletionPatch(
 		batchVideos: videos,
 		batchAudios: audios,
 		batchMeshes: meshes,
+		batchVectors: vectors,
 		workbenchIndex,
 		workbenchTotal: all.length
 	};

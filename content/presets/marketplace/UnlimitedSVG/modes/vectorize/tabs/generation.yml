@@ -1,0 +1,62 @@
+fields:
+  - name: "source_image"
+    type: "image"
+    label: "Image"
+    required: true
+    ai_hint: "The image to redraw. It is flattened onto white if it has transparency, padded onto a grey 2048 px square and read whole, never tiled; the SVG is cropped back to the image's own shape afterwards. Flat, high-contrast content (charts, diagrams, CAD, tables) converts best."
+
+  - type: "section"
+    label: "Drawing"
+    children:
+      - name: "image_kind"
+        type: "select"
+        formula: "drawing"
+        label: "Image type"
+        default: "diagram"
+        ai_hint: "Diagram / CAD decodes greedily (temperature 0), the model card's advice for CAD, diagrams, charts and tables where geometry and text must stay exact; the result is the same on every run. Photo / illustration samples at the Advanced tab's photo temperature (0.6 by default, inside the card's 0.5 to 0.8 range for natural scenes) to avoid repetitive loops; the seed then picks the drawing."
+        configuration:
+          options:
+            - { label: "Diagram / CAD", value: "diagram", sub_label: "Charts, tables, drawings · exact and repeatable" }
+            - { label: "Photo / illustration", value: "photo", sub_label: "Natural images · sampled, varies with the seed" }
+
+      - type: "row"
+        children:
+          - name: "max_new_tokens"
+            type: "integer"
+            formula: "drawing"
+            label: "Token budget"
+            default: 30000
+            configuration: {min: 256, max: 31668}
+            ai_hint: "Most tokens the SVG may take, about 60 KiB of KV cache per token reserved up front (1.8 GiB at 30,000). A simple chart needs a few hundred tokens, a dense diagram several thousand, a detailed photo can pass 10,000. A drawing still open when the budget runs out fails, so keep the default unless a generation must stop early."
+            width: "1/2"
+
+          - name: "seed"
+            type: "seed"
+            label: "Seed"
+            default: -1
+            ai_hint: "Only used with Photo / illustration; Diagram / CAD is greedy and ignores it."
+            width: "1/2"
+
+  - type: "section"
+    label: "Models"
+    formula: "models"
+    children:
+      - name: "model"
+        type: "model"
+        label: "Unlimited-SVG"
+        required: true
+        configuration:
+          model_type: "diffusion_model"
+          families: ["deepseek_ocr"]
+          placeholder: "Select unlimited_svg_bf16.safetensors..."
+          filter_tags: "@config:checkpoint_tags"
+          recommendations:
+            - name: "unlimited_svg_bf16.safetensors"
+              provider: "huggingface"
+              ref: '{"repo": "baidu/Unlimited-SVG", "file": "model-00001-of-000001.safetensors", "revision": "b639846504cd82058351bd2db65da17c4a848b6c"}'
+              size: "6.21 GB"
+              size_bytes: 6672547088
+              precision: "bf16"
+              sha256: "50b172bc0f6537cb5c941f3fd0e449e0a96758f2dafde79d42799c648f818cdc"
+              license_url: "https://huggingface.co/baidu/Unlimited-SVG/blob/b639846504cd82058351bd2db65da17c4a848b6c/LICENSE"
+              description: "Unlimited-SVG, bf16 - the whole model in one file: SAM and CLIP vision encoders, projector and MoE decoder. MIT licence."

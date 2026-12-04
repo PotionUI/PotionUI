@@ -12,7 +12,7 @@ from PIL import Image, ImageOps
 
 from .config import IMAGE_MEAN, IMAGE_STD, PAD_FILL
 
-__all__ = ["eight_bit", "flatten_alpha", "pad_image", "pixel_values"]
+__all__ = ["content_box", "eight_bit", "flatten_alpha", "pad_image", "pixel_values"]
 
 _SIXTEEN_BIT_MODES = ("I;16", "I;16L", "I;16B", "I;16N")
 _SIXTEEN_BIT_SCALE = 65535 / 255
@@ -44,6 +44,20 @@ def pad_image(image: Image.Image, size: int) -> Image.Image:
     return ImageOps.pad(
         flatten_alpha(upright), (size, size), method=Image.Resampling.BICUBIC, color=(PAD_FILL,) * 3,
     )
+
+
+def content_box(width: int, height: int, size: int) -> tuple[int, int, int, int]:
+    if width <= 0 or height <= 0 or size <= 0:
+        raise ValueError(f"cannot pad a {width}x{height} image onto a {size} px square")
+    if width > height:
+        fitted_width, fitted_height = size, round(height / width * size)
+    elif width < height:
+        fitted_width, fitted_height = round(width / height * size), size
+    else:
+        fitted_width = fitted_height = size
+    if not fitted_width or not fitted_height:
+        raise ValueError(f"a {width}x{height} image is too elongated to pad onto a {size} px square")
+    return round((size - fitted_width) * 0.5), round((size - fitted_height) * 0.5), fitted_width, fitted_height
 
 
 def pixel_values(image: Image.Image, dtype: torch.dtype = torch.bfloat16) -> torch.Tensor:

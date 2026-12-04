@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+import torch
+from PIL import Image
+
+from src.pipelines.contracts import IOType, PipeInput
+from src.pipelines.outputs import GalleryGenerationOutput, SeedGenerationOutput
+from src.pipelines.pipes.generator.deepseek_ocr import main as generator_main
+from src.pipelines.pipes.generator.deepseek_ocr.main import GeneratorDeepseekOcrPipe, SvgEnd, crop_to_source, extract_svg
+from src.platform.runtime.native.arch.deepseek_ocr import ar_loop
+from src.platform.runtime.native.arch.deepseek_ocr.config import IMAGE_TOKEN_ID
+from src.platform.runtime.native.arch.deepseek_ocr.preprocess import content_box
+from src.platform.runtime.native.arch.deepseek_ocr.tokenizer import SVG_PROMPT
+from src.platform.runtime.native.errors import SamplingCancelled
+from tests.platform.runtime.native.arch.deepseek_ocr._tiny import tiny_model
+
+SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
+    '<path fill="#fff" d="M0 0H1024V1024H0Z"/><circle cx="512" cy="512" r="100" fill="#f00" onclick="x()"/></svg>'
+)
+
+
+class _Tokenizer:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def prompt_ids(self, prompt: str, count: int) -> list[int]:
+        assert prompt == SVG_PROMPT
+        return [0, *([IMAGE_TOKEN_ID] * count), 5, 6]
+
+    def decode(self, ids) -> str:
+        return self.text
+
+
+class _Model:
+    def __init__(self, module, tokenizer, family: str = "deepseek_ocr") -> None:
+        self.module = module
+        self.tokenizer = tokenizer
+        self.spec = SimpleNamespace(family=family, variant="x")
+        self.moves: list[str] = []
+
+    def move_to(self, device) -> None:
+        self.moves.append(f"to:{device}")
+        if getattr(self, "fail_move", None):
+            raise self.fail_move
+
+    def offload(self) -> None:
+        self.moves.append("offload")
+
+
+def _bundle(text: str = "garbage " + SVG + " trailing", family: str = "deepseek_ocr"):
+    model = _Model(tiny_model(seed=31), _Tokenizer(text), family)
+    return SimpleNamespace(model=model, tokenizer=model.tokenizer, spec=model.spec)
+
+
+def _run(bundle, images, config=None, is_cancelled=None):
+    outputs = []
+    pipe = GeneratorDeepseekOcrPipe({"device": "cpu", "max_new_tokens": 256, **(config or {})})
+    result = pipe.process(PipeInput(input={"model": bundle, "image": images}), outputs.append, is_cancelled=is_cancelled)
+    return result, outputs
+
+
+def test_declares_an_image_to_vector_pipe():
+    inputs = {spec.name: spec for spec in GeneratorDeepseekOcrPipe.inputs()}
+    outputs = {spec.name: spec for spec in GeneratorDeepseekOcrPipe.outputs()}
+    assert inputs["image"].io_type == IOType.IMAGE
+    assert inputs["model"].io_type == IOType.MODEL
+    assert outputs["vector"].io_type == IOType.VECTOR
+    config = {spec.name: spec for spec in GeneratorDeepseekOcrPipe.configuration()}
+    assert config["max_new_tokens"].default == 30000
+    assert config["attention"].default == "eager"
+
+
+def test_vectorizes_each_image_into_a_cropped_sanitized_svg():
+    bundle = _bundle()
+    images = [Image.new("RGB", (40, 20), (200, 10, 10)), Image.new("RGB", (20, 40), (10, 200, 10))]
+    result, outputs = _run(bundle, images, {"seed": 7})
+    svgs = result.output["vector"]
+    assert result.output["seed"] == [7, 8]
+    assert len(svgs) == 2
+    assert 'viewBox="0 256 1024 512"' in svgs[0]
+    assert 'viewBox="256 0 512 1024"' in svgs[1]
+    assert all("onclick" not in svg and "<circle" in svg for svg in svgs)
+    gallery = [o for o in outputs if isinstance(o, GalleryGenerationOutput)]
+    assert len(gallery) == 2 and all(g.images == [] and len(g.vectors) == 1 for g in gallery)
+    vectors = [g.vectors[0] for g in gallery]
+    assert [v.svg for v in vectors] == svgs
+    assert [(v.width, v.height) for v in vectors] == [(1024, 512), (512, 1024)]
+    assert all(v.temporary is False for v in vectors)
+    assert [o.seed for o in outputs if isinstance(o, SeedGenerationOutput)] == [7, 8]
+    assert bundle.model.moves == ["to:cpu", "offload"]
+    assert bundle.model.module.attention_impl == "eager"
+
+
+def test_crop_can_be_turned_off():
+    result, _ = _run(_bundle(), [Image.new("RGB", (40, 20))], {"crop_to_image": False})
+    assert 'viewBox="0 0 1024 1024"' in result.output["vector"][0]
+
+
+def test_attention_choice_is_applied_then_restored(monkeypatch):
+    bundle = _bundle()
+    seen = []
+    original = ar_loop.generate
+
+    def spy(module, *args, **kwargs):
+        seen.append(module.attention_impl)
+        return original(module, *args, **kwargs)
+
+    monkeypatch.setattr(ar_loop, "generate", spy)
+    _run(bundle, [Image.new("RGB", (16, 16))], {"attention": "sdpa"})
+    assert seen == ["sdpa"]
+    assert bundle.model.module.attention_impl == "eager"
+
+
+def test_an_unfinished_svg_asks_for_a_larger_budget(monkeypatch):
+    monkeypatch.setattr(ar_loop, "generate", lambda *a, **k: ar_loop.GenerationResult([3, 4], False, 10))
+    with pytest.raises(ValueError, match="raise max_new_tokens"):
+        _run(_bundle(text="<svg xmlns='http://www.w3.org/2000/svg'><path"), [Image.new("RGB", (16, 16))])
+
+
+def test_a_stopped_output_without_svg_is_reported(monkeypatch):
+    monkeypatch.setattr(ar_loop, "generate", lambda *a, **k: ar_loop.GenerationResult([3], True, 10))
+    with pytest.raises(ValueError, match="without writing a complete <svg>"):
+        _run(_bundle(text="no drawing here"), [Image.new("RGB", (16, 16))])
+
+
+def test_an_svg_the_sanitizer_refuses_fails_with_the_image_index():
+    with pytest.raises(ValueError, match="image 1 produced an SVG that cannot be kept"):
+        _run(_bundle(text='<svg xmlns="http://www.w3.org/2000/svg"><text>&xxe;</text></svg>'), [Image.new("RGB", (16, 16))])
+
+
+def test_each_image_is_emitted_before_a_later_one_fails(monkeypatch):
+    calls = []
+    original = ar_loop.generate
+
+    def second_fails(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("decode failed")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ar_loop, "generate", second_fails)
+    bundle = _bundle()
+    outputs = []
+    pipe = GeneratorDeepseekOcrPipe({"device": "cpu", "max_new_tokens": 256})
+    with pytest.raises(RuntimeError, match="decode failed"):
+        pipe.process(PipeInput(input={"model": bundle, "image": [Image.new("RGB", (40, 20))] * 2}), outputs.append)
+    gallery = [o for o in outputs if isinstance(o, GalleryGenerationOutput)]
+    assert len(gallery) == 1 and 'viewBox="0 256 1024 512"' in gallery[0].vectors[0].svg
+    assert bundle.model.moves[-1] == "offload"
+
+
+def test_decoding_stops_at_the_end_of_the_svg(monkeypatch):
+    seen = {}
+    original = ar_loop.generate
+
+    def spy(*args, **kwargs):
+        result = original(*args, **kwargs)
+        seen["tokens"] = len(result.token_ids)
+        seen["stopped"] = result.stopped
+        return result
+
+    monkeypatch.setattr(ar_loop, "generate", spy)
+    _run(_bundle(), [Image.new("RGB", (16, 16))])
+    assert seen == {"tokens": 1, "stopped": True}
+
+
+def test_svg_end_watches_the_real_tokenizer():
+    from src.platform.runtime.native.arch.deepseek_ocr.tokenizer import DeepseekOcrTokenizer
+
+    tokenizer = DeepseekOcrTokenizer()
+    text = 'a </svg> b <svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg><svg></svg>'
+    ids = tokenizer.encode(text)
+    watch = SvgEnd(tokenizer)
+    decisions = [watch(token) for token in ids]
+    stop = decisions.index(True)
+    assert tokenizer.decode(ids[:stop + 1]).endswith("</svg>")
+    assert tokenizer.decode(ids[:stop + 1]).count("</svg>") == 2
+
+
+def test_the_memory_need_is_made_room_for_before_the_move(monkeypatch):
+    calls = []
+
+    class _Registry:
+        def ensure_free(self, device, need, free, exclude=()):
+            calls.append((device, need, free, list(exclude)))
+            bundle.model.moves.append("ensure_free")
+            return []
+
+    monkeypatch.setattr(generator_main, "get_residency_registry", lambda: _Registry())
+    monkeypatch.setattr(generator_main, "free_vram_gb", lambda device: 0.5)
+    monkeypatch.setattr(generator_main, "minimum_inference_memory_gb", lambda: 0.25)
+    bundle = _bundle()
+    _run(bundle, [Image.new("RGB", (16, 16))], {"device": "cuda:0", "max_new_tokens": 300})
+    module = bundle.model.module
+    weights = sum(p.numel() * p.element_size() for p in module.parameters())
+    cache = module.cfg.lm.kv_cache_bytes(generator_main.PROMPT_TOKENS + 300)
+    expected = (weights + cache) / 2 ** 30 + generator_main.ENCODE_PEAK_GB + 0.25
+    assert len(calls) == 1
+    device, need, free, exclude = calls[0]
+    assert (device, free) == ("cuda:0", 0.5)
+    assert need == pytest.approx(expected)
+    assert exclude == [bundle.model]
+    assert bundle.model.moves[:2] == ["ensure_free", "to:cuda:0"]
+
+
+def test_no_room_is_made_when_the_need_fits(monkeypatch):
+    monkeypatch.setattr(generator_main, "get_residency_registry", lambda: pytest.fail("nothing to evict"))
+    monkeypatch.setattr(generator_main, "free_vram_gb", lambda device: 1000.0)
+    _run(_bundle(), [Image.new("RGB", (16, 16))], {"device": "cuda:0"})
+
+
+def test_running_out_of_memory_on_the_move_still_offloads():
+    bundle = _bundle()
+    bundle.model.fail_move = torch.OutOfMemoryError("CUDA out of memory")
+    with pytest.raises(torch.OutOfMemoryError):
+        _run(bundle, [Image.new("RGB", (16, 16))], {"attention": "sdpa"})
+    assert bundle.model.moves == ["to:cpu", "offload"]
+    assert bundle.model.module.attention_impl == "eager"
+
+
+def test_a_released_bundle_is_reported_as_released():
+    bundle = SimpleNamespace(model=None)
+    with pytest.raises(ValueError, match="released before the generator ran"):
+        _run(bundle, [Image.new("RGB", (16, 16))])
+
+
+def test_an_image_too_elongated_to_pad_is_refused_before_it_is_encoded():
+    with pytest.raises(ValueError, match="too elongated"):
+        _run(_bundle(), [Image.new("RGB", (2000, 3))])
+
+
+def test_the_crop_follows_the_exif_orientation():
+    image = Image.new("RGB", (40, 20), (255, 255, 255))
+    exif = image.getexif()
+    exif[0x0112] = 6
+    image.info["exif"] = exif.tobytes()
+    result, _ = _run(_bundle(), [image])
+    assert 'viewBox="256 0 512 1024"' in result.output["vector"][0]
+
+
+def test_an_svg_without_a_view_box_is_cropped_in_its_own_size():
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512"/></svg>'
+    assert 'viewBox="0 128 512 256"' in crop_to_source(svg, content_box(40, 20, 2048), 2048)
+
+
+def test_an_svg_without_any_size_is_cropped_in_the_model_view():
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1024" height="1024"/></svg>'
+    assert 'viewBox="0 256 1024 512"' in crop_to_source(svg, content_box(40, 20, 2048), 2048)
+
+
+def test_a_null_view_box_falls_back_to_the_size_then_the_model_view():
+    sized = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 0" width="256" height="256"><rect/></svg>'
+    assert 'viewBox="0 64 256 128"' in crop_to_source(sized, content_box(40, 20, 2048), 2048)
+    bare = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 0"><rect/></svg>'
+    assert 'viewBox="0 256 1024 512"' in crop_to_source(bare, content_box(40, 20, 2048), 2048)
+
+
+def test_another_family_is_refused():
+    with pytest.raises(ValueError, match="pick a DeepSeek-OCR checkpoint"):
+        _run(_bundle(family="yue2"), [Image.new("RGB", (16, 16))])
+
+
+def test_no_image_is_refused():
+    with pytest.raises(ValueError, match="needs an image"):
+        _run(_bundle(), [])
+
+
+def test_cancellation_offloads_the_model():
+    bundle = _bundle()
+    with pytest.raises(SamplingCancelled):
+        _run(bundle, [Image.new("RGB", (16, 16))], is_cancelled=lambda: True)
+    assert bundle.model.moves == ["to:cpu", "offload"]
+
+
+def test_extract_svg_takes_the_first_complete_document():
+    assert extract_svg("x" + SVG + SVG, 5, True) == SVG
+

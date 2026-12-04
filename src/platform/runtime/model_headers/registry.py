@@ -114,7 +114,7 @@ def _build_default() -> ModelClassifierRegistry:
     registry = ModelClassifierRegistry()
     both = ("safetensors", "gguf")
     registry.register(
-        ModelClassifierDefinition("core.native_dit", _native_dit, "Native diffusion transformers", 2, both, CORE_SOURCE, 100)
+        ModelClassifierDefinition("core.native_dit", _native_dit, "Native diffusion transformers", 3, both, CORE_SOURCE, 100)
     )
     registry.register(
         ModelClassifierDefinition("core.sd_unet", _sd_unet, "Stable Diffusion UNet families", 1, both, CORE_SOURCE, 50)

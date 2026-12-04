@@ -228,6 +228,10 @@ content.
 
 `probe_svg` reads `width` and `height` (a positive number of user units or `px`, at most
 1,000,000) and `viewBox` from the root; a value it cannot read is `None`.
+`crop_svg_view_box(svg, x, y, width, height)` sanitizes the document and points its
+`viewBox` at the given rectangle, scaling `width` and `height` by the original ratio of
+size to `viewBox`: `generator/deepseek_ocr` uses it to cut the padding its model draws
+around the picture.
 
 A hook handler:
 

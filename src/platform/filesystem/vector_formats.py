@@ -636,6 +636,33 @@ def probe_svg(text: str) -> SvgInfo:
     return _info(found[0])
 
 
+def _format_number(value: float) -> str:
+    rendered = f"{value:.6f}".rstrip("0").rstrip(".")
+    return "0" if rendered in ("", "-0") else rendered
+
+
+def crop_svg_view_box(text: str, x: float, y: float, width: float, height: float) -> str:
+    if not all(math.isfinite(value) for value in (x, y, width, height)):
+        raise ValueError("crop rectangle must be finite")
+    if width <= 0 or height <= 0:
+        raise ValueError("crop rectangle must have a positive size")
+    root = _parse(text)
+    info = _info(root.attributes)
+    scale_x = scale_y = 1.0
+    if info.view_box is not None:
+        if info.width is not None:
+            scale_x = info.width / info.view_box[2]
+        if info.height is not None:
+            scale_y = info.height / info.view_box[3]
+    numbers = (x, y, width, height, width * scale_x, height * scale_y)
+    rendered = [_format_number(value) for value in numbers]
+    if any(abs(value) > MAX_SVG_DIMENSION for value in numbers) or "0" in rendered[2:]:
+        raise InvalidSvgError("the cropped SVG size is out of range")
+    root.attributes["viewBox"] = " ".join(rendered[:4])
+    root.attributes["width"], root.attributes["height"] = rendered[4:]
+    return _serialize(root)
+
+
 vector_format_registry.register(
     VectorFormat(
         extension=".svg",

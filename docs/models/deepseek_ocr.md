@@ -8,7 +8,8 @@ category: Presets / Models
 `src/platform/runtime/native/arch/deepseek_ocr/` ports the DeepSeek-OCR architecture to the native
 engine. The target checkpoint is `baidu/Unlimited-SVG`, a fine-tune of DeepSeek-OCR that turns an
 image into an SVG document: one safetensors file, BF16, 6.21 GiB, 3.34 B parameters, MIT licence.
-The architecture is loaded with `load_deepseek_ocr` and driven with `ar_loop.generate`.
+The engine detects it as the `deepseek_ocr` family, and the `model_loader/deepseek_ocr` and
+`generator/deepseek_ocr` pipes drive it (see "Engine and pipes" below).
 
 ## What the model is
 
@@ -43,8 +44,9 @@ lacks a tensor detection needs, a config that contradicts the weights, multi-hea
 RoPE scaling and non-greedy or non-softmax routing are refused with a `ValueError`.
 
 The load allowlist (`DEEPSEEK_OCR_SPEC`) is exact: every checkpoint key must map to a parameter and
-every parameter must be in the checkpoint. The one tolerated extra key is
-`model.vision_model.embeddings.position_ids`, a buffer other DeepSeek-OCR exports save.
+every parameter must be in the checkpoint. The tolerated extra keys are
+`model.vision_model.embeddings.position_ids`, a buffer other DeepSeek-OCR exports save, and the
+quantisation sidecars and `model_sampling.*` schedule buffer that every native family tolerates.
 
 ## Numerics
 
@@ -149,8 +151,59 @@ RTX 4070 Ti 12 GB under WSL2, torch 2.12.1+cu130, model resident in BF16, graphe
 | Decode near a full 8k / 16k / 32k cache, eager | 141 / 122 / 95 tokens/s |
 | Peak while generating, cache for 1,024 / 30,000 new tokens | 7.2 / 8.2 GiB |
 
+## Engine and pipes
+
+The family is registered like the other native models:
+
+- `model_headers/signatures.py` recognises a DeepSeek-OCR file from the five signature keys
+  (`DEEPSEEK_OCR_SIGNATURE_KEYS`) and returns `FamilyMatch("deepseek_ocr")`, without torch. The
+  `core.native_dit` classifier is at version 3, so files indexed before the family existed are
+  classified again.
+- `detect_unet_config` sends a state dict that has the SAM patch embedding and the projector to
+  `detect_deepseek_ocr_config`, and turns a partial or contradictory checkpoint into
+  `NativeEngineUnsupportedError`. It reads no `config.json`, so it uses DeepSeek-OCR's own head
+  width (128) and experts per token (6).
+- `arch_registry` holds the `deepseek_ocr/deepseek_ocr_3b` spec, which is also the load allowlist
+  `load.py` uses. `NativeEngineLoader.load(path, "diffusion_model")` builds `DeepseekOcrModel` like
+  any DiT: read to the CPU, built on the meta device, assign-loaded through `load_into_module`,
+  moved to the GPU by `NativeModel.move_to`. The experts are packed by the first single-token step
+  on the GPU, not at load.
+
+Two pipes use it:
+
+- `model_loader/deepseek_ocr` takes one `model` file, loads it through the engine with load-time fp8
+  quantisation off (the auto policy would also quantise the experts and the 129,280-row LM head, a
+  path this family has not been checked on), refuses any other family, attaches the vendored
+  tokenizer and outputs a `DeepseekOcrModelBundle` whose model is held weakly by the `MODELS`
+  lifecycle service, as the other bundles are. It passes no VRAM budget to the engine, so the BF16
+  file gets the standard ops: with a budget `plan_placement` can pick `manual_cast`, under which the
+  experts are never packed and decoding falls to about 55 tokens/s. It has no `dtype` option.
+- `generator/deepseek_ocr` takes the bundle and one or more `IMAGE` inputs. Before moving the model
+  it asks the residency registry to offload other models until its need fits in free VRAM: the
+  weights, the KV cache for 1,100 prompt tokens plus `max_new_tokens` (at most 31,668, which with
+  the prompt fills the 32,768 positions), 1 GB for the encode peak and
+  `minimum_inference_memory_gb()`. For each image it encodes, prompts with `<image> SVG:` and
+  decodes, greedy by default, with progress every 64 tokens and cancellation between steps. Decoding
+  stops at the first `</svg>` after an `<svg`. The generator keeps that element, crops its viewBox
+  back to the source image's own rectangle (`crop_to_image`, on by default; a drawing without a
+  valid viewBox is cropped in its own `width` x `height`, otherwise in the model's 1024 x 1024
+  view), sanitises it with `sanitize_svg`, and emits it at once as a `VectorGenerationOutput` in
+  its own `GalleryGenerationOutput`, so an error or a cancellation on a later image keeps the
+  earlier drawings. A drawing still open when `max_new_tokens` runs out, an output with no complete
+  `<svg>` element, one the sanitizer refuses, or an image too elongated to pad fails with an
+  explanation. `attention` picks eager (the default, reference-exact) or SDPA for this run only. The
+  model goes back to the CPU when the generator ends, on success or failure, an out-of-memory move
+  included.
+
 ## Limits
 
+- The generator does not expose DeepSeek-OCR's other prompts (OCR to Markdown).
+- `media_loader` converts an image to 8-bit RGB itself before the generator sees it, so the 16-bit
+  scaling of `preprocess.py` only serves a caller that hands the architecture a 16-bit image.
+- The engine has no residency pin: another thread can still offload the model during a generation,
+  which then stops with `WeightsMovedError`.
+- Partial residency (streamed experts) works through the dispatch path but was not measured; on a
+  12 GB card the model sits resident.
 - DeepSeek-OCR's crop mode (tiled local views beside the global view) is not ported; Unlimited-SVG
   never uses it.
 - Batch size is 1, and there is no quantised path.

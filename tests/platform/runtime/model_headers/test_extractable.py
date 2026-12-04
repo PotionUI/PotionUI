@@ -11,7 +11,7 @@ PREFIX = "model.diffusion_model."
 VAE = {"vae.decoder.a": (4,), "vae.decoder.b": (4,)}
 TE = {"text_encoders.clip_l.a": (4,), "text_encoders.clip_l.b": (4,)}
 ALLOWED = ["flux1", "flux2", "flux3", "moss_image", "krea2", "qwen_image", "qwen_image21", "z_image", "wan", "anima", "seedvr2_3b", "minimax_h3", "minimax_h3_image"]
-NOT_ALLOWED = ["ltxv", "ltxav", "minimax_music3", "yue2", "trellis2"]
+NOT_ALLOWED = ["ltxv", "ltxav", "minimax_music3", "yue2", "trellis2", "deepseek_ocr"]
 
 
 def all_in_one(name, prefix=PREFIX):

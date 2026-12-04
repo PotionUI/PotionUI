@@ -12,6 +12,7 @@
 	import Tooltip from './Tooltip.svelte';
 	import { placeholderTint } from '$lib/utils/placeholderTint';
 	import { resolveMeshFormat } from '$lib/components/workbench/renderers/meshUrl';
+	import { api } from '$lib/services/api/index';
 	import StarRating from './StarRating.svelte';
 	import { Badge, CopyButton, IconButton } from '$lib/components/ui';
 	import { historyStore } from '$lib/stores/history';
@@ -147,7 +148,13 @@
 		),
 		nsfwMode
 	);
-	$: mediaFiles = [...imageFiles, ...videoFiles, ...audioFiles, ...meshFiles];
+	$: vectorFiles = visibleMediaFiles(
+		(generation.files ?? []).filter(
+			(file) => file.is_final !== false && file.file_type?.toLowerCase() === 'vector'
+		),
+		nsfwMode
+	);
+	$: mediaFiles = [...imageFiles, ...videoFiles, ...audioFiles, ...meshFiles, ...vectorFiles];
 	$: liveSeen = liveTile && !liveTile.previewSuppressed ? liveTile : null;
 	$: liveShowsPicture = !!liveSeen && (!!liveSeen.clip || !!liveSeen.preview) && mediaFiles.length === 0;
 	$: liveProgress = liveTile?.progress ?? generation.progress;
@@ -178,6 +185,10 @@
 	$: isCurrentMediaVideo = currentMediaFile?.file_type?.toLowerCase() === 'video';
 	$: isCurrentMediaAudio = currentMediaFile?.file_type?.toLowerCase() === 'audio';
 	$: isCurrentMediaMesh = currentMediaFile?.file_type?.toLowerCase() === 'mesh';
+	$: isCurrentMediaVector = currentMediaFile?.file_type?.toLowerCase() === 'vector';
+	$: currentVectorUrl = isCurrentMediaVector
+		? api.getGenerationImageURL(generation.id, (currentMediaFile?.file_path ?? '').split('/').pop() ?? '')
+		: null;
 	$: currentMeshFormat = resolveMeshFormat(currentMediaFile).toUpperCase();
 	$: metaParts = [
 		currentMediaFile?.width && currentMediaFile?.height
@@ -473,6 +484,16 @@
 							<span class="font-mono text-2xs uppercase tracking-[0.07em] text-fg-subtle">{currentMeshFormat}</span>
 						</div>
 					{/if}
+				{:else if isCurrentMediaVector && currentVectorUrl}
+					<img
+						src={currentVectorUrl}
+						alt={label ? `SVG output of ${label}` : 'SVG output'}
+						class="w-full h-full object-contain bg-surface-2"
+						loading="lazy"
+						decoding="async"
+						draggable="false"
+						data-testid="generation-card-vector"
+					/>
 				{:else if isCurrentMediaAudio}
 					<!-- No waveform in the grid tile - a compact affordance (icon + duration)
 					     rather than embedding the full AudioPlayer, mirroring the mesh marker. -->
@@ -579,7 +600,7 @@
 				</div>
 			{/if}
 
-			{#if currentMediaFile?.label && !isCurrentMediaVideo && !isCurrentMediaAudio && !isCurrentMediaMesh}
+			{#if currentMediaFile?.label && !isCurrentMediaVideo && !isCurrentMediaAudio && !isCurrentMediaMesh && !isCurrentMediaVector}
 				<div class="absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[60%] flex" data-output-label>
 					<Tooltip text={currentMediaFile.label} position="bottom" wrapperClass="inline-flex items-center max-w-full min-w-0">
 						<Badge size="lg" class="max-w-full font-mono uppercase tracking-[0.07em] bg-black/70 text-white border-white/20">

@@ -14,6 +14,7 @@ const image = { url: '/img/0.png', originalUrl: '/img/0.png' };
 const video = { url: '/vid/0.mp4', originalUrl: '/vid/0.mp4', file_type: 'video' };
 const audio = { url: '/aud/0.wav', originalUrl: '/aud/0.wav', file_type: 'audio' as const };
 const mesh = { url: '/mesh/0.glb', originalUrl: '/mesh/0.glb', file_type: 'mesh' as const, mesh_format: 'glb' };
+const vector = { url: '/vec/0.svg', originalUrl: '/vec/0.svg', file_type: 'vector' as const, vector_format: 'svg' };
 
 describe('galleryTotal / galleryItemAt', () => {
 	it('addresses the images, videos, audios, meshes chain as one absolute index', () => {
@@ -29,6 +30,26 @@ describe('galleryTotal / galleryItemAt', () => {
 		expect(galleryItemAt(batches, 1)).toEqual({ item: video, kind: 'video', index: 1 });
 		expect(galleryItemAt(batches, 2)).toEqual({ item: audio, kind: 'audio', index: 2 });
 		expect(galleryItemAt(batches, 3)).toEqual({ item: mesh, kind: 'mesh', index: 3 });
+	});
+
+	it('puts vectors last in the chain, after meshes', () => {
+		const batches: WorkbenchBatches = {
+			images: [image],
+			videos: [video],
+			audios: [audio],
+			meshes: [mesh],
+			vectors: [vector]
+		};
+
+		expect(galleryTotal(batches)).toBe(5);
+		expect(galleryItemAt(batches, 4)).toEqual({ item: vector, kind: 'vector', index: 4 });
+		expect(galleryItemAt(batches, 5)).toBeNull();
+	});
+
+	it('reaches a vector item even when every earlier bucket is empty', () => {
+		const batches: WorkbenchBatches = { images: [], videos: [], audios: [], meshes: [], vectors: [vector] };
+		expect(galleryTotal(batches)).toBe(1);
+		expect(galleryItemAt(batches, 0)).toEqual({ item: vector, kind: 'vector', index: 0 });
 	});
 
 	it('reaches a mesh item even when the earlier buckets are empty', () => {
@@ -72,6 +93,16 @@ describe('entryFileType', () => {
 		expect(entryFileType(entry)).toBe('mesh');
 	});
 
+	it('reads an UPPERCASE VECTOR from the history API as vector', () => {
+		const entry = { item: { file_type: 'VECTOR' }, kind: 'image' as const, index: 0 };
+		expect(entryFileType(entry)).toBe('vector');
+	});
+
+	it('falls back to a vector bucket kind', () => {
+		const entry = { item: {}, kind: 'vector' as const, index: 0 };
+		expect(entryFileType(entry)).toBe('vector');
+	});
+
 	it('returns an empty string for a null entry', () => {
 		expect(entryFileType(null)).toBe('');
 	});
@@ -108,6 +139,40 @@ describe('workbenchActionsFor a mesh', () => {
 
 	it('is case-insensitive the same way the display gate is', () => {
 		expect(workbenchActionsFor('mesh')).toEqual(workbenchActionsFor('MESH'));
+	});
+});
+
+describe('workbenchActionsFor a vector', () => {
+	it('offers download and expand but never open-in-new-tab or the raster-only actions', () => {
+		expect(workbenchActionsFor('VECTOR')).toEqual({
+			canDownload: true,
+			canOpenInNewTab: false,
+			canExpand: true,
+			canCompare: false,
+			canZoom: false,
+			canCopyImage: false,
+			hasPixelMetadata: false
+		});
+	});
+
+	it('is case-insensitive', () => {
+		expect(workbenchActionsFor('vector')).toEqual(workbenchActionsFor('VECTOR'));
+	});
+
+	it('leaves open-in-new-tab on for every other built-in type', () => {
+		for (const kind of ['image', 'video', 'audio', 'mesh', '']) {
+			expect(workbenchActionsFor(kind).canOpenInNewTab).toBe(true);
+		}
+	});
+});
+
+describe('downloadExtensionFor a vector', () => {
+	it('keeps the svg suffix from the URL', () => {
+		expect(downloadExtensionFor('vector', { url: '/api/media/generations/g/0001_x.svg' })).toBe('svg');
+	});
+
+	it('falls back to svg when the URL has no suffix', () => {
+		expect(downloadExtensionFor('VECTOR', { url: '/api/media/generations/g/vector' })).toBe('svg');
 	});
 });
 

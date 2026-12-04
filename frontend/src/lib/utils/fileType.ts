@@ -9,7 +9,7 @@
  * and audio stopped rendering in the workbench.
  */
 
-export type MediaFileType = 'image' | 'video' | 'audio' | 'mesh';
+export type MediaFileType = 'image' | 'video' | 'audio' | 'mesh' | 'vector';
 
 /** Lowercased, trimmed `file_type`, or '' when there isn't one. */
 export function normalizeFileType(value: unknown): string {
@@ -35,4 +35,8 @@ export function isAudioFileType(value: unknown): boolean {
 
 export function isMeshFileType(value: unknown): boolean {
 	return isFileType(value, 'mesh');
+}
+
+export function isVectorFileType(value: unknown): boolean {
+	return isFileType(value, 'vector');
 }

@@ -21,6 +21,10 @@ export function isMeshFile(file: unknown): boolean {
 	return (file as StageFile | undefined)?.file_type?.toLowerCase?.() === 'mesh';
 }
 
+export function isVectorFile(file: unknown): boolean {
+	return (file as StageFile | undefined)?.file_type?.toLowerCase?.() === 'vector';
+}
+
 export function isAudioFile(file: unknown): boolean {
 	return (file as StageFile | undefined)?.file_type?.toLowerCase?.() === 'audio';
 }
@@ -50,6 +54,7 @@ export function audioTracksFor(file: StageFile | null | undefined, url: string):
 export function stageFormatLabel(file: StageFile): string {
 	if (isVideoFile(file)) return 'MP4';
 	if (isMeshFile(file)) return resolveMeshFormat(file as never).toUpperCase();
+	if (isVectorFile(file)) return 'SVG';
 	if (isAudioFile(file)) return resolveAudioFormat(file).toUpperCase();
 	return 'PNG';
 }

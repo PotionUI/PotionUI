@@ -28,12 +28,11 @@ from src.pipelines.outputs import (
 )
 from src.pipelines.pipes._shared.generation.config_specs import device_config_spec
 from src.pipelines.pipes._shared.imaging.flat_colors import (
+    MAX_SCALE,
     flat_palette,
     flatten,
     is_flat,
     snap_to_palette,
-    upscale,
-    upscale_factor,
 )
 from src.platform.filesystem.vector_formats import InvalidSvgError, crop_svg_view_box, probe_svg, sanitize_svg
 from src.platform.runtime.native.errors import SamplingCancelled
@@ -170,11 +169,13 @@ def partial_svg(text: str) -> Optional[str]:
 
 def prepare_small(image: Image.Image, canvas: int) -> Image.Image:
     flat = flatten(image)
-    if max(flat.size) >= canvas * SMALL_FRACTION:
+    longest = max(flat.size)
+    if longest >= canvas * SMALL_FRACTION:
         return image
-    factor = upscale_factor(*flat.size, target=canvas)
+    scale = min(float(MAX_SCALE), canvas / longest)
+    size = tuple(max(1, round(side * scale)) for side in flat.size)
     palette = flat_palette(flat)
-    enlarged = upscale(flat, factor)
+    enlarged = flat.resize(size, Image.Resampling.LANCZOS)
     if is_flat(flat, palette):
         return snap_to_palette(enlarged, palette)
     return enlarged
@@ -203,15 +204,17 @@ class LivePreview:
         self.wait = max(self.every, (self.last - now) / PREVIEW_SHARE)
 
     def show(self) -> None:
-        partial = partial_svg(self.tokenizer.decode(self.tokens))
-        if partial is None or partial == self.shown:
-            return
         try:
+            partial = partial_svg(self.tokenizer.decode(self.tokens))
+            if partial is None or partial == self.shown:
+                return
             svg = self.finish(partial)
-        except (InvalidSvgError, ValueError):
+            info = probe_svg(svg)
+        except Exception as exc:
+            if not isinstance(exc, ValueError):
+                logger.warning("Unlimited-SVG live preview skipped: %s", exc)
             return
         self.shown = partial
-        info = probe_svg(svg)
         self.emit(VectorGenerationOutput(svg=svg, temporary=True, width=info.width, height=info.height))
 
 

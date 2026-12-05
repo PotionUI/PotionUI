@@ -131,6 +131,19 @@ class TestVectorSavePath:
         assert metadata['file_record'] is None
         assert generation_repo.get_files(gen_id) == []
 
+    def test_temporary_svgs_are_removed_when_the_generation_ends(self, generation_id, settings, test_storage):
+        from src.features.generation.temp_source_tracker import temp_source_tracker
+
+        gen_id, user_id = generation_id
+        handler = VectorGenerationOutputHandler(gen_id, user_id, settings)
+
+        previews = [handler.handle(VectorGenerationOutput(svg=CLEAN_SVG, temporary=True)) for _ in range(3)]
+        kept = handler.handle(VectorGenerationOutput(svg=CLEAN_SVG, temporary=False))
+
+        assert temp_source_tracker.cleanup(gen_id) == 3
+        assert not any((test_storage / preview['saved_path']).exists() for preview in previews)
+        assert (test_storage / kept['saved_path']).exists()
+
     def test_two_final_svgs_do_not_overwrite_each_other(self, generation_id, settings, test_storage):
         gen_id, user_id = generation_id
         handler = VectorGenerationOutputHandler(gen_id, user_id, settings)

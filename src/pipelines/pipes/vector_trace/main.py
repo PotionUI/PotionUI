@@ -31,7 +31,7 @@ from src.pipelines.pipes._shared.imaging.flat_colors import (
     upscale,
     upscale_factor,
 )
-from src.platform.filesystem.vector_formats import InvalidSvgError, fit_svg, probe_svg, sanitize_svg
+from src.platform.filesystem.vector_formats import MAX_SVG_BYTES, InvalidSvgError, fit_svg, probe_svg, sanitize_svg
 from src.platform.runtime.native.errors import SamplingCancelled
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,12 @@ logger = logging.getLogger(__name__)
 TARGET_SIDE = 1024
 MAX_COLORS = 64
 CURVES = ("spline", "polygon")
+SIMPLER_PASSES = 3
+SPECKLE_GROWTH = 4
+
+
+class TooDetailedError(ValueError):
+    pass
 
 
 def prepare(image: Image.Image, colors: int, target: int = TARGET_SIDE) -> Tuple[Image.Image, List[Color], int]:
@@ -48,8 +54,8 @@ def prepare(image: Image.Image, colors: int, target: int = TARGET_SIDE) -> Tuple
     return snap_to_palette(upscale(flat, scale), palette), palette, scale
 
 
-def trace_svg(image: Image.Image, colors: int = 16, curves: str = "spline", speckle: int = 4,
-              corner_threshold: int = 60) -> Tuple[str, List[Color]]:
+def trace_once(image: Image.Image, colors: int, curves: str, speckle: int,
+               corner_threshold: int) -> Tuple[str, List[Color], int]:
     import vtracer
 
     prepared, palette, scale = prepare(image, colors)
@@ -61,8 +67,28 @@ def trace_svg(image: Image.Image, colors: int = 16, curves: str = "spline", spec
         corner_threshold=corner_threshold, length_threshold=4.0, max_iterations=10, splice_threshold=45,
         path_precision=2,
     )
-    width, height = prepared.width // scale, prepared.height // scale
-    return fit_svg(sanitize_svg(svg), float(width), float(height)), palette
+    return svg, palette, scale
+
+
+def trace_svg(image: Image.Image, colors: int = 16, curves: str = "spline", speckle: int = 4,
+              corner_threshold: int = 60, is_cancelled: Optional[Callable[[], bool]] = None,
+              limit: Optional[int] = None) -> Tuple[str, List[Color]]:
+    limit = MAX_SVG_BYTES if limit is None else limit
+    width, height = flatten(image).size
+    for simpler in range(SIMPLER_PASSES + 1):
+        if simpler and is_cancelled is not None and is_cancelled():
+            raise SamplingCancelled()
+        coarser = max(1, speckle) * SPECKLE_GROWTH ** simpler if simpler else speckle
+        svg, palette, _ = trace_once(image, max(2, colors >> simpler), curves, coarser, corner_threshold)
+        if len(svg.encode("utf-8")) <= limit:
+            if simpler:
+                logger.info("vector_trace: the image was too detailed, kept %d colors after %d simpler pass(es)",
+                            len(palette), simpler)
+            return fit_svg(sanitize_svg(svg), float(width), float(height)), palette
+    raise TooDetailedError(
+        f"the image is too detailed to trace into an SVG under {limit // (1024 * 1024)} MiB, even with "
+        f"{max(2, colors >> SIMPLER_PASSES)} colors; it is likely a photo, which Image to SVG handles better"
+    )
 
 
 class VectorTracePipe(BasePipe):
@@ -121,7 +147,9 @@ class VectorTracePipe(BasePipe):
             ))
             started = time.perf_counter()
             try:
-                svg, palette = trace_svg(image, colors, curves, speckle, corner)
+                svg, palette = trace_svg(image, colors, curves, speckle, corner, is_cancelled)
+            except TooDetailedError as exc:
+                raise ValueError(f"vector_trace: image {index + 1} cannot be traced: {exc}") from exc
             except InvalidSvgError as exc:
                 raise ValueError(f"vector_trace: image {index + 1} produced an SVG that cannot be kept: {exc}") from exc
             logger.info("vector_trace image %d: %d colors, %d bytes in %.0f ms",

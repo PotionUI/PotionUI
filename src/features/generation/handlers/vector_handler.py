@@ -7,6 +7,7 @@ from src.features.generation.handlers.base_handler import BaseGenerationOutputHa
 from src.features.generation.output_types import OutputTypeSpec, SerializeContext, output_type_registry
 from src.features.generation.records import File
 from src.features.generation.repository import generation_repo
+from src.features.generation.temp_source_tracker import temp_source_tracker
 from src.platform.filesystem.vector_formats import MAX_SVG_DIMENSION, InvalidSvgError, vector_format_registry
 
 logger = logging.getLogger(__name__)
@@ -125,6 +126,8 @@ class VectorGenerationOutputHandler(BaseGenerationOutputHandler):
             )
 
             if full_path and file_metadata:
+                if output.temporary:
+                    temp_source_tracker.register_storage_tmp(self.generation_id, full_path, file_service.tmp_dir)
                 return file_metadata['file_path']
 
             logger.error("Failed to save SVG file")

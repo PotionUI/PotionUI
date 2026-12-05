@@ -8,7 +8,8 @@ from PIL import Image, ImageDraw
 
 from src.pipelines.contracts import IOType, PipeInput
 from src.pipelines.outputs import GalleryGenerationOutput
-from src.pipelines.pipes.vector_trace.main import VectorTracePipe, trace_svg
+from src.pipelines.pipes.vector_trace import main as trace_main
+from src.pipelines.pipes.vector_trace.main import TooDetailedError, VectorTracePipe, trace_svg
 from src.platform.filesystem.vector_formats import probe_svg
 from src.platform.runtime.native.errors import SamplingCancelled
 
@@ -83,3 +84,53 @@ def test_no_image_is_refused():
 def test_cancellation_stops_before_tracing():
     with pytest.raises(SamplingCancelled):
         _run([_logo()], is_cancelled=lambda: True)
+
+
+def _calls(monkeypatch):
+    original = trace_main.trace_once
+    seen = []
+
+    def spy(image, colors, curves, speckle, corner_threshold):
+        seen.append((colors, speckle))
+        return original(image, colors, curves, speckle, corner_threshold)
+
+    monkeypatch.setattr(trace_main, "trace_once", spy)
+    return seen
+
+
+def _dotted(size=(1024, 1024)) -> Image.Image:
+    image = Image.new("RGB", size, (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((100, 100, 500, 500), fill=(0, 0, 0))
+    for x in range(8, size[0], 16):
+        for y in range(8, size[1], 16):
+            draw.rectangle((x, y, x + 2, y + 2), fill=(0, 0, 0))
+    return image
+
+
+def test_a_drawing_over_the_size_limit_is_traced_again_with_fewer_colors_and_larger_speckles(monkeypatch):
+    seen = _calls(monkeypatch)
+    full, _ = trace_svg(_dotted(), colors=16, speckle=0)
+    del seen[:]
+    limit = len(full.encode("utf-8")) // 2
+    svg, _ = trace_svg(_dotted(), colors=16, speckle=0, limit=limit)
+    assert seen == [(16, 0), (8, 4)]
+    assert len(svg.encode("utf-8")) <= limit
+    assert (probe_svg(svg).width, probe_svg(svg).height) == (1024, 1024)
+
+
+def test_a_drawing_that_never_fits_is_refused_with_advice(monkeypatch):
+    seen = _calls(monkeypatch)
+    with pytest.raises(TooDetailedError, match="too detailed"):
+        trace_svg(_logo(), colors=16, speckle=2, limit=10)
+    assert seen == [(16, 2), (8, 8), (4, 32), (2, 128)]
+    monkeypatch.setattr(trace_main, "MAX_SVG_BYTES", 10)
+    with pytest.raises(ValueError, match="image 1 cannot be traced"):
+        _run([_logo()])
+
+
+def test_cancellation_stops_between_simpler_passes(monkeypatch):
+    seen = _calls(monkeypatch)
+    with pytest.raises(SamplingCancelled):
+        trace_svg(_logo(), limit=10, is_cancelled=lambda: True)
+    assert len(seen) == 1

@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from typing import List, Sequence, Tuple
 
+import numpy as np
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 Color = Tuple[int, int, int]
@@ -32,14 +33,6 @@ def upscale_factor(width: int, height: int, target: int) -> int:
 
 def _distance(a: Sequence[float], b: Sequence[float]) -> float:
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
-
-
-def _segment_distance(point: Color, start: Color, end: Color) -> float:
-    direction = [e - s for s, e in zip(start, end)]
-    offset = [p - s for s, p in zip(start, point)]
-    length = sum(v * v for v in direction) or 1
-    t = max(0.0, min(1.0, sum(d * o for d, o in zip(direction, offset)) / length))
-    return _distance(point, [s + t * d for s, d in zip(start, direction)])
 
 
 def _sample(image: Image.Image) -> Image.Image:
@@ -78,18 +71,25 @@ def flat_palette(image: Image.Image, most: int = 16) -> List[Color]:
 
 
 def flat_share(image: Image.Image, colors: Sequence[Color]) -> float:
-    sample = _sample(image)
-    pixels = sample.getcolors(sample.width * sample.height) or []
-    total = sample.width * sample.height
-    near = 0
-    for count, color in pixels:
-        nearest = min(_distance(color, other) for other in colors)
-        if nearest <= FLAT_TOLERANCE or any(
-            _segment_distance(color, first, second) <= FLAT_TOLERANCE / 2
-            for i, first in enumerate(colors) for second in colors[i + 1:]
-        ):
-            near += count
-    return near / total if total else 0.0
+    pixels = np.asarray(_sample(image), dtype=np.uint32).reshape(-1, 3)
+    if not len(pixels) or not len(colors):
+        return 0.0
+    packed, counts = np.unique((pixels[:, 0] << 16) | (pixels[:, 1] << 8) | pixels[:, 2], return_counts=True)
+    unique = np.stack(((packed >> 16) & 255, (packed >> 8) & 255, packed & 255), axis=1).astype(np.float32)
+    palette = np.asarray(colors, dtype=np.float32)
+    near = np.zeros(len(unique), dtype=bool)
+    for color in palette:
+        near |= np.linalg.norm(unique - color, axis=1) <= FLAT_TOLERANCE
+    for i, start in enumerate(palette):
+        for end in palette[i + 1:]:
+            left = np.flatnonzero(~near)
+            if not len(left):
+                break
+            direction = end - start
+            offset = unique[left] - start
+            t = np.clip(offset @ direction / (float(direction @ direction) or 1.0), 0.0, 1.0)
+            near[left] = np.linalg.norm(offset - t[:, None] * direction, axis=1) <= FLAT_TOLERANCE / 2
+    return float(counts[near].sum() / counts.sum())
 
 
 def is_flat(image: Image.Image, colors: Sequence[Color]) -> bool:

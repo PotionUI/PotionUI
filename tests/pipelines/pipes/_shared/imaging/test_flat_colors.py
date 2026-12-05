@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import time
+
 from PIL import Image, ImageDraw, ImageFilter
 
 from src.pipelines.pipes._shared.imaging.flat_colors import (
     MAX_SCALE,
     flat_palette,
+    flat_share,
     flatten,
     is_flat,
     snap_to_palette,
@@ -79,3 +82,19 @@ def test_the_upscale_factor_reaches_the_target_within_bounds():
     assert upscale_factor(8, 8, 1024) == MAX_SCALE
     assert upscale(Image.new("RGB", (3, 2)), 4).size == (12, 8)
     assert upscale(Image.new("RGB", (3, 2)), 1).size == (3, 2)
+
+
+def test_judging_a_photo_stays_fast():
+    photo = Image.effect_noise((256, 256), 64).convert("RGB")
+    photo.putdata([(r, (r * 7 + i) % 256, (i * 13) % 256) for i, (r, _, _) in enumerate(photo.getdata())])
+    palette = flat_palette(photo)
+    started = time.perf_counter()
+    share = flat_share(photo, palette)
+    assert time.perf_counter() - started < 2.0
+    assert share < 0.97
+
+
+def test_the_flat_share_counts_palette_colors_and_the_blends_between_them():
+    image = Image.new("RGB", (10, 1))
+    image.putdata([(0, 0, 0)] * 4 + [(255, 255, 255)] * 3 + [(128, 128, 128)] * 2 + [(255, 0, 0)])
+    assert flat_share(image, [(0, 0, 0), (255, 255, 255)]) == 0.9

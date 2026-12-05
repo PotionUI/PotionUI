@@ -440,6 +440,17 @@ def test_a_preview_the_sanitizer_refuses_is_skipped():
     assert shown == []
 
 
+def test_a_preview_that_breaks_never_stops_the_drawing():
+    def explode(svg):
+        raise RuntimeError("boom")
+
+    shown = []
+    preview = LivePreview(_GrowingTokenizer([OPEN, "<rect/>"]), explode, shown.append, every=0.0)
+    preview(0)
+    preview(1)
+    assert shown == []
+
+
 def test_the_generator_streams_temporary_previews_before_the_kept_svg(monkeypatch):
     monkeypatch.setattr(generator_main, "PREVIEW_SECONDS", 0.0)
     text = OPEN + '<rect width="1024" height="1024" fill="#fff" onclick="x()"/><circle r="9"/></svg>'
@@ -478,6 +489,12 @@ def test_a_small_photo_is_enlarged_without_snapping():
     assert len(prepared.getcolors(1 << 22)) > 16
 
 
+def test_a_small_image_is_enlarged_to_the_canvas_and_not_past_it():
+    prepared = prepare_small(_flat_logo((600, 300)), 2048)
+    assert prepared.size == (2048, 1024)
+    assert {color for _, color in prepared.getcolors(1 << 22)} <= {(0, 0, 0), (255, 255, 255)}
+
+
 def test_a_large_image_is_left_alone():
     image = Image.new("RGB", (1500, 200))
     assert prepare_small(image, 2048) is image
@@ -495,5 +512,5 @@ def test_preparing_small_images_is_optional_and_keeps_the_crop(monkeypatch, enab
 
     monkeypatch.setattr(generator_main, "prepare_small", spy)
     result, _ = _run(_bundle(), [_flat_logo((20, 10))], {"prepare_small": enabled, "live_preview": False})
-    assert seen == ([((20, 10), (80, 40), 64)] if enabled else [])
+    assert seen == ([((20, 10), (64, 32), 64)] if enabled else [])
     assert 'viewBox="0 256 1024 512"' in result.output["vector"][0]

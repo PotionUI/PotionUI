@@ -80,6 +80,10 @@ to about 1024 px, snaps every pixel to that palette and traces the result with
 image's size, with the traced drawing in its viewBox. A 267 x 189 two-color emblem traces in about
 150 ms on a CPU.
 
+An image too detailed for the 2 MiB an SVG may weigh, such as a noisy scan, is traced again with half
+the colors and four times the speckle size, up to three times. If it still does not fit, the mode
+stops and says so: that image is a photo, and Image to SVG is the mode for it.
+
 | Field | Default | What it does |
 |---|---|---|
 | Image | required | The image to trace; transparency is flattened onto white. |

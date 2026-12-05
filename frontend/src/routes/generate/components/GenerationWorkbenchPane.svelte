@@ -34,7 +34,8 @@
 			images: generation.batchImages,
 			videos: generation.batchVideos,
 			audios: generation.batchAudios,
-			meshes: generation.batchMeshes
+			meshes: generation.batchMeshes,
+			vectors: generation.batchVectors
 		} as WorkbenchBatches) > 0 ||
 		!!(current?.current_image || current?.current_video || current?.current_audio || current?.preview_clip);
 </script>
@@ -55,6 +56,7 @@
 	batchVideos={tab.generation.batchVideos}
 	batchAudios={tab.generation.batchAudios}
 	batchMeshes={tab.generation.batchMeshes}
+	batchVectors={tab.generation.batchVectors}
 	workbenchMaxHeight={tab.workbenchMaxHeight || '600'}
 	{emptyLayout}
 	{stageTop}

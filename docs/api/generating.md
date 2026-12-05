@@ -278,7 +278,7 @@ When the status is `completed`, `GET /api/generations/history/{generation_id}` (
 | Field | Meaning |
 | --- | --- |
 | `id` | The file id used to download it. |
-| `file_type` | `IMAGE`, `VIDEO` and so on. |
+| `file_type` | `IMAGE`, `VIDEO`, `AUDIO`, `MESH` or `VECTOR`. |
 | `mime_type` | For example `image/png`. |
 | `file_size` | Bytes. |
 | `width`, `height` | Pixels, for images and video. |

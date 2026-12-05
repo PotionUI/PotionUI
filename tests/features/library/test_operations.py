@@ -378,6 +378,15 @@ class TestCopyFromGeneration(LibraryTestBase):
         with self.assertRaises(ValueError):
             operations.copy_generation_file(self.collaborators, "does-not-exist", self.user_id)
 
+    def test_copy_of_an_active_content_file_is_refused(self):
+        for suffix in (".svg", ".html", ".pdf"):
+            _, file_record, _ = self._generated_file(content=b"<svg onload=alert(1)>", suffix=suffix)
+
+            with self.assertRaises(ValueError):
+                operations.copy_generation_file(self.collaborators, file_record.id, self.user_id)
+
+        self.assertEqual(operations.list_items(self.collaborators, self.user_id).total, 0)
+
     def test_copy_rejects_a_file_type_the_library_does_not_hold(self):
         _, file_record, _ = self._generated_file()
         with self.db.get_cursor() as cursor:

@@ -44,6 +44,7 @@ from src.pipelines.pipes.interpolator.rife.cadence import (
     slot,
     source_per_output,
 )
+from src.platform.filesystem.active_content import ACTIVE_CONTENT_EXTENSIONS
 from src.platform.filesystem import audio_formats, visual_formats
 from src.platform.filesystem.mesh_formats import mesh_format_registry
 from src.platform.filesystem.storage_driver import local_copy, validate_key
@@ -266,7 +267,7 @@ def copy_media_file(user, ref: Union[HistoryMediaRef, LibraryMediaRef], target: 
 
 def upload_formats() -> Dict[str, List[str]]:
     return {
-        "image": sorted(visual_formats.IMAGE_EXTENSIONS),
+        "image": sorted(visual_formats.IMAGE_EXTENSIONS - ACTIVE_CONTENT_EXTENSIONS),
         "video": sorted(visual_formats.VIDEO_EXTENSIONS),
         "audio": sorted(audio_formats.AUDIO_EXTENSIONS),
         "model": sorted(mesh_format_registry.extensions()),

@@ -17,6 +17,7 @@ from src.features.inspirations.storage import inspiration_media_key
 from src.features.inspirations.technique import derive_technique
 from src.features.presets.form_overrides import mode_field_inventory
 from src.platform.filesystem.storage_driver import StorageKeyError
+from src.platform.filesystem.active_content import has_active_extension
 from src.platform.util.ids import generate_ulid
 
 if TYPE_CHECKING:
@@ -98,6 +99,8 @@ def publish(
         media_type = _FILE_TYPE_TO_MEDIA_TYPE.get((file_record.file_type or "").upper())
         if not media_type:
             raise InvalidInputError("invalid_request", f"Cannot publish a {file_record.file_type} file")
+        if has_active_extension(filename):
+            raise InvalidInputError("invalid_request", "Scripted or markup files such as SVG, HTML, XML and PDF cannot be published")
 
         source = Path(collaborators.file_store.get_full_path(file_record.file_path))
         if not collaborators.file_resolver.validate_path_security(source, storage_root):

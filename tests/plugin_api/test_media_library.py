@@ -589,6 +589,19 @@ async def test_an_extension_the_formats_do_not_list_is_unsupported(world, tmp_pa
     assert extension not in {listed for kind in upload_formats().values() for listed in kind}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extension", [".svg", ".html"])
+async def test_active_content_is_refused_and_not_listed(world, tmp_path, extension):
+    path = tmp_path / f"made{extension}"
+    path.write_bytes(b"<svg onload=alert(1)></svg>")
+
+    with pytest.raises(MediaRefError) as refused:
+        await save_user_media(world.owner, path)
+
+    assert refused.value.code in {"upload_rejected", "unsupported_media"}
+    assert extension not in {listed for kind in upload_formats().values() for listed in kind}
+
+
 def test_the_media_names_import_from_the_root_and_the_media_module():
     for name in ("extract_frame", "save_user_media", "StoredMedia", "media_local_path", "copy_media_file", "upload_formats"):
         assert name in media.__all__ and name in root.__all__

@@ -42,6 +42,7 @@ from src.features.generation.thumbnail_profile import (
     load_thumbnail_profile,
     profile_hash,
 )
+from src.platform.filesystem.active_content import is_active_content
 from src.platform.filesystem.file_store import FileStore
 from src.platform.filesystem.storage_driver import (
     FileStorageDriver,
@@ -512,6 +513,8 @@ class MediaStore:
         # Validate content type
         if not self.media_types.is_valid_media_type(content_type):
             raise ValueError("Only image, video, and audio files are allowed")
+        if is_active_content(filename, content_type, file_data):
+            raise ValueError("Scripted or markup files such as SVG, HTML, XML and PDF are not allowed")
 
         # Execute before_upload hook
         run_veto_hook(self.plugins,

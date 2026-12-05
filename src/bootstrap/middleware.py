@@ -78,6 +78,69 @@ class CompressibleGZipMiddleware:
         await self.app(scope, receive, send)
 
 
+_API_PREFIX = "/api/"
+_MEDIA_PREFIX = "/api/media/"
+_GENERATION_MEDIA_PREFIX = "/api/media/generations/"
+_ACTIVE_CSP = "sandbox; default-src 'none'"
+_SCRIPTED_TYPES = frozenset({
+    "application/javascript",
+    "application/x-javascript",
+    "application/ecmascript",
+    "text/javascript",
+    "text/ecmascript",
+    "application/pdf",
+})
+_MARKUP_TYPES = frozenset({"text/html", "image/svg+xml"})
+
+
+def _response_media_type(headers: MutableHeaders) -> str:
+    return headers.get("content-type", "").split(";", 1)[0].strip().lower()
+
+
+def _is_markup_type(media_type: str) -> bool:
+    return media_type in _MARKUP_TYPES or media_type.endswith("+xml") or media_type in ("text/xml", "application/xml")
+
+
+def _as_attachment(headers: MutableHeaders) -> None:
+    existing = headers.get("content-disposition", "").strip()
+    if not existing:
+        headers["content-disposition"] = "attachment"
+    elif not existing.lower().startswith("attachment"):
+        _, _, rest = existing.partition(";")
+        headers["content-disposition"] = f"attachment;{rest}" if rest else "attachment"
+
+
+class ResponseHardeningMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope["path"] if scope["type"] == "http" else ""
+        if not path.startswith(_API_PREFIX):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_hardened(message):
+            if message["type"] == "http.response.start":
+                self._harden(path, MutableHeaders(scope=message))
+            await send(message)
+
+        await self.app(scope, receive, send_hardened)
+
+    @staticmethod
+    def _harden(path: str, headers: MutableHeaders) -> None:
+        headers["x-content-type-options"] = "nosniff"
+        in_media = path.startswith(_MEDIA_PREFIX)
+        media_type = _response_media_type(headers)
+        active = _is_markup_type(media_type) or (in_media and media_type in _SCRIPTED_TYPES)
+        if not active:
+            return
+        _as_attachment(headers)
+        headers["content-security-policy"] = _ACTIVE_CSP
+        if path.startswith(_GENERATION_MEDIA_PREFIX):
+            headers["cache-control"] = "no-store"
+
+
 REFRESHED_TOKEN_HEADER = "X-Refreshed-Token"
 
 
@@ -242,6 +305,7 @@ def register_middleware(app: FastAPI) -> None:
     """Add the middleware stack to `app`, preserving the original order."""
     # Add middleware for better performance and concurrency
     app.add_middleware(CompressibleGZipMiddleware, minimum_size=1000)
+    app.add_middleware(ResponseHardeningMiddleware)
 
     # Add CORS middleware for frontend
     _default_origins = ["http://localhost:3005", "http://127.0.0.1:3005", "http://localhost:26731", "http://127.0.0.1:26731"]

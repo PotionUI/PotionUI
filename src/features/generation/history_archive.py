@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Any, Tuple, TYPE_CHECKING
 from PIL import Image
 
 from src.features.media.media_types import MediaTypeResolver, sniff_media_extension
+from src.platform.filesystem.active_content import is_active_content
 from src.features.generation.exceptions import (
     GenerationNotFoundException,
     GenerationDeleteFailedException,
@@ -1162,6 +1163,10 @@ class GenerationHistoryArchive:
 
             # Read file content
             content = await upload_file.read()
+
+            if is_active_content(upload_file.filename, upload_file.content_type, content):
+                logger.warning(f"Skipping active-content file: {upload_file.filename} (type: {upload_file.content_type})")
+                continue
 
             # Process the file
             file_record = self._process_uploaded_file(

@@ -8,11 +8,12 @@ about that machinery; a mocked repository would only assert its own
 configuration.
 """
 
+import dataclasses
 import json
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tests.fixtures.persistence_base import PersistenceTestBase
 from src.features.fields.builtin import register_builtin_fields
@@ -23,6 +24,7 @@ from src.features.generation.repository import GenerationRepository
 from src.features.inspirations import operations
 from src.features.inspirations.collaborators import InspirationCollaborators
 from src.features.inspirations.repository import InspirationRepository
+from src.features.inspirations.storage import inspiration_media_key
 from src.features.media.file_resolver import FilePathResolver
 from src.features.media.upload_repository import UploadRepository
 from src.features.notifications import operations as notification_operations
@@ -287,6 +289,12 @@ class TestPublish(InspirationTestBase):
         with self.assertRaises(ValueError):
             operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "   ")
 
+    def test_publish_refuses_an_active_content_file(self):
+        generation_id, file_record, source = self._generated_file(content=b"<svg onload=alert(1)>", suffix=".svg")
+
+        with self.assertRaises(ValueError):
+            operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Active")
+
     def test_publish_requires_at_least_one_filename(self):
         generation_id, file_record, source = self._generated_file()
 
@@ -476,6 +484,20 @@ class TestSaveToLibrary(InspirationTestBase):
         self.assertTrue(copied.exists())
         self.assertEqual(copied.read_bytes(), b"generated-pixels")
         self.assertTrue(self.inspiration_repository.get_by_id(insp.id, viewer_id=self.other_user_id).saved_by_me)
+
+    def test_save_to_library_skips_an_active_content_file(self):
+        generation_id, file_record, source = self._generated_file()
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Mine")
+        stored = Path(self.file_store.get_full_path(inspiration_media_key(insp.id, "evil.svg")))
+        stored.parent.mkdir(parents=True, exist_ok=True)
+        stored.write_bytes(b"<svg onload=alert(1)>")
+        poisoned = dataclasses.replace(insp, media=[{**insp.media[0], "filename": "evil.svg"}])
+
+        with patch.object(self.collaborators.repository, "get_by_id", return_value=poisoned):
+            with self.assertRaises(ValueError):
+                operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
+
+        self.assertEqual(self.upload_repo.list_for_user(self.other_user_id), [])
 
     def test_unsave_keeps_library_copies(self):
         generation_id, file_record, source = self._generated_file()

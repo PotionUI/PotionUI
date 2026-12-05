@@ -8,6 +8,7 @@ from src.features.inspirations.collaborators import InspirationCollaborators
 from src.features.inspirations.storage import inspiration_media_key
 from src.features.media.records import Upload
 from src.platform.filesystem.storage_driver import uploads_key
+from src.platform.filesystem.active_content import has_active_extension
 from src.platform.plugins.limit_kinds import AdmissionRequest
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,9 @@ def save_to_library(collaborators: InspirationCollaborators, inspiration_id: str
         ))
     copied = 0
     for entry in insp.media:
+        if has_active_extension(entry.get("filename")):
+            logger.warning(f"Refused library copy of active-content inspiration file: {entry.get('filename')!r}")
+            continue
         source = Path(collaborators.file_store.get_full_path(inspiration_media_key(inspiration_id, entry["filename"])))
         if not collaborators.file_resolver.validate_path_security(source, storage_root):
             logger.warning(f"Refused library copy of out-of-tree inspiration file: {entry.get('filename')!r}")

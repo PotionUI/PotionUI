@@ -10,6 +10,7 @@ from src.features.library.dto import LibraryItem
 from src.features.library.mappers import upload_key, upload_to_item
 from src.features.library.operations.guards import get_owned_or_raise
 from src.features.media.records import Upload
+from src.platform.filesystem.active_content import has_active_extension
 from src.platform.plugins.limit_kinds import AdmissionRequest
 from src.platform.util.video_stream import audio_presence
 
@@ -66,6 +67,8 @@ def copy_generation_file(collaborators: LibraryCollaborators, file_id: str, user
     media_type = _FILE_TYPE_TO_MEDIA_TYPE.get((file_record.file_type or "").upper())
     if not media_type:
         raise ValueError(f"Cannot add a {file_record.file_type} file to the library")
+    if has_active_extension(file_record.file_path):
+        raise ValueError("Scripted or markup files such as SVG, HTML, XML and PDF cannot be added to the library")
 
     source = Path(collaborators.file_store.get_full_path(file_record.file_path))
     storage_root = Path(collaborators.file_store.base_storage_dir)

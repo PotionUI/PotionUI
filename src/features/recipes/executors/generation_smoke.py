@@ -274,9 +274,13 @@ class GenerationSmokeExecutor:
             ImageGenerationOutput,
             MeshGenerationOutput,
             ProgressGenerationOutput,
+            VectorGenerationOutput,
             VideoGenerationOutput,
         )
-        final_media = (ImageGenerationOutput, VideoGenerationOutput, AudioGenerationOutput, MeshGenerationOutput)
+        final_media = (
+            ImageGenerationOutput, VideoGenerationOutput, AudioGenerationOutput, MeshGenerationOutput,
+            VectorGenerationOutput,
+        )
 
         output_count = 0
         error_box: Dict[str, Any] = {}
@@ -298,7 +302,7 @@ class GenerationSmokeExecutor:
             elif isinstance(output, GalleryGenerationOutput):
                 output_count += len(output.images)
                 output_count += sum(
-                    1 for item in (*output.videos, *output.audios)
+                    1 for item in (*output.videos, *output.audios, *output.vectors)
                     if not getattr(item, "temporary", False)
                 )
             elif isinstance(output, ErrorGenerationOutput):

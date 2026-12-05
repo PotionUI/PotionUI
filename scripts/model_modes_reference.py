@@ -33,6 +33,7 @@ PAGE_PRESETS: Dict[str, List[str]] = {
     "qwen_image_21.md": ["QwenImage-2.1"],
     "sdxl.md": ["SDXL"],
     "seedvr2.md": ["SeedVR2"],
+    "unlimited_svg.md": ["UnlimitedSVG"],
     "wan.md": ["Wan"],
     "yue2.md": ["YuE2"],
     "z_image.md": ["ZImage"],

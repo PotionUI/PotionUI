@@ -2121,7 +2121,7 @@ class GenerationOrchestrator:
         if handler_metadata is None:
             return None
         if isinstance(output, GalleryGenerationOutput):
-            for key in ('processed_images', 'processed_videos', 'processed_audios', 'processed_meshes'):
+            for key in ('processed_images', 'processed_videos', 'processed_audios', 'processed_meshes', 'processed_vectors'):
                 for item in handler_metadata.get(key) or ():
                     error = GenerationOrchestrator._item_save_error(item.get('temporary', True), item)
                     if error:

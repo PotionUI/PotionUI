@@ -206,6 +206,79 @@ EXPECTED_FAMILY: dict[str, tuple[str, str | None]] = {
 }
 
 
+def _deepseek_ocr_shapes() -> dict[str, tuple[int, ...]]:
+    shapes: dict[str, tuple[int, ...]] = {}
+    sam = "model.sam_model."
+    shapes[sam + "patch_embed.proj.weight"] = (32, 3, 4, 4)
+    shapes[sam + "patch_embed.proj.bias"] = (32,)
+    shapes[sam + "pos_embed"] = (1, 8, 8, 32)
+    for index in range(4):
+        block = f"{sam}blocks.{index}."
+        rel = 15 if index in (1, 3) else 5
+        shapes.update({
+            block + "norm1.weight": (32,), block + "norm1.bias": (32,),
+            block + "attn.qkv.weight": (96, 32), block + "attn.qkv.bias": (96,),
+            block + "attn.proj.weight": (32, 32), block + "attn.proj.bias": (32,),
+            block + "attn.rel_pos_h": (rel, 16), block + "attn.rel_pos_w": (rel, 16),
+            block + "norm2.weight": (32,), block + "norm2.bias": (32,),
+            block + "mlp.lin1.weight": (48, 32), block + "mlp.lin1.bias": (48,),
+            block + "mlp.lin2.weight": (32, 48), block + "mlp.lin2.bias": (32,),
+        })
+    shapes.update({
+        sam + "neck.0.weight": (16, 32, 1, 1), sam + "neck.1.weight": (16,), sam + "neck.1.bias": (16,),
+        sam + "neck.2.weight": (16, 16, 3, 3), sam + "neck.3.weight": (16,), sam + "neck.3.bias": (16,),
+        sam + "net_2.weight": (64, 16, 3, 3), sam + "net_3.weight": (128, 64, 3, 3),
+    })
+    clip = "model.vision_model."
+    shapes.update({
+        clip + "embeddings.class_embedding": (128,),
+        clip + "embeddings.patch_embedding.weight": (128, 3, 14, 14),
+        clip + "embeddings.position_embedding.weight": (5, 128),
+        clip + "pre_layrnorm.weight": (128,), clip + "pre_layrnorm.bias": (128,),
+    })
+    for index in range(2):
+        layer = f"{clip}transformer.layers.{index}."
+        shapes.update({
+            layer + "layer_norm1.weight": (128,), layer + "layer_norm1.bias": (128,),
+            layer + "layer_norm2.weight": (128,), layer + "layer_norm2.bias": (128,),
+            layer + "self_attn.qkv_proj.weight": (384, 128), layer + "self_attn.qkv_proj.bias": (384,),
+            layer + "self_attn.out_proj.weight": (128, 128), layer + "self_attn.out_proj.bias": (128,),
+            layer + "mlp.fc1.weight": (96, 128), layer + "mlp.fc1.bias": (96,),
+            layer + "mlp.fc2.weight": (128, 96), layer + "mlp.fc2.bias": (128,),
+        })
+    shapes.update({
+        "model.projector.layers.weight": (256, 256), "model.projector.layers.bias": (256,),
+        "model.image_newline": (256,), "model.view_seperator": (256,),
+        "model.embed_tokens.weight": (96, 256), "model.norm.weight": (256,), "lm_head.weight": (96, 256),
+    })
+    for index in range(3):
+        layer = f"model.layers.{index}."
+        shapes.update({
+            layer + "input_layernorm.weight": (256,), layer + "post_attention_layernorm.weight": (256,),
+            layer + "self_attn.q_proj.weight": (256, 256), layer + "self_attn.k_proj.weight": (256, 256),
+            layer + "self_attn.v_proj.weight": (256, 256), layer + "self_attn.o_proj.weight": (256, 256),
+        })
+        if index == 0:
+            shapes.update({
+                layer + "mlp.gate_proj.weight": (80, 256), layer + "mlp.up_proj.weight": (80, 256),
+                layer + "mlp.down_proj.weight": (256, 80),
+            })
+            continue
+        shapes[layer + "mlp.gate.weight"] = (6, 256)
+        for expert in [f"experts.{e}." for e in range(6)] + ["shared_experts."]:
+            shapes.update({
+                f"{layer}mlp.{expert}gate_proj.weight": (24, 256), f"{layer}mlp.{expert}up_proj.weight": (24, 256),
+                f"{layer}mlp.{expert}down_proj.weight": (256, 24),
+            })
+    return shapes
+
+
+DEEPSEEK_OCR_SHAPES = _deepseek_ocr_shapes()
+FAMILY_KEYS["deepseek_ocr"] = tuple(DEEPSEEK_OCR_SHAPES)
+FAMILY_OVERRIDES["deepseek_ocr"] = DEEPSEEK_OCR_SHAPES
+EXPECTED_FAMILY["deepseek_ocr"] = ("deepseek_ocr", None)
+
+
 def family_shapes(name: str, **overrides: tuple[int, ...]) -> dict[str, tuple[int, ...]]:
     shapes = {key: DEFAULT_SHAPE for key in FAMILY_KEYS[name]}
     shapes.update(FAMILY_OVERRIDES.get(name, {}))

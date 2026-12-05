@@ -1,0 +1,43 @@
+fields:
+  - type: "section"
+    label: "Sampling"
+    formula: "drawing"
+    children:
+      - type: "row"
+        children:
+          - name: "photo_temperature"
+            type: "slider"
+            label: "Photo temperature"
+            audience: "advanced"
+            default: 0.6
+            configuration: {min: 0.1, max: 1.0, step: 0.05}
+            ai_hint: "Sampling temperature used when Image type is Photo / illustration; Diagram / CAD always decodes greedily. The model card suggests 0.5 to 0.8 for natural scenes: lower stays closer to the image, higher varies the strokes more and loops less."
+
+          - name: "top_p"
+            type: "slider"
+            label: "Top P"
+            audience: "advanced"
+            default: 1.0
+            configuration: {min: 0.05, max: 1.0, step: 0.05}
+            ai_hint: "Nucleus threshold when sampling a photo. 1 keeps the whole distribution, as the model card's examples do."
+
+  - type: "section"
+    label: "Output"
+    formula: "drawing"
+    audience: "advanced"
+    children:
+      - name: "crop_to_image"
+        type: "checkbox"
+        label: "Crop to the image"
+        default: true
+        ai_hint: "The model always draws on the padded 1024 x 1024 square. On, the SVG's viewBox is cropped back to the source image's own aspect ratio; off, the grey padding stays in the drawing."
+
+      - name: "attention"
+        type: "select"
+        label: "Decoder attention"
+        default: "eager"
+        ai_hint: "Eager reproduces the reference implementation token for token. SDPA is a few percent faster and drifts from it after a few dozen tokens, which can change the drawing."
+        configuration:
+          options:
+            - { label: "Eager", value: "eager", sub_label: "Matches the reference · default" }
+            - { label: "SDPA", value: "sdpa", sub_label: "Slightly faster · may change the drawing" }

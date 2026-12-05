@@ -1,0 +1,104 @@
+schema_version: 1
+id: "unlimited-svg-starter"
+version: 1
+name: "Unlimited-SVG Starter"
+engine: "native"
+category: "image"
+summary: "Get a working Unlimited-SVG setup on your local GPU, ready to turn your first image into an SVG."
+description: >
+  Installs the bundled Unlimited-SVG preset on the native (in-process)
+  engine and makes sure its one model file is available before handing you
+  a ready-to-use preset (see docs/models/unlimited_svg.md). Unlimited-SVG is
+  Baidu's fine-tune of DeepSeek-OCR: SAM and CLIP vision encoders read the
+  image at 2048 pixels and a mixture-of-experts decoder writes it back as an
+  SVG document. The file is a real download (6.21 GB), taken from
+  `baidu/Unlimited-SVG` at the pinned snapshot
+  b639846504cd82058351bd2db65da17c4a848b6c and checked against its sha256;
+  it lands with your diffusion models, where model_loader/deepseek_ocr
+  picks it up.
+
+  LICENCE: MIT (Copyright 2026 Baidu), published with the weights on
+  Hugging Face.
+
+plugins:
+  - id: "huggingface-provider"
+    reason: >
+      Resolves the single Unlimited-SVG safetensors file from
+      baidu/Unlimited-SVG by exact repo path and pinned revision. HuggingFace
+      has no hash-lookup API, so the preset's recommendation names the file
+      explicitly; its sha256 still verifies the download afterwards.
+
+backend:
+  engine: "native"
+
+artifacts: []
+presets:
+  - preset_id: "01M910ZR1AG4C9ATYASPMYFE6C"
+    path_hint: "marketplace/UnlimitedSVG"
+    assign_to_owner: true
+
+steps:
+  - key: "plugins.ensure"
+    kind: "plugins.ensure"
+    title: "Enable required plugins"
+    params:
+      plugin_ids: ["huggingface-provider"]
+
+  - key: "backend.ensure"
+    kind: "backend.ensure"
+    title: "Prepare the native backend"
+    params:
+      engine: "native"
+
+  - key: "models.index"
+    kind: "models.index"
+    title: "Find models you already have"
+    params:
+      engine: "native"
+
+  - key: "modes.plan"
+    kind: "modes.plan"
+    title: "Pick modes and review downloads"
+    params:
+      preset_id: "01M910ZR1AG4C9ATYASPMYFE6C"
+      modes: "all"
+      selected: ["vectorize"]
+      locked: ["vectorize"]
+      extras: "offer"
+
+  - key: "artifacts.fetch"
+    kind: "artifacts.fetch"
+    title: "Download the file"
+    params:
+      plan: "modes.plan"
+
+  - key: "models.index.downloads"
+    kind: "models.index"
+    title: "Register downloaded models"
+    params:
+      engine: "native"
+
+  - key: "preset.ensure"
+    kind: "preset.ensure"
+    title: "Install and assign the Unlimited-SVG preset"
+    params:
+      preset_id: "01M910ZR1AG4C9ATYASPMYFE6C"
+
+  - key: "preset.defaults"
+    kind: "preset.defaults"
+    title: "Use the downloaded file by default"
+    params:
+      plan: "modes.plan"
+
+  - key: "pipeline.render"
+    kind: "pipeline.render"
+    title: "Validate the pipeline"
+    params:
+      preset_id: "01M910ZR1AG4C9ATYASPMYFE6C"
+      plan: "modes.plan"
+
+  - key: "workspace.activate"
+    kind: "workspace.activate"
+    title: "Finish onboarding"
+    onboarding_only: true
+    params: {}

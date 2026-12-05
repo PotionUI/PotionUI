@@ -59,7 +59,8 @@ const { registerDetailsReturn, returnToDetails } = await import('$lib/tools/deta
 const { flushSync } = await import('svelte');
 
 function generation(fileType: string, extra: Record<string, unknown> = {}) {
-	const ext = fileType === 'image' ? 'png' : fileType === 'video' ? 'mp4' : fileType === 'audio' ? 'wav' : 'glb';
+	const ext =
+		fileType === 'image' ? 'png' : fileType === 'video' ? 'mp4' : fileType === 'audio' ? 'wav' : fileType.toLowerCase() === 'vector' ? 'svg' : 'glb';
 	return {
 		id: 'gen-row',
 		preset_id: 'preset-a',
@@ -278,8 +279,29 @@ describe('GenerationDetailsModal Download and More', () => {
 
 		await pick('more', 'Open in new tab');
 
-		expect(open_).toHaveBeenCalledWith(expect.stringContaining('gen-row'), '_blank');
+		expect(open_).toHaveBeenCalledWith(expect.stringContaining('gen-row'), '_blank', 'noopener,noreferrer');
 		open_.mockRestore();
+	});
+
+	it('shows no More menu for an SVG, which has neither Publish nor Open in new tab, and downloads it as .svg', async () => {
+		await open(generation('VECTOR'));
+
+		expect(barIds()).not.toContain('more');
+
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		await pick('download', 'Download file');
+		const anchor = click.mock.contexts[0] as HTMLAnchorElement;
+		expect(anchor.download).toBe('generation-gen-row-1.svg');
+		click.mockRestore();
+	});
+
+	it('shows an SVG on the stage through an img element only', async () => {
+		await open(generation('VECTOR'));
+
+		const stage = document.body.querySelector('[data-details-stage]')!;
+		expect(stage.querySelector('img')?.getAttribute('src')).toContain('0.svg');
+		expect(stage.querySelector('object, embed, iframe')).toBeNull();
+		expect(corner()?.textContent).toContain('SVG');
 	});
 
 	it('opens the publish dialog from More', async () => {

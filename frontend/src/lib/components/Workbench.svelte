@@ -54,6 +54,7 @@
 	import {
 		isAudioFileType,
 		isMeshFileType,
+		isVectorFileType,
 		isVideoFileType,
 		normalizeFileType
 	} from '$lib/utils/fileType';
@@ -87,6 +88,7 @@
 	export let batchVideos: VideoData[] = [];
 	export let batchAudios: AudioData[] = [];
 	export let batchMeshes: any[] = [];
+	export let batchVectors: any[] = [];
 	export let workbenchMaxHeight: string = '600';
 	export let className: string = '';
 	export let emptyLayout: WorkbenchEmptyLayout;
@@ -177,7 +179,7 @@
 	$: isAudio = isAudioFileType(currentGeneration?.file_type) || hasAudio;
 	// The one ordered chain (images, videos, audios, meshes) every index below
 	// addresses - see workbenchGallery.ts.
-	$: batches = { images: batchImages, videos: batchVideos, audios: batchAudios, meshes: batchMeshes };
+	$: batches = { images: batchImages, videos: batchVideos, audios: batchAudios, meshes: batchMeshes, vectors: batchVectors };
 	$: currentGenerationTotal = galleryTotal(batches);
 	$: effectiveTotal = currentGenerationTotal > 0 ? currentGenerationTotal : workbenchTotal;
 	$: hasGalleryItems = currentGenerationTotal > 0;
@@ -218,13 +220,14 @@
 	// through the generic `resolvedFallbackRenderer` branch below, which passes
 	// the raw file object rather than a resolved URL.
 	$: displayMesh = isGalleryMode && isMeshFileType(displayFileType) ? galleryItemUrl(currentGalleryItem) : currentGeneration?.current_mesh;
+	$: displayVector = isGalleryMode && isVectorFileType(displayFileType) ? galleryItemUrl(currentGalleryItem) : currentGeneration?.current_vector;
 	$: previewClip = isGenerating ? (currentGeneration?.preview_clip ?? null) : null;
 	$: liveFrame = isGenerating && !isGalleryMode && !previewClip && !!currentGeneration?.current_image;
-	$: mediaKey = liveFrame ? 'live-frame' : displayImage || displayVideo || displayAudio || displayMesh;
+	$: mediaKey = liveFrame ? 'live-frame' : displayImage || displayVideo || displayAudio || displayMesh || displayVector;
 	let clipFadeFor: string | null = null;
 	$: if (previewClip) clipFadeFor = currentGeneration?.id ?? null;
 	$: mediaFadeMs = clipFadeFor && clipFadeFor === currentGeneration?.id ? 150 : 200;
-	$: hasDisplayMedia = !!displayImage || !!displayVideo || !!displayAudio || !!displayMesh || !!previewClip;
+	$: hasDisplayMedia = !!displayImage || !!displayVideo || !!displayAudio || !!displayMesh || !!displayVector || !!previewClip;
 
 	$: previewSuppressed = !!currentGeneration?.preview_suppressed;
 	$: contentBlocked = currentGeneration?.content_blocked ?? null;
@@ -440,6 +443,7 @@
 	}
 
 	function openInNewTab() {
+		if (!actions.canOpenInNewTab) return;
 		const originalUrl = getCurrentOriginalUrl();
 
 		if (!originalUrl) {
@@ -453,12 +457,13 @@
 			const link = document.createElement('a');
 			link.href = displayUrl;
 			link.target = '_blank';
+			link.rel = 'noopener noreferrer';
 			const kind = displayFileType || 'image';
 			const ext = downloadExtensionFor(displayFileType, getCurrentWorkbenchItem());
 			link.download = `generated-${kind}-${workbenchIndex + 1}.${ext}`;
 			link.click();
 		} else {
-			window.open(displayUrl, '_blank');
+			window.open(displayUrl, '_blank', 'noopener,noreferrer');
 		}
 	}
 
@@ -987,6 +992,7 @@
 					{/if}
 
 					<!-- Open in new tab button -->
+					{#if actions.canOpenInNewTab}
 					<Tooltip text="Open in new tab" position="bottom" delay={150}>
 					<button
 						on:click={openInNewTab}
@@ -998,6 +1004,7 @@
 						</svg>
 					</button>
 					</Tooltip>
+					{/if}
 
 					<!-- Show in modal button. The modal only knows how to draw <img>
 					     and <video>, so a mesh (which renders through its own
@@ -1259,6 +1266,7 @@
 				{batchVideos}
 				{batchAudios}
 				{batchMeshes}
+				{batchVectors}
 				selectedIndex={workbenchIndex}
 				on:select={handleGallerySelect}
 			/>
@@ -1406,7 +1414,7 @@
 			<IconButton icon="chevron-right" label="Next item" variant="overlay" onclick={(e) => { e.stopPropagation(); handleNext(); }} class="absolute right-4 top-1/2 -translate-y-1/2 z-10" />
 		{/if}
 
-		{#if displayFileType !== 'audio' && displayFileType !== 'mesh' && (displayImage || displayVideo) && !ambientBlocked}
+		{#if displayFileType !== 'audio' && displayFileType !== 'mesh' && displayFileType !== 'vector' && (displayImage || displayVideo) && !ambientBlocked}
 			<AmbientGlow src={ambientSrc} kind={ambientKind} variant="fill" keyed={false} style="z-index: 0; --ambient-blur: 72px; --ambient-opacity: 0.6" />
 		{/if}
 
@@ -1449,6 +1457,14 @@
 						file={{ url: getDisplayUrl(displayMesh), originalUrl: getDisplayUrl(displayMesh) }}
 					/>
 				</div>
+			{:else if displayFileType === 'vector' && displayVector}
+				<img
+					src={getDisplayUrl(displayVector)}
+					alt="Full size SVG preview"
+					class="w-[80vw] h-[80vh] max-h-[90vh] object-contain rounded-lg"
+					draggable="false"
+					data-testid="workbench-vector-expanded"
+				/>
 			{:else if displayImage}
 				<img
 					src={getDisplayUrl(displayImage)}

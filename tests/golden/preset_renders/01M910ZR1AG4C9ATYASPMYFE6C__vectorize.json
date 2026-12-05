@@ -99,9 +99,17 @@
           "type": "bool",
           "value": true
         },
+        "live_preview": {
+          "type": "bool",
+          "value": true
+        },
         "max_new_tokens": {
           "type": "int",
           "value": 30000
+        },
+        "prepare_small": {
+          "type": "bool",
+          "value": false
         },
         "seed": {
           "type": "int",

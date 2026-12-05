@@ -42,4 +42,6 @@ pipeline:
       top_p: "{{ form.top_p if form.image_kind == 'photo' else 1.0 }}"
       seed: "{{ form.seed }}"
       crop_to_image: "{{ form.crop_to_image }}"
+      prepare_small: "{{ form.prepare_small }}"
+      live_preview: "{{ form.live_preview }}"
       attention: "{{ form.attention }}"

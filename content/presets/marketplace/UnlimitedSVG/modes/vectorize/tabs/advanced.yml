@@ -22,10 +22,27 @@ fields:
             ai_hint: "Nucleus threshold when sampling a photo. 1 keeps the whole distribution, as the model card's examples do."
 
   - type: "section"
+    label: "Input"
+    formula: "drawing"
+    audience: "advanced"
+    children:
+      - name: "prepare_small"
+        type: "checkbox"
+        label: "Sharpen small images"
+        default: false
+        ai_hint: "The model reads every image at 2048 px. Off, a small image is enlarged with bicubic filtering, as the reference does, and its edges come out soft. On, an image under 1024 px is first enlarged with Lanczos and, when it is made of flat colors, snapped back to its own palette so its edges stay sharp. Worth trying on small logos and icons; for exact copies of flat artwork, Trace to SVG is the better mode."
+
+  - type: "section"
     label: "Output"
     formula: "drawing"
     audience: "advanced"
     children:
+      - name: "live_preview"
+        type: "checkbox"
+        label: "Live preview"
+        default: true
+        ai_hint: "Shows the SVG as the model writes it, about twice a second: the drawing so far, closed and sanitized, replaces the previous one in the workbench. It costs at most about 2% of the decoding speed; the kept SVG is the same either way."
+
       - name: "crop_to_image"
         type: "checkbox"
         label: "Crop to the image"

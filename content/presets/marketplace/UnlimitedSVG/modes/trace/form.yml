@@ -1,0 +1,21 @@
+name: "custom"
+short_description: "Trace a flat image into an exact SVG."
+description: "Follows the outlines of a logo, an icon or any flat-color image and writes them as SVG paths, on the CPU and without a model."
+fields:
+  - type: "tabs"
+    children:
+      - type: "tab"
+        anchor: "generation"
+        label: "Generation"
+        configuration:
+          icon: "generation"
+          icon_display: "icon_only"
+        children: "{{ paths.preset }}/modes/trace/tabs/generation.yml"
+      - type: "tab"
+        anchor: "advanced"
+        label: "Advanced"
+        audience: "advanced"
+        configuration:
+          icon: "settings"
+          icon_display: "icon_only"
+        children: "{{ paths.preset }}/modes/trace/tabs/advanced.yml"

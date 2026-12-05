@@ -12,6 +12,7 @@ from src.platform.filesystem.vector_formats import (
     InvalidSvgError,
     SvgInfo,
     crop_svg_view_box,
+    fit_svg,
     probe_svg,
     sanitize_svg,
     sanitize_svg_with_report,
@@ -608,3 +609,28 @@ def test_too_many_style_rules_is_refused():
     rules = "".join(f".c{index}{{fill:red}}" for index in range(MAX_SVG_STYLE_RULES + 1))
     with pytest.raises(InvalidSvgError, match="rules"):
         sanitize_svg(_wrap(f"<style>{rules}</style>"))
+
+
+def test_fit_keeps_the_drawing_and_sets_the_display_size():
+    fitted = fit_svg(f'<svg xmlns="{SVG_NS}" width="1068" height="756"><path d="M0 0H1068"/></svg>', 267, 189)
+    info = probe_svg(fitted)
+    assert info.view_box == (0, 0, 1068, 756)
+    assert (info.width, info.height) == (267, 189)
+    assert '<path d="M0 0H1068"' in fitted
+
+
+def test_fit_keeps_an_existing_view_box():
+    fitted = fit_svg(f'<svg xmlns="{SVG_NS}" viewBox="10 20 30 40" width="3" height="4"><rect/></svg>', 60, 80)
+    assert probe_svg(fitted).view_box == (10, 20, 30, 40)
+    assert (probe_svg(fitted).width, probe_svg(fitted).height) == (60, 80)
+
+
+@pytest.mark.parametrize("size", [(0, 10), (10, -1), (float("nan"), 10), (10, 10 ** 9)])
+def test_fit_refuses_a_size_out_of_range(size):
+    with pytest.raises(InvalidSvgError, match="out of range"):
+        fit_svg(f'<svg xmlns="{SVG_NS}" width="10" height="10"/>', *size)
+
+
+def test_fit_refuses_an_svg_without_any_size():
+    with pytest.raises(InvalidSvgError, match="neither a viewBox nor a size"):
+        fit_svg(f'<svg xmlns="{SVG_NS}"><rect/></svg>', 10, 10)

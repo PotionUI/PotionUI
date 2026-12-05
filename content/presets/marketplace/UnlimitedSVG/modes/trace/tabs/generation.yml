@@ -1,0 +1,30 @@
+fields:
+  - name: "source_image"
+    type: "image"
+    label: "Image"
+    required: true
+    ai_hint: "The image to trace. Logos, icons, emblems, stamps and other flat-color artwork trace exactly; photos and gradients come back as flat posterized areas. Transparency is flattened onto white, small images are enlarged before tracing so curves stay smooth."
+
+  - type: "section"
+    label: "Tracing"
+    children:
+      - type: "row"
+        children:
+          - name: "colors"
+            type: "integer"
+            label: "Most colors"
+            default: 16
+            configuration: {min: 2, max: 64}
+            ai_hint: "Upper limit on the palette. The colors actually kept are read from the image: anti-aliasing shades between two colors and colors covering under 0.2% of the image are dropped, so a black-on-white logo gives 2 colors whatever the limit. Lower it to merge close colors."
+            width: "1/2"
+
+          - name: "curves"
+            type: "select"
+            label: "Outlines"
+            default: "spline"
+            width: "1/2"
+            ai_hint: "Smooth fits curves for logos and lettering. Straight keeps straight segments, for pixel art, plans and anything drawn with a ruler."
+            configuration:
+              options:
+                - { label: "Smooth", value: "spline", sub_label: "Curves · logos, lettering" }
+                - { label: "Straight", value: "polygon", sub_label: "Segments · pixel art, plans" }

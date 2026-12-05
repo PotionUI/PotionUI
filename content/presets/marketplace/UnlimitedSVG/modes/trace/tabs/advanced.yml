@@ -1,0 +1,22 @@
+fields:
+  - type: "section"
+    label: "Cleanup"
+    audience: "advanced"
+    children:
+      - type: "row"
+        children:
+          - name: "speckle"
+            type: "integer"
+            label: "Speckle size"
+            default: 4
+            configuration: {min: 0, max: 64}
+            ai_hint: "Shapes smaller than this many pixels of the source image across are dropped as noise. Raise it for scans and JPEG artefacts, lower it to keep fine dots."
+            width: "1/2"
+
+          - name: "corner_threshold"
+            type: "integer"
+            label: "Corner angle"
+            default: 60
+            configuration: {min: 0, max: 180}
+            ai_hint: "A turn sharper than this angle in degrees stays a corner; a gentler one becomes a curve. Lower it to round more corners."
+            width: "1/2"

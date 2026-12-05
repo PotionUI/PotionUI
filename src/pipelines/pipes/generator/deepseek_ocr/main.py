@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional
 
 import torch
-from PIL import ImageOps
+from PIL import Image, ImageOps
 
 from src.pipelines.contracts import (
     BasePipe,
@@ -26,6 +27,14 @@ from src.pipelines.outputs import (
     VectorGenerationOutput,
 )
 from src.pipelines.pipes._shared.generation.config_specs import device_config_spec
+from src.pipelines.pipes._shared.imaging.flat_colors import (
+    flat_palette,
+    flatten,
+    is_flat,
+    snap_to_palette,
+    upscale,
+    upscale_factor,
+)
 from src.platform.filesystem.vector_formats import InvalidSvgError, crop_svg_view_box, probe_svg, sanitize_svg
 from src.platform.runtime.native.errors import SamplingCancelled
 from src.platform.runtime.native.memory.residency import (
@@ -50,6 +59,11 @@ MODEL_VIEW = 1024.0
 ENCODE_PEAK_GB = 1.0
 BYTES_PER_GB = 1024 ** 3
 
+PREVIEW_SECONDS = 0.5
+PREVIEW_SHARE = 0.02
+SMALL_FRACTION = 0.5
+
+_TAG = re.compile(r"<!--.*?-->|<\?.*?\?>|<(/?)([A-Za-z][\w:.-]*)\b[^<>]*?(/?)>", re.DOTALL)
 # One svg start or end tag. A nested <svg> is legal SVG, so the drawing ends where
 # the depth of these tags returns to zero, not at the first </svg>.
 _SVG_TAG = re.compile(r"<(/?)svg(?=[\s/>])[^<>]*>")
@@ -129,6 +143,78 @@ class SvgEnd:
         return False
 
 
+def partial_svg(text: str) -> Optional[str]:
+    start = text.find("<svg")
+    if start < 0:
+        return None
+    body = text[start:]
+    end = body.rfind(">")
+    if end < 0:
+        return None
+    body = body[:end + 1]
+    stack: list[str] = []
+    for match in _TAG.finditer(body):
+        name = match.group(2)
+        if name is None or match.group(3):
+            continue
+        if not match.group(1):
+            stack.append(name)
+        elif stack and stack[-1] == name:
+            stack.pop()
+            if not stack:
+                return body[:match.end()] if name == "svg" else None
+    if not stack or stack[0] != "svg":
+        return None
+    return body + "".join(f"</{name}>" for name in reversed(stack))
+
+
+def prepare_small(image: Image.Image, canvas: int) -> Image.Image:
+    flat = flatten(image)
+    if max(flat.size) >= canvas * SMALL_FRACTION:
+        return image
+    factor = upscale_factor(*flat.size, target=canvas)
+    palette = flat_palette(flat)
+    enlarged = upscale(flat, factor)
+    if is_flat(flat, palette):
+        return snap_to_palette(enlarged, palette)
+    return enlarged
+
+
+class LivePreview:
+    def __init__(self, tokenizer, finish: Callable[[str], str], emit: Callable[[VectorGenerationOutput], None],
+                 every: Optional[float] = None, clock: Callable[[], float] = time.monotonic) -> None:
+        self.tokenizer = tokenizer
+        self.finish = finish
+        self.emit = emit
+        self.every = PREVIEW_SECONDS if every is None else every
+        self.wait = self.every
+        self.clock = clock
+        self.tokens: list[int] = []
+        self.last = clock()
+        self.shown = ""
+
+    def __call__(self, token: int) -> None:
+        self.tokens.append(token)
+        now = self.clock()
+        if now - self.last < self.wait:
+            return
+        self.show()
+        self.last = self.clock()
+        self.wait = max(self.every, (self.last - now) / PREVIEW_SHARE)
+
+    def show(self) -> None:
+        partial = partial_svg(self.tokenizer.decode(self.tokens))
+        if partial is None or partial == self.shown:
+            return
+        try:
+            svg = self.finish(partial)
+        except (InvalidSvgError, ValueError):
+            return
+        self.shown = partial
+        info = probe_svg(svg)
+        self.emit(VectorGenerationOutput(svg=svg, temporary=True, width=info.width, height=info.height))
+
+
 def drawing_view(svg: str) -> tuple[float, float, float, float]:
     info = probe_svg(svg)
     if info.view_box is not None:
@@ -202,6 +288,13 @@ class GeneratorDeepseekOcrPipe(BasePipe):
                            "Decoder attention. eager reproduces the reference implementation token for "
                            "token; sdpa is slightly faster and drifts from it after a few dozen tokens.",
                            required=False, choices=list(ATTENTIONS)),
+            PipeConfigSpec("live_preview", bool, True,
+                           "Show the drawing as it is written: the SVG so far, closed and sanitized, about "
+                           "twice a second", required=False),
+            PipeConfigSpec("prepare_small", bool, False,
+                           "Enlarge an image under half the model's canvas with Lanczos before it is padded, "
+                           "and snap a flat-color image back to its own palette so its edges stay sharp",
+                           required=False),
             PipeConfigSpec("crop_to_image", bool, True,
                            "The model draws on the padded square (a 1024 x 1024 viewBox for Unlimited-SVG); "
                            "crop the viewBox back to the source image's own aspect ratio", required=False),
@@ -293,6 +386,8 @@ class GeneratorDeepseekOcrPipe(BasePipe):
 
         upright = ImageOps.exif_transpose(image)
         canvas = int(module.cfg.image_size)
+        if bool(self.config.get("prepare_small", False)):
+            upright = prepare_small(upright, canvas)
         box = content_box(*upright.size, canvas)
         generation_outputs(ProgressGenerationOutput(
             state="Reading the image", icon=Icon(name="bolt", effect="pulse"), progress=Progress(index, count),
@@ -301,7 +396,18 @@ class GeneratorDeepseekOcrPipe(BasePipe):
         image_tokens = module.encode_image(pixels)
         prompt = tokenizer.prompt_ids(SVG_PROMPT, int(image_tokens.shape[0]))
 
+        crop = bool(self.config.get("crop_to_image", True))
+
+        def finish(svg: str) -> str:
+            if crop:
+                svg = crop_to_source(svg, box, canvas)
+            return sanitize_svg(svg)
+
+        preview = LivePreview(tokenizer, finish, generation_outputs) if bool(self.config.get("live_preview", True)) else None
+
         def on_token(step: int, token: int) -> None:
+            if preview is not None:
+                preview(token)
             if step and step % PROGRESS_EVERY == 0:
                 generation_outputs(ProgressGenerationOutput(
                     state=f"Drawing the SVG, <<NUMBER:{step}>> tokens",
@@ -324,9 +430,7 @@ class GeneratorDeepseekOcrPipe(BasePipe):
         )
         svg = extract_svg(tokenizer.decode(result.token_ids), tokens, result.stopped)
         try:
-            if bool(self.config.get("crop_to_image", True)):
-                svg = crop_to_source(svg, box, canvas)
-            svg = sanitize_svg(svg)
+            svg = finish(svg)
         except InvalidSvgError as exc:
             raise ValueError(f"generator/deepseek_ocr: image {index + 1} produced an SVG that cannot be kept: {exc}") from exc
         info = probe_svg(svg)

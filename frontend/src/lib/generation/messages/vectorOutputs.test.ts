@@ -72,6 +72,35 @@ describe('workbench_update message handler - vector', () => {
 		});
 	});
 
+	it('shows each temporary live preview in turn while the drawing is written', () => {
+		const tabId = defaultTabId();
+		ownTab(tabId, 'gen-svg-live');
+
+		for (const name of ['tmp_vector_gen-svg-live_a.svg', 'tmp_vector_gen-svg-live_b.svg']) {
+			dispatchGenerationMessage(
+				{
+					type: 'workbench_update',
+					generation_id: 'gen-svg-live',
+					output_type: 'vector',
+					file_type: 'vector',
+					vector_format: 'svg',
+					temporary: true,
+					derived: false,
+					width: 1024,
+					height: 512,
+					view_box: [0, 256, 1024, 512],
+					path: `/api/media/tmp/${name}`,
+					vector_name: name
+				} as any,
+				{ unsubscribe: vi.fn() }
+			);
+			const gen = tabGeneration(tabId).currentGeneration;
+			expect(gen.current_vector).toBe(`/api/media/tmp/${name}`);
+			expect(gen.vector_metadata.temporary).toBe(true);
+		}
+		expect(tabGeneration(tabId).isGenerating).toBe(true);
+	});
+
 	it('ignores an unsaved vector with no path instead of treating it as a video', () => {
 		const tabId = defaultTabId();
 		ownTab(tabId, 'gen-svg-2');

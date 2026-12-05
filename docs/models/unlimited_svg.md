@@ -43,12 +43,15 @@ that family.
 _Generated from the preset definitions by `scripts/model_modes_reference.py`; edit the presets, not this list._
 
 - `vectorize`: Image to SVG
+- `trace`: Trace to SVG
 
 <!-- modes:end -->
 
-`content/presets/marketplace/UnlimitedSVG` has one mode, **Image to SVG** (`vectorize`), with no
-prompt. Its pipeline is `media_loader` → `param_emitter` → `model_loader/deepseek_ocr` →
-`generator/deepseek_ocr`; the generator emits each SVG as a vector output of the gallery.
+`content/presets/marketplace/UnlimitedSVG` has two modes, neither with a prompt.
+
+**Image to SVG** (`vectorize`) runs the model. Its pipeline is `media_loader` → `param_emitter` →
+`model_loader/deepseek_ocr` → `generator/deepseek_ocr`; the generator emits each SVG as a vector
+output of the gallery.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -60,6 +63,30 @@ prompt. Its pipeline is `media_loader` → `param_emitter` → `model_loader/dee
 | Top P (Advanced) | 1.0 | Nucleus threshold for Photo / illustration. |
 | Crop to the image (Advanced) | on | Crops the SVG's viewBox from the padded 1024 x 1024 square back to the image's own shape. |
 | Decoder attention (Advanced) | Eager | Eager matches the reference token for token; SDPA is a few percent faster and may change the drawing. |
+| Sharpen small images (Advanced) | off | An image under 1024 px is enlarged with Lanczos instead of the reference's bicubic padding and, when it is made of flat colors, snapped back to its own palette, so the model reads sharp edges. Changes the drawing; not measured against the reference yet. |
+| Live preview (Advanced) | on | Shows the drawing as it is written, about twice a second: the SVG so far, closed and sanitized, replaces the previous one in the workbench. The kept SVG is the same either way. |
+
+The live preview decodes the tokens written so far, cuts the text after its last complete tag,
+closes the elements still open and sends the result as a temporary vector. Decoding and sanitizing
+take about 3 ms at 2,000 tokens, 12 ms at 10,000 and 45 ms at 25,000 (measured on a CPU), and the
+next preview waits until that cost is under 2% of the time spent, so a long drawing previews less
+often instead of slowing down.
+
+**Trace to SVG** (`trace`) does not use the model: `media_loader` → `param_emitter` →
+`vector_trace`. The `vector_trace` pipe reads the image's palette from the pixels inside flat areas,
+so anti-aliasing shades along the edges do not count as colors, enlarges a small image with Lanczos
+to about 1024 px, snaps every pixel to that palette and traces the result with
+[vtracer](https://github.com/visioncortex/vtracer) (MIT or Apache-2.0). The SVG keeps the source
+image's size, with the traced drawing in its viewBox. A 267 x 189 two-color emblem traces in about
+150 ms on a CPU.
+
+| Field | Default | What it does |
+|---|---|---|
+| Image | required | The image to trace; transparency is flattened onto white. |
+| Most colors | 16 (2 to 64) | Upper limit on the palette. A black-on-white logo keeps 2 colors whatever the limit; lower it to merge close colors. |
+| Outlines | Smooth | Smooth fits curves; Straight keeps segments, for pixel art and plans. |
+| Speckle size (Advanced) | 4 | Shapes smaller than this many source pixels across are dropped as noise. |
+| Corner angle (Advanced) | 60 | A turn sharper than this many degrees stays a corner. |
 
 The two image types follow the model card: keep the temperature low (0 to 0.3) for CAD, diagrams,
 charts and other images that need exact detail, raise it (0.5 to 0.8) for natural scenes and
@@ -76,6 +103,7 @@ port: all 13 gave a valid SVG, none was cut short.
 | Photos | Stylized illustrations, not faithful traces |
 | Dense dark interface screenshot | Invented content: text and widgets that are not in the image |
 | Light logo on a transparent background | Disappears: transparency is flattened onto white before the model sees the image, so a white logo vanishes |
+| Logos, emblems, icons with organic shapes | Redrawn, not traced: overlapping shapes and white strokes stand in for thin gaps, and small parts are guessed. Use Trace to SVG for an exact copy |
 
 For a light logo with transparency, put it on a dark background first. For an interface
 screenshot, check the result against the image; do not trust its text.

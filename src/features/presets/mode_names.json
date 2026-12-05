@@ -59,6 +59,10 @@
     "label": "Image to SVG",
     "icon": "pencil"
   },
+  "trace": {
+    "label": "Trace to SVG",
+    "icon": "pencil"
+  },
   "img2mesh": {
     "label": "Image to 3D",
     "icon": "cube"

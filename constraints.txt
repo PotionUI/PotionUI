@@ -264,6 +264,7 @@ urllib3==2.7.0
 uvicorn==0.51.0
 uvloop==0.22.1; sys_platform != "win32"
 vocos==0.1.0
+vtracer==0.6.15
 watchdog==6.0.0
 watchfiles==1.2.0
 wcwidth==0.8.2

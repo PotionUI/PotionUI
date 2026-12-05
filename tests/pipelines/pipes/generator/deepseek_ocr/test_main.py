@@ -4,17 +4,20 @@ from types import SimpleNamespace
 
 import pytest
 import torch
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from src.pipelines.contracts import IOType, PipeInput
-from src.pipelines.outputs import GalleryGenerationOutput, SeedGenerationOutput
+from src.pipelines.outputs import GalleryGenerationOutput, SeedGenerationOutput, VectorGenerationOutput
 from src.pipelines.pipes.generator.deepseek_ocr import main as generator_main
 from src.pipelines.pipes.generator.deepseek_ocr.main import (
     GeneratorDeepseekOcrPipe,
     IncompleteSvgError,
+    LivePreview,
     SvgEnd,
     crop_to_source,
     extract_svg,
+    partial_svg,
+    prepare_small,
 )
 from src.platform.runtime.native.arch.deepseek_ocr import ar_loop
 from src.platform.runtime.native.arch.deepseek_ocr.config import IMAGE_TOKEN_ID
@@ -357,3 +360,140 @@ def test_svg_end_does_not_stop_inside_a_nested_svg():
     cut = NESTED[: NESTED.index("<circle")]
     assert not any(watch(ord(char)) for char in cut)
 
+
+OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("chatter " + OPEN + '<g fill="#000"><path d="M0 0H10"/><path d="M5', OPEN + '<g fill="#000"><path d="M0 0H10"/></g></svg>'),
+    (OPEN + "<g><g><rect/></g>", OPEN + "<g><g><rect/></g></g></svg>"),
+    (OPEN + "<text>Hel", OPEN + "<text></text></svg>"),
+    (OPEN + "<!-- a <g> --><circle r=\"4\"/>", OPEN + "<!-- a <g> --><circle r=\"4\"/></svg>"),
+    (OPEN + "<g></g></svg> trailing <g>", OPEN + "<g></g></svg>"),
+])
+def test_a_partial_drawing_is_cut_at_its_last_tag_and_closed(text, expected):
+    assert partial_svg(text) == expected
+
+
+@pytest.mark.parametrize("text", ["no drawing yet", "<sv", "<svg xmlns", "<g></g>"])
+def test_nothing_to_show_before_the_svg_opens(text):
+    assert partial_svg(text) is None
+
+
+class _GrowingTokenizer:
+    def __init__(self, pieces):
+        self.pieces = pieces
+
+    def decode(self, ids):
+        return "".join(self.pieces[:len(ids)])
+
+
+def test_the_live_preview_is_throttled_closed_and_deduplicated():
+    pieces = [OPEN, '<rect width="5"/>', '<path d="M0', ' 0H9"/>', "<g>", "<circle/>"]
+    clock = _Clock()
+    shown = []
+    preview = LivePreview(_GrowingTokenizer(pieces), lambda svg: svg, shown.append, every=0.5, clock=clock)
+    for token, now in enumerate([0.1, 0.6, 0.7, 1.2, 1.8, 2.4]):
+        clock.now = now
+        preview(token)
+    assert [o.svg for o in shown] == [
+        OPEN + '<rect width="5"/></svg>',
+        OPEN + '<rect width="5"/><path d="M0 0H9"/></svg>',
+        OPEN + '<rect width="5"/><path d="M0 0H9"/><g></g></svg>',
+        OPEN + '<rect width="5"/><path d="M0 0H9"/><g><circle/></g></svg>',
+    ]
+    assert all(isinstance(o, VectorGenerationOutput) and o.temporary for o in shown)
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_slow_preview_waits_longer_before_the_next_one():
+    clock = _Clock()
+    shown = []
+
+    def slow(svg):
+        clock.now += 0.1
+        return svg
+
+    preview = LivePreview(_GrowingTokenizer([OPEN, "<a/>", "<b/>", "<c/>"]), slow, shown.append, every=0.5, clock=clock)
+    for token, now in enumerate([0.5, 2.0, 5.7]):
+        clock.now = now
+        preview(token)
+    assert len(shown) == 2
+    assert preview.wait == pytest.approx(0.1 / generator_main.PREVIEW_SHARE)
+
+
+def test_a_preview_the_sanitizer_refuses_is_skipped():
+    def refuse(svg):
+        raise ValueError("bad")
+
+    shown = []
+    preview = LivePreview(_GrowingTokenizer([OPEN, "<rect/>"]), refuse, shown.append, every=0.0)
+    preview(0)
+    preview(1)
+    assert shown == []
+
+
+def test_the_generator_streams_temporary_previews_before_the_kept_svg(monkeypatch):
+    monkeypatch.setattr(generator_main, "PREVIEW_SECONDS", 0.0)
+    text = OPEN + '<rect width="1024" height="1024" fill="#fff" onclick="x()"/><circle r="9"/></svg>'
+    _, outputs = _run(_bundle(text=text), [Image.new("RGB", (40, 20))])
+    vectors = [o for o in outputs if isinstance(o, VectorGenerationOutput)]
+    gallery = [o for o in outputs if isinstance(o, GalleryGenerationOutput)]
+    assert vectors and all(v.temporary for v in vectors)
+    assert all('viewBox="0 256 1024 512"' in v.svg and "onclick" not in v.svg for v in vectors)
+    assert outputs.index(vectors[-1]) < outputs.index(gallery[0])
+    assert gallery[0].vectors[0].temporary is False
+
+
+def test_the_live_preview_can_be_turned_off(monkeypatch):
+    monkeypatch.setattr(generator_main, "PREVIEW_SECONDS", 0.0)
+    _, outputs = _run(_bundle(), [Image.new("RGB", (40, 20))], {"live_preview": False})
+    assert not [o for o in outputs if isinstance(o, VectorGenerationOutput)]
+
+
+def _flat_logo(size):
+    image = Image.new("RGB", (size[0] * 4, size[1] * 4), (255, 255, 255))
+    ImageDraw.Draw(image).ellipse((8, 8, size[0] * 4 - 8, size[1] * 4 - 8), fill=(0, 0, 0))
+    return image.resize(size, Image.Resampling.LANCZOS)
+
+
+def test_a_small_flat_image_is_enlarged_and_snapped_to_its_colors():
+    prepared = prepare_small(_flat_logo((200, 100)), 2048)
+    assert prepared.size == (1600, 800)
+    assert {color for _, color in prepared.getcolors(1 << 22)} <= {(0, 0, 0), (255, 255, 255)}
+
+
+def test_a_small_photo_is_enlarged_without_snapping():
+    photo = Image.new("RGB", (100, 50))
+    photo.putdata([(x * 2, y * 4, (x * y) % 256) for y in range(50) for x in range(100)])
+    prepared = prepare_small(photo, 2048)
+    assert prepared.size == (800, 400)
+    assert len(prepared.getcolors(1 << 22)) > 16
+
+
+def test_a_large_image_is_left_alone():
+    image = Image.new("RGB", (1500, 200))
+    assert prepare_small(image, 2048) is image
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_preparing_small_images_is_optional_and_keeps_the_crop(monkeypatch, enabled):
+    seen = []
+    original = generator_main.prepare_small
+
+    def spy(image, canvas):
+        prepared = original(image, canvas)
+        seen.append((image.size, prepared.size, canvas))
+        return prepared
+
+    monkeypatch.setattr(generator_main, "prepare_small", spy)
+    result, _ = _run(_bundle(), [_flat_logo((20, 10))], {"prepare_small": enabled, "live_preview": False})
+    assert seen == ([((20, 10), (80, 40), 64)] if enabled else [])
+    assert 'viewBox="0 256 1024 512"' in result.output["vector"][0]

@@ -17,7 +17,7 @@ configuration:
     description: "Only models with any of these tags appear in the Unlimited-SVG picker."
 
 vars:
-  promptless_modes: [vectorize]
+  promptless_modes: [vectorize, trace]
 
 llm:
   guide: |
@@ -42,6 +42,13 @@ llm:
     invented content, and a light logo on a transparent background disappears,
     because transparency is flattened onto white before the model sees it.
 
+    Trace to SVG does not use the model. It follows the outlines of the
+    image's flat colors on the CPU and gives an exact copy in well under a
+    second: the right mode for logos, icons, emblems, stamps and any artwork
+    made of a few solid colors, where Image to SVG redraws the shapes from
+    its reading of them. Most colors caps the palette, Outlines picks smooth
+    curves or straight segments. Photos and gradients come back posterized.
+
 formulas:
   groups:
     drawing: { label: "Drawing" }
@@ -52,3 +59,4 @@ negative_prompt:
 
 modes:
   - vectorize
+  - trace

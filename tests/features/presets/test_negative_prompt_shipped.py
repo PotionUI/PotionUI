@@ -45,12 +45,12 @@ EXPECTED = {
     ("MiniMax-H3-Fast", "video"), ("MiniMax-H3-Fast", "refine_faces"), ("MiniMax-H3-Fast", "extend"),
     ("MiniMax-H3-VDN", "video"),
     ("MiniMax-Music3", "song"), ("SeedVR2", "upscale"), ("SeedVR2", "video_upscale"), ("YuE2", "song"),
-    ("UnlimitedSVG", "vectorize"),
+    ("UnlimitedSVG", "vectorize"), ("UnlimitedSVG", "trace"),
 }
 
 NO_ENCODER = {
     ("MiniMax-Music3", "song"), ("SeedVR2", "upscale"), ("SeedVR2", "video_upscale"), ("YuE2", "song"),
-    ("UnlimitedSVG", "vectorize"),
+    ("UnlimitedSVG", "vectorize"), ("UnlimitedSVG", "trace"),
 }
 
 

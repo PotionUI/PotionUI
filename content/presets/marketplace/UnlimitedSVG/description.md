@@ -5,3 +5,5 @@ Redraw any image as a structured, editable SVG: drop in a chart, a diagram, a CA
 **Pick the image type.** Diagram / CAD decodes greedily and gives the same drawing every time; Photo / illustration samples with a seed, which avoids repetitive loops on natural images.
 
 **One file, 6.21 GB.** The model runs on a 12 GB card: about 8.2 GiB while drawing with the default token budget, roughly 160 tokens per second, a simple chart in two or three seconds and a 10,000-token drawing in a little over a minute.
+
+**Trace to SVG for exact copies.** Logos, emblems, icons and other flat-color artwork are traced outline by outline on the CPU, without the model, in a fraction of a second: the colors come from the image itself and the shapes keep their exact geometry.

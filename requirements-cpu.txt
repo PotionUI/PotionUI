@@ -45,6 +45,7 @@ ftfy>=6.1.0  # For text fixing
 # Image processing
 Pillow>=11.0.0
 opencv-python>=4.10.0.84
+vtracer>=0.6.15,<0.7
 opencv-python-headless<4.12
 imageio-ffmpeg>=0.6.0  # Bundled ffmpeg binary used when none is on PATH
 numpy>=1.21.0

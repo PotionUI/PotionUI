@@ -1,0 +1,91 @@
+{
+  "mode": "trace",
+  "pipes": [
+    {
+      "config": {
+        "auto_detect_type": {
+          "type": "bool",
+          "value": true
+        },
+        "max_file_size": {
+          "type": "int",
+          "value": 52428800
+        },
+        "media": {
+          "type": "list",
+          "value": [
+            {
+              "path": "/GOLDEN/media/source_image.png",
+              "type": "image"
+            }
+          ]
+        },
+        "validate_files": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      "enabled": {
+        "type": "bool",
+        "value": true
+      },
+      "id": "media_loader",
+      "name": "media_loader"
+    },
+    {
+      "config": {
+        "parameters": {
+          "type": "list",
+          "value": [
+            [
+              "colors",
+              16
+            ],
+            [
+              "curves",
+              "spline"
+            ]
+          ]
+        },
+        "quantity": {
+          "type": "int",
+          "value": 1
+        }
+      },
+      "enabled": {
+        "type": "bool",
+        "value": true
+      },
+      "id": "param_emitter",
+      "name": "param_emitter"
+    },
+    {
+      "config": {
+        "colors": {
+          "type": "int",
+          "value": 16
+        },
+        "corner_threshold": {
+          "type": "int",
+          "value": 60
+        },
+        "curves": {
+          "type": "str",
+          "value": "spline"
+        },
+        "speckle": {
+          "type": "int",
+          "value": 4
+        }
+      },
+      "enabled": {
+        "type": "bool",
+        "value": true
+      },
+      "id": "tracer",
+      "name": "vector_trace"
+    }
+  ],
+  "preset_id": "01M910ZR1AG4C9ATYASPMYFE6C",
+  "preset_name": "Unlimited-SVG"
+}

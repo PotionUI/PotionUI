@@ -14,6 +14,7 @@ class IoTypesDocumenter:
         'VIDEO': 'Video data',
         'AUDIO': 'Audio data',
         'MESH': '3D mesh file (glTF-binary)',
+        'VECTOR': 'Sanitized vector image (SVG)',
         'MODEL': 'AI model (checkpoint)',
         'CLIP': 'CLIP text encoder model',
         'VAE': 'Variational Autoencoder model',

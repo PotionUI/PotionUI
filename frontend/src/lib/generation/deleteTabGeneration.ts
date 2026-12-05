@@ -74,6 +74,7 @@ export function clearDeletedGeneration(
 			batchVideos: [],
 			batchAudios: [],
 			batchMeshes: [],
+			batchVectors: [],
 			artifacts: [],
 			pluginOutputs: {},
 			workbenchIndex: 0,

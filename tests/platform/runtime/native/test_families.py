@@ -92,6 +92,7 @@ EXPECTED = {
     "h3_image": (False, False, "none"),
     "music3": (False, False, "cfg"),
     "yue2_3b": (False, False, "cfg"),
+    "deepseek_ocr_3b": (False, False, "none"),
 }
 
 

@@ -47,6 +47,7 @@ from src.pipelines.outputs import (
     ProgressGenerationOutput,
     TextArtifactAction,
     TextGenerationOutput,
+    VectorGenerationOutput,
     VideoGenerationOutput,
 )
 from src.features.generation.output_types import (
@@ -84,6 +85,7 @@ __all__ = [
     "ModelFileGenerationOutput",
     "TextArtifactAction",
     "TextGenerationOutput",
+    "VectorGenerationOutput",
     "VideoGenerationOutput",
     "asset_subdir",
     "output_type_registry",

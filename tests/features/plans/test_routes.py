@@ -172,6 +172,17 @@ def test_storage_breakdown(client, seed):
     ]
 
 
+def test_storage_breakdown_counts_vectors_apart(client, seed):
+    seed.generation("u1", sizes=(10,))
+    seed.generation("u1", sizes=(3, 4), file_type="VECTOR")
+
+    data = client.get("/api/me/limits/storage", headers=USER).json()["data"]
+
+    assert [(g["key"], g["label"], g["files"], g["bytes"]) for g in data["groups"]] == [
+        ("image", "Images", 1, 10), ("vector", "Vectors", 2, 7),
+    ]
+
+
 def test_plan_crud_and_validation(client):
     created = client.post("/api/admin/plans", json={
         "name": "Tier 1", "description": "First", "limits": [{"kind": "storage_bytes", "value": 20 * GB}],

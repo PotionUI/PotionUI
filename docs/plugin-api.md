@@ -59,7 +59,7 @@ import from those — the names are identical, so it is purely a matter of taste
 | **LLM** — contributing an LLM configuration type | `.llm` | `Adapter`, `HttpAdapter`, `OpenAIChatAdapter`, `RenderRequest`, `WireRequest`, `CapabilityProfile`, `ProfileLayer`, `Settings`, `ToolSpec`, the message parts, stream events and provider errors, `LLMConfig`, `DiscoveredModel`, `DiscoveredWindow` |
 | **Backends** — contributing an engine, and reading the enabled ones | `.backends` | `InProcessBackend`, `BaseBackendConfig`, `BackendStatus`, `BackendHealth`, `BackendModel`, `ModelListingNotSupported`, `deduplicate`, `list_backends()` (every enabled backend, highest priority first: what `GET /api/backends/enabled` returns for it, credentials redacted, plus `execution_device` (`"this_host_gpu"`, `"no_gpu"`, `"remote"` or `"unestablished"`), `max_concurrent_runs` and `vram_total_gb` / `vram_free_gb`; the VRAM is known only for a local native backend on the GPU this process monitors and is `None` otherwise; a backend that is enabled but not running reports `"unestablished"` and a `None` capacity; not user-scoped: it returns what `GET /api/backends/enabled` returns to any signed-in user) |
 | **Cloud** — contributing a hosted-model provider, reading the enabled models and pricing a run | `.cloud`, `.cloud_testing` | `estimate_cloud_cost(user, model_id, shots, driver=None)` (what a run of shots on an enabled cloud model would cost, the answer of `POST /api/cloud/models/{model_id}/estimate`; each shot is the route's `{"task", "params"}`; administrators only, `PermissionError` for anyone else; `ModelNotFoundException` for a model that is not an enabled cloud model), `DirectorEstimateError` (a `ValueError`: the shots it cannot price), `enabled_cloud_models(backend_id)` (the `CloudCatalogEntry` of each model turned on in a cloud backend's catalog, by slug: `model_id`, `label`, `provider_model_id`, `tasks`, `outputs` and its `spec`), `resolve_cloud_model(model_id)` (a `ResolvedCloudModel`: the `backend_id`, `driver` and catalog `entry` of an enabled cloud model, with its `spec`; `None` when no enabled cloud backend offers it), `CloudCatalogEntry`, `ResolvedCloudModel` (none of these reads carries a backend credential; the two catalog reads are unscoped: they do not check that a given user may reach a model, which `submit_generation` does and `visible_model_ids(user_id)` lists), and the provider kit: `register_cloud_provider`, `CloudProvider`, `CloudBackendConfig`, `CloudHttp`, `CloudModelSpec`, `ParamSpec`, `MediaInputSpec`, `PriceLine`, `CloudRequest`, `CloudJob`, `CloudStatus`, `CloudResult`, `CloudArtifact`, `CloudCost`, `CloudHealth`, `CloudError`, `LocalMedia`, `CANONICAL_PARAMS`, `MEDIA_ROLES`, `TASK_KINDS`, `CLOUD_BLOCKS`, `spec_problems`, `valid_specs`, `load_catalog_file`, `encode_media`, `decode_inline`, `default_error_mapper`, and (from `.cloud_testing`) `FakeCloudProvider`, `FakeCloudConfig`, `FakeBehaviour`, `FakeClock`, `ContractCase`, `run_contract`, `CONTRACT_CHECKS`, `fake_director_specs`, `fake_video_bytes`, `TINY_PNG`, `bind_plugin_backend` |
-| **Pipes** — contributing a pipeline step | `.pipes` | `BasePipe`, `PipeInput`, `PipeOutput`, `PipeInputSpec`, `PipeOutputSpec`, `PipeConfigSpec`, `IOType`, `GenerationOutput`, `ImageGenerationOutput`, `VideoGenerationOutput`, `MeshGenerationOutput`, `GalleryGenerationOutput`, `ProgressGenerationOutput`, `TextGenerationOutput`, `TextArtifactAction`, `ComfyUIWorkflowGenerationOutput`, `GenerationExecutionError`, `Icon`, `Progress`, `logger`, `OutputTypeSpec`, `SerializeContext`, `output_type_registry`, `DuplicateOutputTypeError`, `PreEncodedReference` (an already VAE-encoded reference a pipe hands to a `reference_latents` input), `MAX_BUNDLE_COPIES` (the most copies a prompt resource bundle row may ask for) |
+| **Pipes** — contributing a pipeline step | `.pipes` | `BasePipe`, `PipeInput`, `PipeOutput`, `PipeInputSpec`, `PipeOutputSpec`, `PipeConfigSpec`, `IOType`, `GenerationOutput`, `ImageGenerationOutput`, `VideoGenerationOutput`, `MeshGenerationOutput`, `VectorGenerationOutput`, `GalleryGenerationOutput`, `ProgressGenerationOutput`, `TextGenerationOutput`, `TextArtifactAction`, `ComfyUIWorkflowGenerationOutput`, `GenerationExecutionError`, `Icon`, `Progress`, `logger`, `OutputTypeSpec`, `SerializeContext`, `output_type_registry`, `DuplicateOutputTypeError`, `PreEncodedReference` (an already VAE-encoded reference a pipe hands to a `reference_latents` input), `MAX_BUNDLE_COPIES` (the most copies a prompt resource bundle row may ask for) |
 | **Native engine** — driving generation through the in-process engine directly | `.native` | `Conditioning`, `GeneratorContext`, `GeneratorKrea2Pipe`, `NativeGeneratorHandle`, `ProgressEmitter`, `native_step_hooks`, `load_native_component(path, kind)` (one component file, such as a `vae`, loaded on the CPU by the engine's own loader and returned as its wrapper: `.module`, `move_to(device)`, `unload()`) |
 | **Presets** — finding a preset, starting a generation | `.presets` | `PresetCollaborators`, `preset_operations`, `FilePresetRepository`, `GenerationRequest`, `PromptPair`, `PresetMedia`, `GalleryItem`, `lint_preset_dir`, `PRESET_MEDIA_MAX_BYTES` and `PRESET_COVER_VIDEO_MAX_BYTES` (the byte budgets the preset linter warns above for any preset media file and for a video cover), `downscale_and_save_webp`, `preset_template(preset_id)` (a deep copy of a loaded preset as its loader built it, a `PresetTemplate` whose fields follow the loader and are not yet a stable contract, or `None`), `resolve_preset_path(preset_id, reference)` (a path the preset names, with its `{{ paths.preset }}` and `{{ paths._shared }}` variables filled and resolved; `None` unless it stays inside the preset's folder or the shared presets folder), `preset_install_state(preset_id)` (a `PresetInstallState`: whether the preset is `installed` and `assigned` to anyone), `describe_preset` (a loaded preset's name, `vars` and modes, each with its default form and every form's fields as `type` + `required` + `multi`, and its `engine`, `category` and `requires`; `None` when no preset with that id is loaded, installed or not), `list_presets(user)` (a `PresetDescription` of each installed preset the user may run, the only one of these preset reads scoped to a user: `describe_preset`, `preset_template`, `resolve_preset_path` and `preset_install_state` take no user; see [Reading presets](#reading-presets)), `PresetDescription`, `ModeDescription`, `FieldDescription`, `bind_director_media(request, role, media, segment_id=None, promote=False, *, at=None, capabilities=None, field=None)` (puts a resolved image, from `resolve_media_ref` or `extract_frame`, into the request's Video Director document, keeping the rest of it. A single-shot document takes it as its `first` or `last` frame; with `promote=True` a first frame turns a text-only shot into a start-image shot and a last frame turns a start-image shot into a first-and-last shot. A `director` document takes `first` or `last` on `segment_id`, or a `keyframe` at `at` seconds from the start of that segment, as the preset's director mode allows: see [`media`](video-director.md#media) in docs/video-director.md. Role `reference` adds one media or a list of them (images, videos, audio tracks) to the reference pool of the preset mode, the form field `field` or the first of its `reference_fields`, and with `segment_id` cites them in that segment's prompt: see [`references`](video-director.md#references-segment). `capabilities` defaults to the preset's `vars.video_director` for the request's mode, read from the running application: a `director` document or a `reference` bound before the application has started, such as in a plugin's own unit tests, raises the container's `RuntimeError` unless `capabilities` is given. Raises `DirectorBindingError` with a `code`), `RequirementBackendInfo` (the resolved backend a `RequirementContext` carries: `id`, `engine`, `driver`, `config`) |
 | **Forms** — the field types core ships | `.forms` | `core_field_type_names()` (the names of every core non-container field type, e.g. to validate a `field_type` a form-building tool is handed) |
@@ -158,6 +158,57 @@ routing through it. `temporary=False` is what persists the file and writes its `
 row; `temporary=True` saves to `tmp/` and records nothing. Only `.glb` is accepted, and
 the file is validated as glTF-binary before it is stored — an emitted file that is not
 one fails the save rather than being served to a viewer as a broken mesh.
+
+A pipe that finishes a vectorization pipeline emits the SVG text itself:
+
+```python
+from src.plugin_api import GalleryGenerationOutput, VectorGenerationOutput
+
+
+def process(self, pipe_input, generation_outputs):
+    generation_outputs(GalleryGenerationOutput(
+        images=[],
+        vectors=[VectorGenerationOutput(svg=svg_text, temporary=False, seed=seed)],
+    ))
+```
+
+`VectorGenerationOutput` can also be emitted on its own, outside a gallery. Its pipe
+output type is `IOType.VECTOR`. The handler never stores the text as emitted: it runs it
+through `sanitize_svg` (`src/platform/filesystem/vector_formats.py`), writes the result as
+a `.svg` file and records a `files` row typed `VECTOR`, with `width` and `height` read from
+the root element when the pipe did not set them. A document the sanitizer refuses fails
+the save.
+
+The sanitizer parses with expat and rebuilds the document from an allowlist:
+
+- It refuses a DOCTYPE, any entity declaration or undeclared entity (so entity expansion
+  such as the billion laughs never runs), a root other than `<svg>` in the SVG namespace
+  (or with no namespace), more than 2 MiB of text, more than 50,000 elements, or nesting
+  deeper than 64 levels.
+- It keeps only shapes, groups, `defs`, `symbol`, `use`, text (`text`, `tspan`,
+  `textPath`, `title`, `desc`), gradients and stops, `clipPath`, `mask`, `pattern`,
+  `marker`, and `filter` with the primitives that only recolour, blur, offset or combine
+  the drawing (`feImage`, `feTurbulence`, `feDisplacementMap`, `feConvolveMatrix`,
+  `feTile` and the lighting primitives are not kept). Any other element is dropped with
+  everything inside it, among them `script`, `style`, `foreignObject`, `image`, `iframe`,
+  `a`, `animate*`, `set`, `switch` and `metadata`. Names are matched exactly and after
+  namespace resolution, so an upper-case name or an SVG element under a foreign namespace
+  is dropped too. Comments and processing instructions are dropped.
+- It keeps only geometry and presentation attributes. Every `on*` handler goes, and so
+  does any attribute in a namespace other than XLink's `href` and `xml:space`. `href` and
+  `xlink:href` survive only as a local `#id` reference. An attribute or `style`
+  declaration survives only if it contains no `url()` other than `url(#id)`, no CSS
+  escape or comment, and no function other than colours, transforms and `calc()`;
+  `style` keeps only presentation properties.
+- It writes the result back with the SVG namespace as default and XLink declared only
+  when an `xlink:href` is kept.
+
+`probe_svg` reads `width` and `height` (a positive number of user units or `px`, at most
+1,000,000) and `viewBox` from the root; a value it cannot read is `None`.
+`crop_svg_view_box(svg, x, y, width, height)` sanitizes the document and points its
+`viewBox` at the given rectangle, scaling `width` and `height` by the original ratio of
+size to `viewBox`: `generator/deepseek_ocr` uses it to cut the padding its model draws
+around the picture.
 
 A hook handler:
 

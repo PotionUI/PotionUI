@@ -38,6 +38,7 @@ _DECLARED: dict[str, tuple[bool, bool]] = {
     "h3_image": (False, False),
     "music3": (False, False),
     "yue2_3b": (False, False),
+    "deepseek_ocr_3b": (False, False),
 }
 
 FAMILY_CAPABILITIES: dict[str, FamilyCapabilities] = {

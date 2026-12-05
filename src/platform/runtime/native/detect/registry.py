@@ -738,6 +738,17 @@ _VENDORED_SPECS: list[ModelSpec] = [
         reference_dtype="bfloat16",
     ),
     ModelSpec(
+        family="deepseek_ocr",
+        variant="deepseek_ocr_3b",
+        signature={"image_model": "deepseek_ocr"},
+        model_class="src.platform.runtime.native.arch.deepseek_ocr.model:DeepseekOcrModel",
+        sampling_settings={"prediction": "autoregressive", "guidance": "none"},
+        latent_format={"modality": "vector"},
+        expected_unexpected_keys={"model.vision_model.embeddings.position_ids", *_SIDECAR_GLOBS},
+        memory_cost_gb=7.0,
+        reference_dtype="bfloat16",
+    ),
+    ModelSpec(
         family="seedvr2",
         variant="seedvr2_7b",
         signature={"image_model": "seedvr2", "seedvr2_variant": "7b"},

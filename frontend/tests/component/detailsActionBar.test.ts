@@ -38,6 +38,7 @@ const { resetMediaToolCatalog } = await import('$lib/media-tools/catalog');
 const { unregisterMediaTools } = await import('$lib/tools/tools');
 const { registerEntryTools } = await import('$lib/tools/entryTools');
 const { recentLooks } = await import('$lib/filters/recentLooks');
+const { frontendHooks } = await import('$lib/stores/plugins');
 
 registerEntryTools();
 
@@ -98,6 +99,15 @@ function historyContext(kind: Kind, extra: Record<string, unknown> = {}) {
 		entry: { status: 'completed', stackCells: null, looseCell: false, error: null }
 	};
 }
+
+const pluginHook = (pluginId: string) => ({
+	id: 1,
+	plugin_id: pluginId,
+	hook_name: 'image.actions',
+	hook_type: 'frontend' as const,
+	component_path: 'Action.js',
+	sort_order: 0
+});
 
 const action = (id: string, label: string, extra: Record<string, unknown> = {}) => ({
 	id,
@@ -210,6 +220,7 @@ beforeEach(() => {
 		return { width, height: 32, top: 0, left: 0, right: width, bottom: 32, x: 0, y: 0, toJSON: () => ({}) };
 	});
 	recentLooks.set([]);
+	frontendHooks.set({});
 	openMediaTool.mockReset();
 	openToolShortcut.mockReset();
 	openToolShortcut.mockReturnValue(true);
@@ -760,6 +771,55 @@ describe('Download and More menus', () => {
 
 		const slot = document.body.querySelector('[data-plugin-slot-stub]')!;
 		expect(slot.getAttribute('data-exclude')).toBe('a1111-metadata-export');
+	});
+
+	it('shows no More button when nothing would be listed in it', async () => {
+		const root = await renderSettled(historyProps('image', { moreActions: [], pluginContext: null }), 1200);
+
+		expect(barIds(root)).not.toContain('more');
+		expect(barLabels(root)).not.toContain('More');
+	});
+
+	it('shows no More button when the only plugin action comes from a plugin already in Download', async () => {
+		frontendHooks.set({ 'image.actions': [pluginHook('a1111-metadata-export')] });
+		const root = await renderSettled(historyProps('image', { moreActions: [] }), 1200);
+
+		expect(barIds(root)).not.toContain('more');
+	});
+
+	it('shows More for a plugin action alone, with the plugin slot inside', async () => {
+		frontendHooks.set({ 'image.actions': [pluginHook('upscale-extras')] });
+		const root = await renderSettled(historyProps('image', { moreActions: [] }), 1200);
+
+		expect(barIds(root)).toContain('more');
+		await open(root, 'more');
+		expect(rowIds()).toEqual([]);
+		expect(document.body.querySelector('[data-bar-plugin-actions] [data-plugin-slot-stub]')).not.toBeNull();
+	});
+
+	it('shows More once an action folds into it, and hides it again when the bar widens', async () => {
+		const root = await renderSettled(historyProps('image', { moreActions: [], pluginContext: null }), 1200);
+		expect(barIds(root)).not.toContain('more');
+
+		resize(700);
+		await settle(3);
+		flushSync();
+		expect(barIds(root)).toContain('more');
+		await open(root, 'more');
+		expect(rowIds()).toEqual(['download-file', 'export-bundle', A1111_TOOL.id]);
+
+		resize(1200);
+		await settle(3);
+		flushSync();
+		expect(barIds(root)).not.toContain('more');
+	});
+
+	it('shows More for a danger action alone', async () => {
+		const root = await renderSettled(libraryProps('image', { moreActions: [] }), 1200);
+
+		expect(barIds(root)).toContain('more');
+		await open(root, 'more');
+		expect(rowIds()).toEqual(['delete']);
 	});
 
 	it('renders no plugin slot on the Library bar', async () => {

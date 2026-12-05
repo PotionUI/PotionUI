@@ -23,6 +23,7 @@ EMITTABLE = [
     "ProgressGenerationOutput",
     "TextArtifactAction",
     "TextGenerationOutput",
+    "VectorGenerationOutput",
     "VideoGenerationOutput",
 ]
 

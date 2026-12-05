@@ -1,0 +1,405 @@
+import time
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from src.platform.filesystem.vector_formats import (
+    ALLOWED_ELEMENTS,
+    MAX_SVG_BYTES,
+    MAX_SVG_DEPTH,
+    MAX_SVG_ELEMENTS,
+    InvalidSvgError,
+    SvgInfo,
+    probe_svg,
+    sanitize_svg,
+    vector_format_registry,
+)
+
+SVG_NS = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
+OPEN = f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" width="1024" height="1024" viewBox="0 0 1024 1024">'
+CLOSE = "</svg>"
+
+FORBIDDEN_IN_OUTPUT = (
+    "<script", "script>", "onload", "onclick", "onerror", "onbegin", "foreignobject", "javascript:",
+    "http:", "https:", "data:", "//evil", "<style", "<image", "<iframe", "<animate", "<set",
+    "<a ", "<a>", "xhtml", "evil",
+)
+
+
+def _wrap(body: str) -> str:
+    return f"{OPEN}{body}{CLOSE}"
+
+
+ATTACKS = {
+    "script element": _wrap('<script>alert(1)</script><rect width="1" height="1"/>'),
+    "script in a nested group": _wrap('<g><g><script type="text/javascript">alert(1)</script></g></g>'),
+    "script as cdata": _wrap('<script><![CDATA[alert(1)]]></script>'),
+    "onload on root": f'<svg xmlns="{SVG_NS}" onload="alert(1)"><rect width="1" height="1"/></svg>',
+    "onclick on shape": _wrap('<rect width="1" height="1" onclick="alert(1)"/>'),
+    "mixed case handler": _wrap('<rect width="1" height="1" OnLoad="alert(1)" ONCLICK="alert(1)"/>'),
+    "onbegin": _wrap('<g onbegin="alert(1)"><rect width="1" height="1"/></g>'),
+    "foreignObject": _wrap(
+        '<foreignObject width="10" height="10"><body xmlns="http://www.w3.org/1999/xhtml">'
+        '<img src="x" onerror="alert(1)"/></body></foreignObject>'
+    ),
+    "external href on use": _wrap('<use href="https://evil.example/sprite.svg#a"/>'),
+    "external xlink:href on use": _wrap('<use xlink:href="http://evil.example/sprite.svg#a"/>'),
+    "javascript href": _wrap('<use href="javascript:alert(1)"/>'),
+    "javascript xlink:href": _wrap('<use xlink:href=" javascript:alert(1)"/>'),
+    "data href": _wrap('<use href="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="/>'),
+    "entity-encoded javascript href": _wrap('<use href="&#106;avascript:alert(1)"/>'),
+    "gradient href external": _wrap('<linearGradient id="g" href="https://evil.example/g.svg#x"/>'),
+    "external url in fill": _wrap('<rect width="1" height="1" fill="url(https://evil.example/p.svg#x)"/>'),
+    "external url in filter": _wrap('<rect width="1" height="1" filter="url(//evil.example/f.svg#x)"/>'),
+    "local and external url": _wrap('<rect width="1" height="1" fill="url(#a) url(http://evil.example/)"/>'),
+    "quoted external url": _wrap("""<rect width="1" height="1" fill="url('http://evil.example/')"/>"""),
+    "uppercase url": _wrap('<rect width="1" height="1" fill="URL(http://evil.example/)"/>'),
+    "escaped url": _wrap('<rect width="1" height="1" fill="u\\72l(http://evil.example/)"/>'),
+    "comment-split url": _wrap('<rect width="1" height="1" style="fill:url/**/(http://evil.example/)"/>'),
+    "external url in style": _wrap('<rect width="1" height="1" style="fill:url(http://evil.example/x)"/>'),
+    "javascript url in style": _wrap('<rect width="1" height="1" style="fill:url(javascript:alert(1))"/>'),
+    "image-set in style": _wrap('<rect width="1" height="1" style="mask:image-set(\'http://evil.example/\' 1x)"/>'),
+    "unknown style property": _wrap('<rect width="1" height="1" style="behavior:url(evil.htc)"/>'),
+    "style element": _wrap('<style>@import url(http://evil.example/x.css); rect{fill:red}</style>'),
+    "image element": _wrap('<image href="https://evil.example/x.png" width="1" height="1"/>'),
+    "image with data uri": _wrap('<image xlink:href="data:image/png;base64,AAAA" width="1" height="1"/>'),
+    "iframe element": _wrap('<iframe src="https://evil.example/"/>'),
+    "anchor element": _wrap('<a href="javascript:alert(1)"><rect width="1" height="1"/></a>'),
+    "animate rewriting href": _wrap(
+        '<use id="u" href="#a"><animate attributeName="href" to="javascript:alert(1)" begin="0s"/></use>'
+    ),
+    "set rewriting href": _wrap(
+        '<use href="#a"><set attributeName="xlink:href" to="javascript:alert(1)"/></use>'
+    ),
+    "animateTransform and animateMotion": _wrap(
+        '<g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="evil"/>'
+        '<animateMotion path="M0 0" dur="evil"/></g>'
+    ),
+    "uppercase script tag": _wrap('<SCRIPT>alert(1)</SCRIPT><Script>alert(1)</Script>'),
+    "uppercase foreignObject": _wrap('<FOREIGNOBJECT><div>evil</div></FOREIGNOBJECT>'),
+    "script under an svg-bound prefix": _wrap(
+        f'<s:script xmlns:s="{SVG_NS}">alert(1)</s:script>'
+    ),
+    "xhtml script under a prefix": _wrap(
+        '<h:script xmlns:h="http://www.w3.org/1999/xhtml">alert(1)</h:script>'
+    ),
+    "default namespace switched to xhtml": _wrap(
+        '<g><script xmlns="http://www.w3.org/1999/xhtml">alert(1)</script></g>'
+    ),
+    "foreign namespace path": _wrap('<x:path xmlns:x="https://evil.example/ns" d="M0 0"/>'),
+    "xlink prefix rebound": _wrap(
+        '<use xmlns:xlink="https://evil.example/ns" xlink:href="#a"/>'
+    ),
+    "href under a stray xlink prefix": _wrap(
+        f'<use xmlns:q="{XLINK_NS}" q:href="https://evil.example/x.svg#a"/>'
+    ),
+    "foreign namespace attribute": _wrap(
+        '<rect xmlns:ev="http://www.w3.org/2001/xml-events" ev:event="click" width="1" height="1"/>'
+    ),
+    "processing instruction stylesheet": (
+        '<?xml-stylesheet type="text/css" href="https://evil.example/x.css"?>'
+        + _wrap('<rect width="1" height="1"/>')
+    ),
+    "comment payload": _wrap('<!-- <script>alert(1)</script> --><rect width="1" height="1"/>'),
+    "feImage filter": _wrap('<filter id="f"><feImage href="https://evil.example/x.png"/></filter>'),
+    "switch and metadata": _wrap(
+        '<metadata><x:evil xmlns:x="https://evil.example/ns"/></metadata>'
+        '<switch><foreignObject><div>evil</div></foreignObject></switch>'
+    ),
+}
+
+
+INERT_PAYLOADS = {
+    "text that looks like markup": _wrap('<text>&lt;script&gt;alert(1)&lt;/script&gt;</text>'),
+    "cdata text that looks like markup": _wrap('<text><![CDATA[<img src=x onerror=alert(1)>]]></text>'),
+    "attribute breaking out of quotes": _wrap('<rect id="a&quot; onload=&quot;go" width="1" height="1"/>'),
+}
+
+
+def _parsed(svg: str) -> ET.Element:
+    return ET.fromstring(svg)
+
+
+@pytest.mark.parametrize("name", sorted(ATTACKS))
+def test_attack_is_neutralized(name):
+    sanitized = sanitize_svg(ATTACKS[name])
+
+    lowered = sanitized.replace(f' xmlns="{SVG_NS}"', "").replace(f' xmlns:xlink="{XLINK_NS}"', "").lower()
+    for fragment in FORBIDDEN_IN_OUTPUT:
+        assert fragment not in lowered, f"{name}: {fragment!r} survived in {sanitized}"
+
+    root = _parsed(sanitized)
+    assert root.tag == f"{{{SVG_NS}}}svg"
+    for element in root.iter():
+        namespace, _, local = element.tag[1:].partition("}")
+        assert namespace == SVG_NS
+        assert local in ALLOWED_ELEMENTS
+        for key, value in element.attrib.items():
+            assert not key.lower().startswith("on")
+            if key in ("href", f"{{{XLINK_NS}}}href"):
+                assert value.startswith("#")
+
+
+def test_attribute_quote_breakout_stays_one_attribute():
+    sanitized = sanitize_svg(INERT_PAYLOADS["attribute breaking out of quotes"])
+
+    rect = _parsed(sanitized).find(f"{{{SVG_NS}}}rect")
+    assert rect.get("id") == 'a" onload="go'
+    assert set(rect.attrib) == {"id", "width", "height"}
+
+
+def test_markup_inside_text_stays_text():
+    sanitized = sanitize_svg(INERT_PAYLOADS["cdata text that looks like markup"])
+
+    text = _parsed(sanitized).find(f"{{{SVG_NS}}}text")
+    assert text.text == "<img src=x onerror=alert(1)>"
+    assert len(list(text)) == 0
+
+
+def test_escaped_markup_in_text_is_not_turned_into_elements():
+    sanitized = sanitize_svg(INERT_PAYLOADS["text that looks like markup"])
+
+    assert "<script" not in sanitized
+    text = _parsed(sanitized).find(f"{{{SVG_NS}}}text")
+    assert text.text == "<script>alert(1)</script>"
+    assert len(list(text)) == 0
+
+
+def test_safe_siblings_of_a_dropped_attribute_are_kept():
+    sanitized = sanitize_svg(_wrap('<rect width="3" height="4" fill="#f00" onclick="alert(1)"/>'))
+
+    rect = _parsed(sanitized).find(f"{{{SVG_NS}}}rect")
+    assert rect.attrib == {"width": "3", "height": "4", "fill": "#f00"}
+
+
+def test_style_keeps_safe_declarations_and_local_urls():
+    sanitized = sanitize_svg(_wrap(
+        '<rect width="1" height="1" style="fill:url(#g); stroke:url(http://evil.example/); '
+        'stroke-width:2; behavior:x; opacity:.5"/>'
+    ))
+
+    rect = _parsed(sanitized).find(f"{{{SVG_NS}}}rect")
+    assert rect.get("style") == "fill:url(#g);stroke-width:2;opacity:.5"
+
+
+def test_internal_references_are_kept():
+    sanitized = sanitize_svg(_wrap(
+        '<defs><path id="a" d="M0 0"/></defs><use href="#a"/><use xlink:href="#a"/>'
+        '<rect width="1" height="1" fill="url(#a)" clip-path="url(\'#a\')"/>'
+    ))
+
+    root = _parsed(sanitized)
+    uses = root.findall(f"{{{SVG_NS}}}use")
+    assert uses[0].get("href") == "#a"
+    assert uses[1].get(f"{{{XLINK_NS}}}href") == "#a"
+    rect = root.find(f"{{{SVG_NS}}}rect")
+    assert rect.get("fill") == "url(#a)"
+    assert rect.get("clip-path") == "url('#a')"
+
+
+REFUSED = {
+    "doctype": f'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+               f'"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">{OPEN}{CLOSE}',
+    "internal entity": f'<!DOCTYPE svg [<!ENTITY x "<script>alert(1)</script>">]>{OPEN}<text>&x;</text>{CLOSE}',
+    "external entity": f'<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]>{OPEN}<text>&x;</text>{CLOSE}',
+    "parameter entity": f'<!DOCTYPE svg [<!ENTITY % p SYSTEM "http://evil.example/x.dtd"> %p;]>{OPEN}{CLOSE}',
+    "billion laughs": (
+        '<?xml version="1.0"?><!DOCTYPE lolz ['
+        '<!ENTITY lol "lol">'
+        + "".join(
+            f'<!ENTITY lol{i} "{("&lol" + (str(i - 1) if i > 1 else "") + ";") * 10}">'
+            for i in range(1, 10)
+        )
+        + f']>{OPEN}<text>&lol9;</text>{CLOSE}'
+    ),
+    "undeclared entity": f"{OPEN}<text>&nbsp;</text>{CLOSE}",
+    "html root": '<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>',
+    "svg root in xhtml namespace": '<svg xmlns="http://www.w3.org/1999/xhtml"><script>alert(1)</script></svg>',
+    "uppercase svg root": f'<SVG xmlns="{SVG_NS}"><rect width="1" height="1"/></SVG>',
+    "unbound prefix": f'{OPEN}<x:script>alert(1)</x:script>{CLOSE}',
+    "not xml": "<svg><rect></svg>",
+    "empty": "",
+    "bytes are not text": b"<svg/>",
+}
+
+
+@pytest.mark.parametrize("name", sorted(REFUSED))
+def test_hostile_document_is_refused(name):
+    with pytest.raises(InvalidSvgError):
+        sanitize_svg(REFUSED[name])
+
+
+@pytest.mark.parametrize("name", ["doctype", "internal entity", "billion laughs", "svg root in xhtml namespace"])
+def test_probe_refuses_hostile_documents_too(name):
+    with pytest.raises(InvalidSvgError):
+        probe_svg(REFUSED[name])
+
+
+def test_oversized_document_is_refused():
+    padding = "<g/>" * (MAX_SVG_BYTES // 4 + 1)
+    with pytest.raises(InvalidSvgError, match="bytes"):
+        sanitize_svg(_wrap(padding))
+
+
+def test_too_many_elements_is_refused():
+    with pytest.raises(InvalidSvgError, match="elements"):
+        sanitize_svg(_wrap("<g/>" * MAX_SVG_ELEMENTS))
+
+
+def test_too_deep_nesting_is_refused():
+    with pytest.raises(InvalidSvgError, match="deeper"):
+        sanitize_svg(_wrap("<g>" * MAX_SVG_DEPTH + "</g>" * MAX_SVG_DEPTH))
+
+
+def test_limits_count_dropped_elements_too():
+    with pytest.raises(InvalidSvgError, match="elements"):
+        sanitize_svg(_wrap("<script>" + "<b/>" * MAX_SVG_ELEMENTS + "</script>"))
+
+
+MODEL_LIKE_SVG = f"""<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#8ec5ff"/>
+      <stop offset="1" stop-color="#e0f0ff" stop-opacity="0.8"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5" fx="0.4" fy="0.4">
+      <stop offset="0%" stop-color="#fff7a8"/>
+      <stop offset="100%" stop-color="#ffb000"/>
+    </radialGradient>
+    <g id="leaf"><path d="M0,0 C10,-20 30,-20 40,0 C30,20 10,20 0,0 Z" fill="#3a8a3a"/></g>
+  </defs>
+  <rect x="0" y="512" width="1024" height="512" fill="#7f7f7f"/>
+  <rect x="0" y="0" width="1024" height="512" fill="url(#sky)"/>
+  <circle cx="820" cy="140" r="70" fill="url(#sun)"/>
+  <ellipse cx="512" cy="900" rx="400" ry="60" fill="#2f6f2f" opacity="0.9"/>
+  <g id="tree" transform="translate(300 600)">
+    <line x1="0" y1="0" x2="0" y2="200" stroke="#5b3a1e" stroke-width="18" stroke-linecap="round"/>
+    <polyline points="0,40 -40,0 -60,-30" fill="none" stroke="#5b3a1e" stroke-width="6"/>
+    <polygon points="-80,0 80,0 0,-180" fill="#2e7d32" fill-rule="evenodd"/>
+    <use href="#leaf" x="20" y="-60" transform="rotate(-20)"/>
+    <use xlink:href="#leaf" x="-60" y="-40"/>
+  </g>
+  <text x="512" y="980" font-size="48" font-family="'DejaVu Sans', sans-serif" text-anchor="middle" fill="#222">Hello <tspan font-weight="bold" dx="4">world</tspan> &amp; co</text>
+</svg>"""
+
+
+def _canonical(element: ET.Element):
+    text = (element.text or "").strip()
+    tail = (element.tail or "").strip()
+    return (element.tag, dict(element.attrib), text, tail, [_canonical(child) for child in element])
+
+
+def test_model_like_svg_comes_out_unchanged():
+    sanitized = sanitize_svg(MODEL_LIKE_SVG)
+
+    assert _canonical(_parsed(sanitized)) == _canonical(_parsed(MODEL_LIKE_SVG))
+
+
+@pytest.mark.parametrize("document", [
+    MODEL_LIKE_SVG,
+    f'<svg xmlns="{SVG_NS}"><text font-family="a&#13;b&#10;c&#9;d">one&#13;two\nthree</text></svg>',
+])
+def test_sanitize_is_idempotent(document):
+    once = sanitize_svg(document)
+
+    assert sanitize_svg(once) == once
+
+
+def test_a_lone_surrogate_is_refused():
+    with pytest.raises(InvalidSvgError, match="Unicode"):
+        sanitize_svg(f'<svg xmlns="{SVG_NS}"><text>\ud800</text></svg>')
+
+
+def test_sanitized_output_declares_xlink_only_when_used():
+    without = sanitize_svg(f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}"><use href="#a"/></svg>')
+    with_xlink = sanitize_svg(f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}"><use xlink:href="#a"/></svg>')
+
+    assert "xmlns:xlink" not in without
+    assert f'xmlns:xlink="{XLINK_NS}"' in with_xlink
+    _parsed(without)
+    _parsed(with_xlink)
+
+
+def test_root_without_namespace_is_accepted_and_given_one():
+    sanitized = sanitize_svg('<svg width="10" height="10"><rect width="1" height="1"/></svg>')
+
+    assert _parsed(sanitized).tag == f"{{{SVG_NS}}}svg"
+
+
+def test_probe_reads_size_and_view_box():
+    assert probe_svg(MODEL_LIKE_SVG) == SvgInfo(width=1024.0, height=1024.0, view_box=(0.0, 0.0, 1024.0, 1024.0))
+
+
+@pytest.mark.parametrize("attributes,expected", [
+    ('width="300px" height="150" viewBox="0,0,600,300"', SvgInfo(300.0, 150.0, (0.0, 0.0, 600.0, 300.0))),
+    ('width="100%" height="2em"', SvgInfo(None, None, None)),
+    ('viewBox="0 0 0 10"', SvgInfo(None, None, None)),
+    ('viewBox="0 0 10"', SvgInfo(None, None, None)),
+    ('viewBox="a b c d"', SvgInfo(None, None, None)),
+    ('viewBox="0 0 1_0 ١٠"', SvgInfo(None, None, None)),
+    ('width="-7" height="0"', SvgInfo(None, None, None)),
+    ('width="1e300" height="1000001"', SvgInfo(None, None, None)),
+    ('width="1e6" height=".5"', SvgInfo(1000000.0, 0.5, None)),
+    ('', SvgInfo(None, None, None)),
+])
+def test_probe_tolerates_missing_or_relative_dimensions(attributes, expected):
+    assert probe_svg(f'<svg xmlns="{SVG_NS}" {attributes}/>') == expected
+
+
+def _large_svg(target_bytes: int) -> str:
+    shapes = []
+    size = len(OPEN) + len(CLOSE)
+    index = 0
+    while size < target_bytes:
+        shape = (
+            f'<path id="p{index}" d="M{index % 1024},{index % 997} C10,20 30,40 50,60 L70,80 Z" '
+            f'fill="url(#g{index % 7})" stroke="#{index % 4096:03x}" stroke-width="1.5" '
+            f'transform="translate({index % 13} {index % 17})"/>'
+        )
+        shapes.append(shape)
+        size += len(shape)
+        index += 1
+    return OPEN + "".join(shapes) + CLOSE
+
+
+def test_sanitizing_a_200kb_svg_is_fast():
+    document = _large_svg(200 * 1024)
+    assert len(document) >= 200 * 1024
+
+    started = time.perf_counter()
+    sanitized = sanitize_svg(document)
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 1.0, f"sanitizing 200 KB took {elapsed:.3f}s"
+    assert len(_parsed(sanitized)) == document.count("<path ")
+
+
+@pytest.mark.parametrize("attribute", ['d="M0 0{run}"', 'id="a{run}"', 'style="fill:a{run}"'])
+def test_a_long_unbroken_value_is_sanitized_in_linear_time(attribute):
+    document = _wrap(f"<path {attribute.format(run='-1' * 100_000)}/>")
+
+    started = time.perf_counter()
+    sanitized = sanitize_svg(document)
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 2.0, f"sanitizing a 200 KB value took {elapsed:.3f}s"
+    assert sanitized.count("-1") == 100_000
+
+
+@pytest.mark.parametrize("value", ["1url(http://evil.example/x)", "-url(//evil.example/x)", "x-image-set(a)"])
+def test_a_function_name_glued_to_other_characters_is_dropped(value):
+    sanitized = sanitize_svg(_wrap(f'<rect width="1" height="1" fill="{value}"/>'))
+
+    assert "evil" not in sanitized
+    assert "fill" not in sanitized
+
+
+def test_svg_is_registered_as_a_vector_format():
+    fmt = vector_format_registry.get(".SVG")
+
+    assert fmt is not None
+    assert fmt.mime_type == "image/svg+xml"
+    assert fmt.sanitize is sanitize_svg
+    assert vector_format_registry.is_registered("svg")
+    assert not vector_format_registry.is_registered(".png")

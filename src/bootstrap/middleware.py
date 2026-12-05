@@ -19,6 +19,11 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipResponder
 
+from src.platform.filesystem.active_content import (
+    ACTIVE_CONTENT_POLICY,
+    is_active_media_type,
+    is_script_or_pdf_media_type,
+)
 from src.platform.security.current_user import get_auth
 from src.platform.security.principal import KEY_PREFIX
 from src.platform.security.media_session import (
@@ -121,6 +126,45 @@ class SessionRenewalMiddleware:
         headers[REFRESHED_TOKEN_HEADER] = fresh
         for cookie in media_cookie_headers(Request(scope), fresh):
             headers.append("set-cookie", cookie)
+
+
+_API_PREFIX = "/api/"
+
+_MEDIA_PREFIX = "/api/media/"
+
+
+class ApiContentHeadersMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope["type"] == "http" else ""
+        if not path.startswith(_API_PREFIX):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_hardened(message):
+            if message["type"] == "http.response.start":
+                harden_api_response_headers(message, path)
+            await send(message)
+
+        await self.app(scope, receive, send_hardened)
+
+
+def harden_api_response_headers(message, path: str = "") -> None:
+    message.setdefault("headers", [])
+    headers = MutableHeaders(scope=message)
+    headers["x-content-type-options"] = "nosniff"
+    media = path.startswith(_MEDIA_PREFIX)
+    if media:
+        headers["cross-origin-resource-policy"] = "same-origin"
+    content_type = headers.get("content-type")
+    if not (is_active_media_type(content_type) or (media and is_script_or_pdf_media_type(content_type))):
+        return
+    headers["content-security-policy"] = ACTIVE_CONTENT_POLICY
+    kind, _, parameters = headers.get("content-disposition", "").partition(";")
+    keep = kind.strip().lower() in ("inline", "attachment") and parameters.strip()
+    headers["content-disposition"] = f"attachment;{parameters}" if keep else "attachment"
 
 
 # Hard cap on how much of a request body we log, in characters.
@@ -255,6 +299,7 @@ def register_middleware(app: FastAPI) -> None:
         expose_headers=[REFRESHED_TOKEN_HEADER],
     )
     app.add_middleware(SessionRenewalMiddleware)
+    app.add_middleware(ApiContentHeadersMiddleware)
 
     # Add logging middleware
     app.add_middleware(LoggingMiddleware)

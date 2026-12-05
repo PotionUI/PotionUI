@@ -45,6 +45,7 @@ from src.pipelines.pipes.interpolator.rife.cadence import (
     source_per_output,
 )
 from src.platform.filesystem import audio_formats, visual_formats
+from src.platform.filesystem.active_content import ACTIVE_CONTENT_EXTENSIONS, is_active_media_type
 from src.platform.filesystem.mesh_formats import mesh_format_registry
 from src.platform.filesystem.storage_driver import local_copy, validate_key
 from src.platform.plugins.runtime_registries import get_container
@@ -237,7 +238,7 @@ async def save_user_media(user, path: Union[str, Path], purpose: str = UPLOAD_PU
     container = get_container()
     store = container.media_store
     content_type = store.media_types.get_media_type(source.suffix)
-    if not store.media_types.is_valid_media_type(content_type):
+    if not store.media_types.is_valid_media_type(content_type) or is_active_media_type(content_type):
         raise MediaRefError("unsupported_media", "Only image, video, audio and 3D model files can be stored")
     data = await asyncio.to_thread(_read_admitted, store, source, user_id, purpose, content_type)
     return await _store(container, data, source.name, content_type, user_id, purpose)
@@ -294,7 +295,7 @@ def copy_media_file(user, ref: Union[HistoryMediaRef, LibraryMediaRef], target: 
 
 def upload_formats() -> Dict[str, List[str]]:
     return {
-        "image": sorted(visual_formats.IMAGE_EXTENSIONS),
+        "image": sorted(visual_formats.IMAGE_EXTENSIONS - ACTIVE_CONTENT_EXTENSIONS),
         "video": sorted(visual_formats.VIDEO_EXTENSIONS),
         "audio": sorted(audio_formats.AUDIO_EXTENSIONS),
         "model": sorted(mesh_format_registry.extensions()),

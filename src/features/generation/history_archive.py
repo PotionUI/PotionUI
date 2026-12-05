@@ -34,6 +34,7 @@ from src.features.generation.thumbnail_profile import (
     profile_hash,
 )
 from src.platform.database.rows import now_iso, now_utc
+from src.platform.filesystem.active_content import is_active_upload
 from src.platform.plugins import PluginRegistry
 from src.platform.plugins.hooks import execute_hook, run_veto_hook
 from src.features.generation.hooks import GENERATION_HOOKS
@@ -1162,6 +1163,9 @@ class GenerationHistoryArchive:
 
             # Read file content
             content = await upload_file.read()
+            if is_active_upload(upload_file.filename, upload_file.content_type, content):
+                logger.warning(f"Skipping SVG, HTML, XML, JavaScript or PDF file: {upload_file.filename!r}")
+                continue
 
             # Process the file
             file_record = self._process_uploaded_file(

@@ -31,7 +31,8 @@
 		images: generation.batchImages,
 		videos: generation.batchVideos,
 		audios: generation.batchAudios,
-		meshes: generation.batchMeshes
+		meshes: generation.batchMeshes,
+		vectors: generation.batchVectors
 	} as WorkbenchBatches;
 	$: total = galleryTotal(batches);
 	$: isResult = !isGenerating && total > 0 && currentGeneration?.status === 'completed';

@@ -32,6 +32,7 @@ function createInitialGenerationState(): GenerationState {
 		batchVideos: [],
 		batchAudios: [],
 		batchMeshes: [],
+		batchVectors: [],
 		artifacts: [],
 		workbenchIndex: 0,
 		workbenchTotal: 0,

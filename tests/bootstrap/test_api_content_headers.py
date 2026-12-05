@@ -45,6 +45,22 @@ def _app() -> FastAPI:
     def json():
         return JSONResponse({"ok": True})
 
+    @app.get("/api/media/files/doc")
+    def media_pdf():
+        return Response(b"%PDF-1.7", media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="a.pdf"'})
+
+    @app.get("/api/media/files/app")
+    def media_js():
+        return Response(b"alert(1)", media_type="text/javascript")
+
+    @app.get("/api/media/files/png")
+    def media_png():
+        return Response(b"\x89PNG", media_type="image/png", headers={"Content-Disposition": 'inline; filename="a.png"'})
+
+    @app.get("/api/plugins/demo/app.js")
+    def plugin_js():
+        return Response(b"export default 1", media_type="application/javascript")
+
     @app.get("/static/icon.svg")
     def static_svg():
         return Response(SVG, media_type="image/svg+xml")
@@ -112,3 +128,36 @@ def test_a_response_start_without_headers_gains_nosniff():
     harden_api_response_headers(message)
 
     assert (b"x-content-type-options", b"nosniff") in message["headers"]
+
+
+@pytest.mark.parametrize("path,disposition", [
+    ("/api/media/files/doc", 'attachment; filename="a.pdf"'),
+    ("/api/media/files/app", "attachment"),
+])
+def test_a_script_or_pdf_media_response_is_a_sandboxed_attachment(client, path, disposition):
+    response = client.get(path)
+
+    assert response.headers["content-disposition"] == disposition
+    assert response.headers["content-security-policy"] == ACTIVE_CONTENT_POLICY
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+
+
+def test_a_raster_media_response_is_same_origin_and_stays_inline(client):
+    response = client.get("/api/media/files/png")
+
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert response.headers["content-disposition"] == 'inline; filename="a.png"'
+    assert "content-security-policy" not in response.headers
+
+
+@pytest.mark.parametrize("path", ["/api/plugins/demo/app.js", "/api/json", "/api/svg-bare"])
+def test_responses_outside_media_have_no_resource_policy(client, path):
+    assert "cross-origin-resource-policy" not in client.get(path).headers
+
+
+def test_a_script_outside_media_is_served_as_is(client):
+    response = client.get("/api/plugins/demo/app.js")
+
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "content-disposition" not in response.headers
+    assert "content-security-policy" not in response.headers

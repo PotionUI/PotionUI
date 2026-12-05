@@ -7,6 +7,7 @@ from src.platform.filesystem.active_content import (
     has_active_extension,
     is_active_media_type,
     is_active_upload,
+    is_script_or_pdf_media_type,
     starts_with_markup,
 )
 
@@ -24,7 +25,7 @@ def _png() -> bytes:
 @pytest.mark.parametrize("filename", [
     "evil.svg", "EVIL.SVG", "evil.svgz", "page.html", "page.HTM", "page.xhtml", "data.xml", "style.xsl",
     "dir/evil.svg", "evil.svg.", " evil.svg ", " .svg", "dir\\evil.svg", "evil.svg. . ",
-    "evil.svg\\", "x:.svg",
+    "evil.svg\\", "x:.svg", "app.js", "APP.MJS", "doc.pdf", "doc.pdf.",
 ])
 def test_an_active_extension_is_refused_whatever_the_declared_type_and_bytes(filename):
     assert has_active_extension(filename)
@@ -33,7 +34,8 @@ def test_an_active_extension_is_refused_whatever_the_declared_type_and_bytes(fil
 
 @pytest.mark.parametrize("content_type", [
     "image/svg+xml", "IMAGE/SVG+XML", "image/svg+xml; charset=utf-8", "text/html", "application/xhtml+xml",
-    "text/xml", "application/xml", "application/atom+xml",
+    "text/xml", "application/xml", "application/atom+xml", "application/pdf", "text/javascript",
+    "application/javascript; charset=utf-8", "application/ecmascript",
 ])
 def test_an_active_declared_type_is_refused_whatever_the_name_and_bytes(content_type):
     assert is_active_upload("photo.png", content_type, _png())
@@ -86,3 +88,11 @@ def test_empty_content_is_not_markup():
 ])
 def test_active_media_types(value, expected):
     assert is_active_media_type(value) is expected
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("application/pdf", True), ("APPLICATION/X-PDF", True), ("text/javascript; charset=utf-8", True),
+    ("application/ecmascript", True), ("image/png", False), ("application/json", False), (None, False),
+])
+def test_script_or_pdf_media_types(value, expected):
+    assert is_script_or_pdf_media_type(value) is expected

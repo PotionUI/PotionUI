@@ -4,7 +4,10 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Optional
 
 ACTIVE_CONTENT_EXTENSIONS = frozenset(
-    {".svg", ".svgz", ".htm", ".html", ".shtml", ".xht", ".xhtml", ".xml", ".xsl", ".xslt"}
+    {
+        ".svg", ".svgz", ".htm", ".html", ".shtml", ".xht", ".xhtml", ".xml", ".xsl", ".xslt",
+        ".js", ".mjs", ".pdf",
+    }
 )
 
 ACTIVE_MEDIA_TYPES = frozenset(
@@ -19,9 +22,11 @@ ACTIVE_MEDIA_TYPES = frozenset(
     }
 )
 
+SCRIPT_AND_PDF_TYPE_MARKERS = ("javascript", "ecmascript", "pdf")
+
 ACTIVE_CONTENT_POLICY = "sandbox; default-src 'none'"
 
-ACTIVE_CONTENT_REFUSED = "SVG, HTML and XML files are not accepted"
+ACTIVE_CONTENT_REFUSED = "SVG, HTML, XML, JavaScript and PDF files are not accepted"
 
 _BLANKS = re.compile(rb"[ \t\r\n\f\v]*")
 
@@ -33,6 +38,11 @@ _UTF16_BE_BLANKS = re.compile(rb"(?:\x00[ \t\r\n\f\v])*")
 def is_active_media_type(value: Optional[str]) -> bool:
     media_type = (value or "").split(";", 1)[0].strip().lower()
     return media_type in ACTIVE_MEDIA_TYPES or media_type.endswith("+xml")
+
+
+def is_script_or_pdf_media_type(value: Optional[str]) -> bool:
+    media_type = (value or "").split(";", 1)[0].strip().lower()
+    return any(marker in media_type for marker in SCRIPT_AND_PDF_TYPE_MARKERS)
 
 
 def starts_with_markup(content: bytes) -> bool:
@@ -68,5 +78,6 @@ def is_active_upload(filename: Optional[str], content_type: Optional[str], conte
     return (
         has_active_extension(filename)
         or is_active_media_type(content_type)
+        or is_script_or_pdf_media_type(content_type)
         or starts_with_markup(content)
     )

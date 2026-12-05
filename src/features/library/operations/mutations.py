@@ -70,7 +70,7 @@ def copy_generation_file(collaborators: LibraryCollaborators, file_id: str, user
 
     source = Path(collaborators.file_store.get_full_path(file_record.file_path))
     if has_active_extension(source.name):
-        raise ValueError("SVG, HTML and XML files cannot be added to the library")
+        raise ValueError("SVG, HTML, XML, JavaScript and PDF files cannot be added to the library")
     storage_root = Path(collaborators.file_store.base_storage_dir)
     if not collaborators.file_resolver.validate_path_security(source, storage_root):
         logger.warning(f"Refused library copy of out-of-tree file path: {file_record.file_path}")

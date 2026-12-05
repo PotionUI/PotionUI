@@ -155,6 +155,24 @@ class TestActiveContentUploads(ActiveContentBase):
                 self.assertEqual(response.status_code, 400)
                 self.assertNotIn("<script>", response.text)
 
+    def test_uploads_refuse_javascript_and_pdf_by_name_or_declared_type(self):
+        for name, declared in (("app.js", "image/png"), ("app.mjs", "image/png"), ("doc.pdf", "image/png"),
+                               ("photo.png", "application/pdf"), ("photo.png", "text/javascript")):
+            with self.subTest(name=name, declared=declared):
+                library = self.client.post("/api/media/upload", files={"file": (name, _png(), declared)})
+                generation = self.client.post("/api/generations/upload", files=[("files", (name, _png(), declared))])
+                self.assertEqual(library.status_code, 400)
+                self.assertEqual(generation.status_code, 400)
+
+    def test_a_served_upload_is_same_origin_only(self):
+        filename = self.client.post(
+            "/api/media/upload", files={"file": ("photo.png", _png(), "image/png")}
+        ).json()["data"]["filename"]
+
+        response = self.client.get(f"/api/media/uploads/{filename}")
+
+        self.assertEqual(response.headers["cross-origin-resource-policy"], "same-origin")
+
     def test_library_upload_still_accepts_a_png(self):
         response = self.client.post("/api/media/upload", files={"file": ("photo.png", _png(), "image/png")})
 

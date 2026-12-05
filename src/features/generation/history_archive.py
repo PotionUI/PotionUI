@@ -1164,7 +1164,7 @@ class GenerationHistoryArchive:
             # Read file content
             content = await upload_file.read()
             if is_active_upload(upload_file.filename, upload_file.content_type, content):
-                logger.warning(f"Skipping SVG, HTML or XML file: {upload_file.filename!r}")
+                logger.warning(f"Skipping SVG, HTML, XML, JavaScript or PDF file: {upload_file.filename!r}")
                 continue
 
             # Process the file

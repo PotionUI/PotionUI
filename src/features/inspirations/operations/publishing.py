@@ -100,7 +100,7 @@ def publish(
         if not media_type:
             raise InvalidInputError("invalid_request", f"Cannot publish a {file_record.file_type} file")
         if has_active_extension(filename) or has_active_extension(file_record.file_path):
-            raise InvalidInputError("invalid_request", "Cannot publish an SVG, HTML or XML file")
+            raise InvalidInputError("invalid_request", "Cannot publish an SVG, HTML, XML, JavaScript or PDF file")
 
         source = Path(collaborators.file_store.get_full_path(file_record.file_path))
         if not collaborators.file_resolver.validate_path_security(source, storage_root):

@@ -37,10 +37,7 @@ class VectorGenerationOutputHandler(BaseGenerationOutputHandler):
 
             vector_format = vector_format_registry.get(VECTOR_EXTENSION)
             try:
-                if vector_format.sanitize_with_report is not None:
-                    sanitized, report = vector_format.sanitize_with_report(output.svg)
-                else:
-                    sanitized, report = vector_format.sanitize(output.svg), None
+                sanitized, report = vector_format.sanitize_with_report(output.svg)
                 info = vector_format.probe(sanitized)
             except InvalidSvgError as e:
                 output.svg = None
@@ -52,7 +49,7 @@ class VectorGenerationOutputHandler(BaseGenerationOutputHandler):
                 metadata['save_error'] = f"Invalid SVG: {e}"
                 return metadata
 
-            if report is not None and (report.removed or report.inlined_style_rules):
+            if report.removed or report.inlined_style_rules:
                 logger.info(
                     "SVG sanitized: removed %d elements, %d attributes, %d style declarations, "
                     "%d style rules; inlined %d style rules",

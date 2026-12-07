@@ -286,9 +286,7 @@ class MediaIndexer:
         """Image files are indexed directly; videos through their thumbnail
         (written asynchronously later, so a miss here can still resolve on a
         retry); mesh files render (and persist) their own thumbnail right
-        here; audio has nothing to resolve. Vectors are skipped on purpose:
-        core has no SVG rasterizer, and tagging or embedding the raw markup
-        would mean parsing untrusted XML in an image decoder."""
+        here; audio has nothing to resolve."""
         if item.file_type == "VECTOR":
             return None
         if item.file_type == "IMAGE":

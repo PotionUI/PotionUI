@@ -63,10 +63,10 @@ PREVIEW_SHARE = 0.02
 SMALL_FRACTION = 0.5
 
 _TAG = re.compile(r"<!--.*?-->|<\?.*?\?>|<(/?)([A-Za-z][\w:.-]*)\b[^<>]*?(/?)>", re.DOTALL)
-# One svg start or end tag. A nested <svg> is legal SVG, so the drawing ends where
-# the depth of these tags returns to zero, not at the first </svg>.
-_SVG_TAG = re.compile(r"<(/?)svg(?=[\s/>])[^<>]*>")
-_TAG_CARRY_LIMIT = 65536
+_SVG_TAG_HEAD = re.compile(r"<(/?)svg[\s/>]")
+_TAG_HEAD_LENGTH = 6
+_COMMENT_OPEN = "<!--"
+_CDATA_OPEN = "<![CDATA["
 
 
 class IncompleteSvgError(ValueError):
@@ -81,37 +81,117 @@ class Vectorized:
     height: Optional[float]
 
 
-class SvgDepth:
+class SvgScanner:
     def __init__(self) -> None:
         self.depth = 0
         self.start: Optional[int] = None
+        self.position = 0
+        self.mode = "text"
+        self.opening = ""
+        self.head = ""
+        self.last = ""
+        self.quote: Optional[str] = None
+        self.tag_start = 0
+        self.tail = ""
 
-    def feed(self, match: "re.Match[str]", offset: int = 0) -> Optional[int]:
-        closing = match.group(1) == "/"
-        if closing:
+    def feed(self, text: str) -> Optional[int]:
+        for char in text:
+            end = self._step(char)
+            self.position += 1
+            if end is not None:
+                return end
+        return None
+
+    def _step(self, char: str) -> Optional[int]:
+        if self.mode == "text":
+            if char == "<":
+                self._open_tag()
+            return None
+        if self.mode in ("comment", "cdata"):
+            closing = "--" if self.mode == "comment" else "]]"
+            if char == ">" and self.tail == closing:
+                self.mode = "text"
+            self.tail = (self.tail + char)[-2:]
+            return None
+        if self.mode == "opening":
+            self.opening += char
+            if self.opening == _COMMENT_OPEN:
+                self.mode, self.tail = "comment", ""
+                return None
+            if self.opening == _CDATA_OPEN:
+                self.mode, self.tail = "cdata", ""
+                return None
+            if _COMMENT_OPEN.startswith(self.opening) or _CDATA_OPEN.startswith(self.opening):
+                return None
+            self.mode = "tag"
+            self.head = self.opening[:-1]
+        return self._tag_char(char)
+
+    def _open_tag(self) -> None:
+        self.mode = "opening"
+        self.opening = "<"
+        self.head = ""
+        self.last = ""
+        self.quote = None
+        self.tag_start = self.position
+
+    def _tag_char(self, char: str) -> Optional[int]:
+        if self.quote is not None:
+            if char == self.quote:
+                self.quote = None
+            return None
+        if char in "\"'":
+            self.quote = char
+        elif char == "<":
+            self._open_tag()
+            return None
+        elif char == ">":
+            self.mode = "text"
+            return self._close_tag()
+        if len(self.head) < _TAG_HEAD_LENGTH:
+            self.head += char
+        if not char.isspace():
+            self.last = char
+        return None
+
+    def _close_tag(self) -> Optional[int]:
+        match = _SVG_TAG_HEAD.match(self.head + ">")
+        if match is None:
+            return None
+        end = self.position + 1
+        if match.group(1) == "/":
             if self.depth == 0:
                 return None
             self.depth -= 1
-            return offset + match.end() if self.depth == 0 else None
+            return end if self.depth == 0 else None
         if self.depth == 0:
-            self.start = offset + match.start()
-        if match.group(0).endswith("/>"):
-            return offset + match.end() if self.depth == 0 else None
+            self.start = self.tag_start
+        if self.last == "/":
+            return end if self.depth == 0 else None
         self.depth += 1
         return None
 
 
 def complete_svg_span(text: str) -> Optional[tuple[int, int]]:
-    depth = SvgDepth()
-    for match in _SVG_TAG.finditer(text):
-        end = depth.feed(match)
-        if end is not None:
-            return depth.start, end
-    return None
+    scanner = SvgScanner()
+    end = scanner.feed(text)
+    return (scanner.start, end) if end is not None else None
+
+
+def _last_close_span(text: str) -> Optional[tuple[int, int]]:
+    scanner = SvgScanner()
+    scanner.feed(text)
+    if scanner.start is None:
+        return None
+    close = text.rfind("</svg")
+    end = text.find(">", close) if close > scanner.start else -1
+    return (scanner.start, end + 1) if end >= 0 else None
 
 
 def extract_svg(text: str, tokens: int, stopped: bool) -> str:
     span = complete_svg_span(text)
+    if span is None and stopped:
+        span = _last_close_span(text)
     if span is None:
         if not stopped:
             raise IncompleteSvgError(
@@ -124,22 +204,10 @@ def extract_svg(text: str, tokens: int, stopped: bool) -> str:
 class SvgEnd:
     def __init__(self, tokenizer) -> None:
         self.tokenizer = tokenizer
-        self.carry = ""
-        self.depth = SvgDepth()
+        self.scanner = SvgScanner()
 
     def __call__(self, token: int) -> bool:
-        text = self.carry + self.tokenizer.decode([token])
-        consumed = 0
-        for match in _SVG_TAG.finditer(text):
-            consumed = match.end()
-            if self.depth.feed(match) is not None:
-                return True
-        tail = text[consumed:]
-        cut = tail.rfind("<")
-        self.carry = tail[cut:] if cut >= 0 and ">" not in tail[cut:] else ""
-        if len(self.carry) > _TAG_CARRY_LIMIT:
-            self.carry = ""
-        return False
+        return self.scanner.feed(self.tokenizer.decode([token])) is not None
 
 
 def partial_svg(text: str) -> Optional[str]:

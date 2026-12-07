@@ -192,7 +192,9 @@ Two pipes use it:
   decoding ignores the seed, so no seed is reported then: no `SeedGenerationOutput`, a `None` seed on
   the vector and an empty `seed` output. Decoding stops where the first `<svg>` element closes,
   counting nested `<svg>` start and end tags (a self-closing one counts as both), so a drawing with an
-  inner `<svg>` is not cut at the inner `</svg>`. The generator keeps that element, crops its viewBox
+  inner `<svg>` is not cut at the inner `</svg>`. Tags inside comments, CDATA sections and quoted
+  attribute values are not counted. If the model stops on its own while the count is still open, the
+  drawing runs to the last `</svg>`. The generator keeps that element, crops its viewBox
   back to the source image's own rectangle (`crop_to_image`, on by default; a drawing without a
   valid viewBox is cropped in its own `width` x `height`, otherwise in the model's 1024 x 1024
   view; only `viewBox`, `width` and `height` change, so geometry outside the crop stays in the file

@@ -7,7 +7,7 @@ from safetensors.torch import save_file
 from src.pipelines.contracts import IOType, PipeInput
 from src.pipelines.catalog import PipeCatalog
 from src.pipelines.outputs import ModelsGenerationOutput
-from src.pipelines.pipes.model_loader.deepseek_ocr.main import ModelLoaderDeepseekOcrPipe
+from src.pipelines.pipes.model_loader.deepseek_ocr.main import ModelLoaderDeepseekOcrPipe, placement_budget
 from src.platform.runtime.native.arch.deepseek_ocr.tokenizer import DeepseekOcrTokenizer
 from tests.fixtures.family_shape_fixtures import DEEPSEEK_OCR_SHAPES
 
@@ -40,7 +40,7 @@ class _Gpu:
         self.hints.append(max_vram_gb)
         return self.budget
 
-    def get_vram_cap(self, max_vram_gb=None):
+    def get_configured_vram_cap(self, max_vram_gb=None):
         return self.cap
 
 
@@ -196,3 +196,16 @@ def test_refuses_a_missing_path():
     pipe = ModelLoaderDeepseekOcrPipe({"model": {}, "device": "cpu"})
     with pytest.raises(ValueError):
         pipe.process(PipeInput(input={}), lambda output: None)
+
+
+@pytest.mark.parametrize("budget,weights_gb,expected", [
+    (None, 6.0, None),
+    (8.0, 6.0, None),
+    (4.0, 6.0, 4.0),
+    (4.0, None, 4.0),
+    (None, None, None),
+])
+def test_placement_budget_passes_the_budget_through_when_the_weights_do_not_fit_or_are_unknown(
+    budget, weights_gb, expected,
+):
+    assert placement_budget(budget, weights_gb) == expected

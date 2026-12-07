@@ -514,3 +514,43 @@ def test_preparing_small_images_is_optional_and_keeps_the_crop(monkeypatch, enab
     result, _ = _run(_bundle(), [_flat_logo((20, 10))], {"prepare_small": enabled, "live_preview": False})
     assert seen == ([((20, 10), (64, 32), 64)] if enabled else [])
     assert 'viewBox="0 256 1024 512"' in result.output["vector"][0]
+
+
+
+HIDDEN_OPENINGS = [
+    '<svg xmlns="http://www.w3.org/2000/svg"><!-- <svg> --><rect width="1" height="1"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><text a="<svg>">x</text></svg>',
+    "<svg xmlns=\"http://www.w3.org/2000/svg\"><text a='</svg>'>x</text><rect/></svg>",
+    '<svg xmlns="http://www.w3.org/2000/svg"><text><![CDATA[<svg> ]] > ]]></text></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><!-- -- > <svg> --><svg/></svg>',
+]
+
+
+@pytest.mark.parametrize("drawing", HIDDEN_OPENINGS)
+def test_extract_svg_ignores_svg_tags_in_comments_cdata_and_attribute_values(drawing):
+    assert extract_svg("lead " + drawing + "<svg></svg>", 5, False) == drawing
+
+
+@pytest.mark.parametrize("drawing", HIDDEN_OPENINGS)
+@pytest.mark.parametrize("chunk", [1, 2, 3, 5, 7])
+def test_svg_end_ignores_svg_tags_in_comments_cdata_and_attribute_values(drawing, chunk):
+    class _ChunkTokenizer:
+        def decode(self, ids):
+            return pieces[ids[0]]
+
+    text = drawing + "<svg></svg>"
+    pieces = [text[index:index + chunk] for index in range(0, len(text), chunk)]
+    watch = SvgEnd(_ChunkTokenizer())
+    stop = [watch(index) for index in range(len(pieces))].index(True)
+    assert stop == (len(drawing) - 1) // chunk
+
+
+def test_a_stopped_model_falls_back_to_the_last_close_when_the_depth_never_returns_to_zero():
+    text = 'lead <svg xmlns="http://www.w3.org/2000/svg"><svg><rect/></svg> trailing'
+    assert extract_svg(text, 5, True) == text[5:-len(" trailing")]
+
+
+def test_an_unfinished_drawing_without_a_stop_still_raises():
+    text = '<svg xmlns="http://www.w3.org/2000/svg"><svg><rect/></svg>'
+    with pytest.raises(IncompleteSvgError):
+        extract_svg(text, 5, False)

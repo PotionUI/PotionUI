@@ -265,9 +265,7 @@ class GpuMonitor:
         """
         self._vram_cap_gb = float(cap_gb) if cap_gb is not None else None
 
-    def get_vram_cap(self, max_vram_gb: Optional[float] = None) -> Optional[float]:
-        """The configured VRAM cap alone (backend cap and pipe hint), without
-        the free-memory term of :meth:`get_vram_budget`."""
+    def get_configured_vram_cap(self, max_vram_gb: Optional[float] = None) -> Optional[float]:
         return effective_vram_budget_gb(self._vram_cap_gb, max_vram_gb, None)
 
     def _with_reclaimable(self, available_gb: float, reclaimable_gb: float) -> float:

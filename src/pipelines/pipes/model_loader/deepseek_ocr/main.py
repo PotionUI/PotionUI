@@ -103,17 +103,13 @@ class ModelLoaderDeepseekOcrPipe(BaseModelLoaderPipe):
         hint = self.config.get("vram_limit_gb", None)
         if gpu is None:
             return hint if hint and hint > 0 else None
-        return gpu.get_vram_cap(hint)
+        return gpu.get_configured_vram_cap(hint)
 
     def _vram_budget(self, pipe_input: PipeInput) -> Optional[float]:
         return _vram_budget_fn(pipe_input, self.config.get("vram_limit_gb", None), "MODEL LOADER DEEPSEEK-OCR")
 
 
-def placement_budget(budget: Optional[float], weights_gb: float) -> Optional[float]:
-    # The generator holds every weight on the GPU while it decodes, so a streamed
-    # manual_cast build saves nothing there and loses expert packing and the decode
-    # CUDA graphs. A budget the BF16 file fits builds standard ops; one it does not
-    # fit goes to placement as is. The generator checks its whole need against the configured cap.
-    if budget is None or weights_gb <= budget:
+def placement_budget(budget: Optional[float], weights_gb: Optional[float]) -> Optional[float]:
+    if budget is None or (weights_gb is not None and weights_gb <= budget):
         return None
     return budget

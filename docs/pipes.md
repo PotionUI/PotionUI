@@ -2299,6 +2299,7 @@ Load a native DeepSeek-OCR checkpoint (Unlimited-SVG): SAM and CLIP encoders, pr
 | Name | IO Type | Required | Array | Description |
 |---|---|---|---|---|
 | `MODELS` | `SERVICE` | no | no | Model lifecycle service for reuse across runs |
+| `GPU` | `SERVICE` | no | no | GPU manager for the VRAM budget |
 
 **Outputs**
 
@@ -2312,6 +2313,7 @@ Load a native DeepSeek-OCR checkpoint (Unlimited-SVG): SAM and CLIP encoders, pr
 |---|---|---|---|---|---|---|---|
 | `model` | `dict` | — | yes | — | — | — | DeepSeek-OCR or Unlimited-SVG safetensors checkpoint |
 | `device` | `str` | `"cuda"` | no | `cuda`, `cpu` | — | — | Compute device |
+| `vram_limit_gb` | `float` | — | no | — | — | — | VRAM budget hint (backend-injected) |
 
 ### <a id="pipe-model-loader-flux"></a>`model_loader/flux`
 

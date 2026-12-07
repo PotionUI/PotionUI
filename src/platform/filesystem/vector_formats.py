@@ -646,7 +646,7 @@ def crop_svg_view_box(text: str, x: float, y: float, width: float, height: float
         raise ValueError("crop rectangle must be finite")
     if width <= 0 or height <= 0:
         raise ValueError("crop rectangle must have a positive size")
-    root = _parse(text)
+    root = _parse(text, SanitizeReport())
     info = _info(root.attributes)
     scale_x = scale_y = 1.0
     if info.view_box is not None:

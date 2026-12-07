@@ -39,6 +39,10 @@ DEEPSEEK_OCR_SIGNATURE_KEYS = (
     "model.view_seperator",
     "model.embed_tokens.weight",
 )
+
+
+def is_deepseek_ocr_signature(keys: Collection[str]) -> bool:
+    return all(key in keys for key in DEEPSEEK_OCR_SIGNATURE_KEYS)
 TRELLIS2_STRUCTURE_PREFIX = "model.structure_model."
 TRELLIS2_SHAPE_PREFIX = "model.img2shape."
 TRELLIS2_SHAPE_512_PREFIX = "model.img2shape_512."
@@ -207,7 +211,7 @@ def family_from_keys(keys: Collection[str], shape_of: ShapeOf) -> FamilyMatch | 
     if YUE2_SIG in keys and YUE2_SIG2 in keys:
         return FamilyMatch("yue2")
 
-    if all(key in keys for key in DEEPSEEK_OCR_SIGNATURE_KEYS):
+    if is_deepseek_ocr_signature(keys):
         return FamilyMatch("deepseek_ocr")
 
     if FLUX_SIG not in keys or "img_in.weight" not in keys:

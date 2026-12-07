@@ -56,7 +56,14 @@ def test_header_detection_needs_every_signature_key(missing):
     assert match is None or match.family != "deepseek_ocr"
 
 
-@pytest.mark.parametrize("missing", ["model.vision_model.", "model.sam_model.pos_embed", "model.layers.0.self_attn."])
+@pytest.mark.parametrize("missing", DEEPSEEK_OCR_SIGNATURE_KEYS)
+def test_the_engine_detector_needs_every_signature_key(missing):
+    shapes = {key: shape for key, shape in DEEPSEEK_OCR_SHAPES.items() if key != missing}
+    config = detect_unet_config(_meta(shapes))
+    assert config is None or config.get("image_model") != "deepseek_ocr"
+
+
+@pytest.mark.parametrize("missing", ["model.vision_model.transformer.", "model.sam_model.pos_embed", "model.layers.0.self_attn."])
 def test_a_partial_checkpoint_is_refused_by_the_engine_detector(missing):
     shapes = {key: shape for key, shape in DEEPSEEK_OCR_SHAPES.items() if not key.startswith(missing)}
     with pytest.raises(NativeEngineUnsupportedError, match="DeepSeek-OCR"):

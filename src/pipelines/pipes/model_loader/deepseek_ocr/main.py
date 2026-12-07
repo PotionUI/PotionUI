@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from src.pipelines.contracts import (
     IOType,
@@ -12,9 +12,13 @@ from src.pipelines.contracts import (
     PipeOutputSpec,
 )
 from src.pipelines.outputs import ModelGenerationOutput, ModelsGenerationOutput
-from src.pipelines.pipes._shared.generation.config_specs import device_config_spec
+from src.pipelines.pipes._shared.generation.config_specs import device_config_spec, vram_limit_config_spec
 from src.pipelines.pipes._shared.generation.loader_base import BaseModelLoaderPipe
-from src.pipelines.pipes._shared.generation.loader_helpers import ComponentProgress, path_of as _path_of
+from src.pipelines.pipes._shared.generation.loader_helpers import (
+    ComponentProgress,
+    path_of as _path_of,
+    vram_budget as _vram_budget_fn,
+)
 from src.pipelines.pipes._shared.generation.loader_lifecycle import Component, ComponentLifecycle
 from src.pipelines.pipes.model_loader.deepseek_ocr.bundle import DeepseekOcrModelBundle
 from src.platform.runtime.model_lifecycle.lifecycle import file_size_gb
@@ -32,12 +36,14 @@ class ModelLoaderDeepseekOcrPipe(BaseModelLoaderPipe):
         return [
             PipeConfigSpec("model", dict, None, "DeepSeek-OCR or Unlimited-SVG safetensors checkpoint", required=True),
             device_config_spec(),
+            vram_limit_config_spec(),
         ]
 
     @classmethod
     def inputs(cls) -> List[PipeInputSpec]:
         return [
             PipeInputSpec("MODELS", IOType.SERVICE, False, "Model lifecycle service for reuse across runs", is_array=False),
+            PipeInputSpec("GPU", IOType.SERVICE, False, "GPU manager for the VRAM budget", is_array=False),
         ]
 
     @classmethod
@@ -66,7 +72,9 @@ class ModelLoaderDeepseekOcrPipe(BaseModelLoaderPipe):
             raise ValueError("model_loader/deepseek_ocr requires a model file path")
 
         device = self.config.get("device", "cuda")
-        loader = NativeEngineLoader(device=device, vram_gb=None, fp8_quantize="off")
+        budget = self._vram_budget(pipe_input)
+        loader = NativeEngineLoader(device=device, vram_gb=placement_budget(budget, file_size_gb(model_path)),
+                                    fp8_quantize="off")
 
         models = pipe_input.input.get("MODELS", None)
         progress = ComponentProgress(generation_outputs, models, self.progress_message(), total=1)
@@ -86,4 +94,26 @@ class ModelLoaderDeepseekOcrPipe(BaseModelLoaderPipe):
             from src.platform.runtime.native.arch.deepseek_ocr.tokenizer import DeepseekOcrTokenizer
 
             model.tokenizer = DeepseekOcrTokenizer()
-        return PipeOutput(output={"model": DeepseekOcrModelBundle(model=model, cache_key=cache_key)})
+        return PipeOutput(output={"model": DeepseekOcrModelBundle(
+            model=model, cache_key=cache_key, vram_cap_gb=self._vram_cap(pipe_input),
+        )})
+
+    def _vram_cap(self, pipe_input: PipeInput) -> Optional[float]:
+        gpu = pipe_input.input.get("GPU", None)
+        hint = self.config.get("vram_limit_gb", None)
+        if gpu is None:
+            return hint if hint and hint > 0 else None
+        return gpu.get_vram_cap(hint)
+
+    def _vram_budget(self, pipe_input: PipeInput) -> Optional[float]:
+        return _vram_budget_fn(pipe_input, self.config.get("vram_limit_gb", None), "MODEL LOADER DEEPSEEK-OCR")
+
+
+def placement_budget(budget: Optional[float], weights_gb: float) -> Optional[float]:
+    # The generator holds every weight on the GPU while it decodes, so a streamed
+    # manual_cast build saves nothing there and loses expert packing and the decode
+    # CUDA graphs. A budget the BF16 file fits builds standard ops; one it does not
+    # fit goes to placement as is. The generator checks its whole need against the configured cap.
+    if budget is None or weights_gb <= budget:
+        return None
+    return budget

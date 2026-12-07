@@ -50,7 +50,10 @@ MODEL_VIEW = 1024.0
 ENCODE_PEAK_GB = 1.0
 BYTES_PER_GB = 1024 ** 3
 
-_SVG = re.compile(r"<svg\b.*?</svg>", re.DOTALL)
+# One svg start or end tag. A nested <svg> is legal SVG, so the drawing ends where
+# the depth of these tags returns to zero, not at the first </svg>.
+_SVG_TAG = re.compile(r"<(/?)svg(?=[\s/>])[^<>]*>")
+_TAG_CARRY_LIMIT = 65536
 
 
 class IncompleteSvgError(ValueError):
@@ -65,35 +68,64 @@ class Vectorized:
     height: Optional[float]
 
 
+class SvgDepth:
+    def __init__(self) -> None:
+        self.depth = 0
+        self.start: Optional[int] = None
+
+    def feed(self, match: "re.Match[str]", offset: int = 0) -> Optional[int]:
+        closing = match.group(1) == "/"
+        if closing:
+            if self.depth == 0:
+                return None
+            self.depth -= 1
+            return offset + match.end() if self.depth == 0 else None
+        if self.depth == 0:
+            self.start = offset + match.start()
+        if match.group(0).endswith("/>"):
+            return offset + match.end() if self.depth == 0 else None
+        self.depth += 1
+        return None
+
+
+def complete_svg_span(text: str) -> Optional[tuple[int, int]]:
+    depth = SvgDepth()
+    for match in _SVG_TAG.finditer(text):
+        end = depth.feed(match)
+        if end is not None:
+            return depth.start, end
+    return None
+
+
 def extract_svg(text: str, tokens: int, stopped: bool) -> str:
-    match = _SVG.search(text)
-    if match is None:
+    span = complete_svg_span(text)
+    if span is None:
         if not stopped:
             raise IncompleteSvgError(
                 f"the SVG was still open after {tokens} tokens; raise max_new_tokens to let it finish"
             )
         raise IncompleteSvgError(f"the model stopped after {tokens} tokens without writing a complete <svg> element")
-    return match.group()
+    return text[span[0]:span[1]]
 
 
 class SvgEnd:
     def __init__(self, tokenizer) -> None:
         self.tokenizer = tokenizer
-        self.tail = ""
-        self.opened = False
+        self.carry = ""
+        self.depth = SvgDepth()
 
     def __call__(self, token: int) -> bool:
-        text = self.tail + self.tokenizer.decode([token])
-        if not self.opened:
-            start = text.find("<svg")
-            if start < 0:
-                self.tail = text[-4:]
-                return False
-            self.opened = True
-            text = text[start + 4:]
-        if "</svg>" in text:
-            return True
-        self.tail = text[-5:]
+        text = self.carry + self.tokenizer.decode([token])
+        consumed = 0
+        for match in _SVG_TAG.finditer(text):
+            consumed = match.end()
+            if self.depth.feed(match) is not None:
+                return True
+        tail = text[consumed:]
+        cut = tail.rfind("<")
+        self.carry = tail[cut:] if cut >= 0 and ">" not in tail[cut:] else ""
+        if len(self.carry) > _TAG_CARRY_LIMIT:
+            self.carry = ""
         return False
 
 
@@ -120,6 +152,15 @@ def vram_need_gb(model, max_new_tokens: int) -> float:
     weights = 0 if resident else module_weights_bytes(module)
     cache = module.cfg.lm.kv_cache_bytes(min(POSITIONS, PROMPT_TOKENS + max_new_tokens))
     return (weights + cache) / BYTES_PER_GB + ENCODE_PEAK_GB + minimum_inference_memory_gb()
+
+
+def check_budget(budget_gb: Optional[float], need_gb: float, device: str, max_new_tokens: int) -> None:
+    if budget_gb is None or not str(device).startswith("cuda") or need_gb <= budget_gb:
+        return
+    raise ValueError(
+        f"generator/deepseek_ocr needs {need_gb:.1f} GB of VRAM for {max_new_tokens} new tokens, "
+        f"over the {budget_gb:.1f} GB VRAM limit; lower max_new_tokens or raise the limit"
+    )
 
 
 def make_room(model, device: str, need_gb: float) -> list[Any]:
@@ -209,23 +250,28 @@ class GeneratorDeepseekOcrPipe(BasePipe):
         params = self._params()
         attention = str(self.config.get("attention") or "eager")
         seeds = self._seeds(pipe_input, len(images))
+        greedy = params["temperature"] <= 0
         device = self.config.get("device") or "cuda"
         results: List[Vectorized] = []
         previous_attention = model.module.attention_impl
+        need_gb = vram_need_gb(model, params["max_new_tokens"])
+        check_budget(getattr(bundle, "vram_cap_gb", None), need_gb, device, params["max_new_tokens"])
         try:
-            make_room(model, device, vram_need_gb(model, params["max_new_tokens"]))
+            make_room(model, device, need_gb)
             model.move_to(device)
             model.module.set_attention(attention)
             for index, (image, seed) in enumerate(zip(images, seeds)):
                 if is_cancelled():
                     raise SamplingCancelled()
-                generation_outputs(SeedGenerationOutput(index=index, seed=seed))
+                if not greedy:
+                    generation_outputs(SeedGenerationOutput(index=index, seed=seed))
                 result = self._vectorize(
                     model.module, tokenizer, image, seed, params, index, len(images), generation_outputs, is_cancelled,
                 )
                 results.append(result)
                 generation_outputs(GalleryGenerationOutput(images=[], vectors=[VectorGenerationOutput(
-                    svg=result.svg, temporary=False, seed=result.seed, width=result.width, height=result.height,
+                    svg=result.svg, temporary=False, seed=None if greedy else result.seed,
+                    width=result.width, height=result.height,
                 )]))
         finally:
             model.module.set_attention(previous_attention)
@@ -235,7 +281,7 @@ class GeneratorDeepseekOcrPipe(BasePipe):
             state="Vectorized the image" if len(results) == 1 else f"Vectorized <<NUMBER:{len(results)}>> images",
             icon=Icon(name="check"),
         ))
-        return PipeOutput(output={"vector": [r.svg for r in results], "seed": seeds})
+        return PipeOutput(output={"vector": [r.svg for r in results], "seed": [] if greedy else seeds})
 
     def _vectorize(
         self, module, tokenizer, image, seed: int, params, index: int, count: int,

@@ -175,19 +175,27 @@ Two pipes use it:
   quantisation off (the auto policy would also quantise the experts and the 129,280-row LM head, a
   path this family has not been checked on), refuses any other family, attaches the vendored
   tokenizer and outputs a `DeepseekOcrModelBundle` whose model is held weakly by the `MODELS`
-  lifecycle service, as the other bundles are. It passes no VRAM budget to the engine, so the BF16
-  file gets the standard ops: with a budget `plan_placement` can pick `manual_cast`, under which the
-  experts are never packed and decoding falls to about 55 tokens/s. It has no `dtype` option.
-- `generator/deepseek_ocr` takes the bundle and one or more `IMAGE` inputs. Before moving the model
-  it asks the residency registry to offload other models until its need fits in free VRAM: the
+  lifecycle service, as the other bundles are. It reads the VRAM budget from the `GPU` service and
+  `vram_limit_gb`, like the other loaders. When the BF16 file fits that budget it builds the standard
+  ops: handed the budget, `plan_placement` can pick `manual_cast` for headroom the generator does not
+  need (it keeps every weight on the GPU while it decodes), and under `manual_cast` the experts are
+  never packed and decoding falls to about 55 tokens/s. A budget the file does not fit goes to
+  placement as is. The configured cap (the backend's VRAM cap and `vram_limit_gb`, without the
+  free-memory term) rides on the bundle for the generator. It has no `dtype` option.
+- `generator/deepseek_ocr` takes the bundle and one or more `IMAGE` inputs. A need over the
+  bundle's VRAM cap fails before anything moves. Before moving the model it asks the residency registry to offload other models until its need fits in free VRAM: the
   weights, the KV cache for 1,100 prompt tokens plus `max_new_tokens` (at most 31,668, which with
   the prompt fills the 32,768 positions), 1 GB for the encode peak and
   `minimum_inference_memory_gb()`. For each image it encodes, prompts with `<image> SVG:` and
-  decodes, greedy by default, with progress every 64 tokens and cancellation between steps. Decoding
-  stops at the first `</svg>` after an `<svg`. The generator keeps that element, crops its viewBox
+  decodes, greedy by default, with progress every 64 tokens and cancellation between steps. Greedy
+  decoding ignores the seed, so no seed is reported then: no `SeedGenerationOutput`, a `None` seed on
+  the vector and an empty `seed` output. Decoding stops where the first `<svg>` element closes,
+  counting nested `<svg>` start and end tags (a self-closing one counts as both), so a drawing with an
+  inner `<svg>` is not cut at the inner `</svg>`. The generator keeps that element, crops its viewBox
   back to the source image's own rectangle (`crop_to_image`, on by default; a drawing without a
   valid viewBox is cropped in its own `width` x `height`, otherwise in the model's 1024 x 1024
-  view), sanitises it with `sanitize_svg`, and emits it at once as a `VectorGenerationOutput` in
+  view; only `viewBox`, `width` and `height` change, so geometry outside the crop stays in the file
+  and is merely not shown), sanitises it with `sanitize_svg`, and emits it at once as a `VectorGenerationOutput` in
   its own `GalleryGenerationOutput`, so an error or a cancellation on a later image keeps the
   earlier drawings. A drawing still open when `max_new_tokens` runs out, an output with no complete
   `<svg>` element, one the sanitizer refuses, or an image too elongated to pad fails with an

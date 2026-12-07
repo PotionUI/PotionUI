@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 class DeepseekOcrModelBundle:
     model: NativeModel = field(default=WeakModelRef())
     cache_key: Optional[str] = None
+    vram_cap_gb: Optional[float] = None
 
     @property
     def spec(self):

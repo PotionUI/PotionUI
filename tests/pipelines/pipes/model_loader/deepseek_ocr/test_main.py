@@ -30,13 +30,30 @@ class _Models:
         return self.held[key]
 
 
-def _load(path, models=None, **config):
+class _Gpu:
+    def __init__(self, budget, cap):
+        self.budget = budget
+        self.cap = cap
+        self.hints = []
+
+    def get_vram_budget(self, max_vram_gb=None, safety_margin=0.85, reclaimable_gb=0.0):
+        self.hints.append(max_vram_gb)
+        return self.budget
+
+    def get_vram_cap(self, max_vram_gb=None):
+        return self.cap
+
+
+def _load(path, models=None, gpu=None, **config):
     models = models if models is not None else _Models()
     outputs = []
     pipe = ModelLoaderDeepseekOcrPipe(
         {"model": {"file_path": str(path), "name": "Unlimited-SVG"}, "device": "cpu", **config},
     )
-    result = pipe.process(PipeInput(input={"MODELS": models}), outputs.append)
+    inputs = {"MODELS": models}
+    if gpu is not None:
+        inputs["GPU"] = gpu
+    result = pipe.process(PipeInput(input=inputs), outputs.append)
     return result.output["model"], outputs
 
 
@@ -118,6 +135,61 @@ def test_the_loader_builds_standard_ops_where_a_vram_budget_would_cast_on_forwar
     models = _Models()
     bundle, _ = _load(path, models)
     assert not isinstance(bundle.model.module.lm_head, manual_cast.Linear)
+
+
+def _spy_loader(monkeypatch):
+    from types import SimpleNamespace
+
+    from src.platform.runtime.native.engine import NativeEngineLoader
+
+    seen = {}
+
+    def load(self, *args, **kwargs):
+        seen["vram_gb"] = self.vram_gb
+        return SimpleNamespace(spec=SimpleNamespace(family="deepseek_ocr", variant="deepseek_ocr_3b"), tokenizer=object())
+
+    monkeypatch.setattr(NativeEngineLoader, "load", load)
+    return seen
+
+
+def test_a_budget_the_file_fits_builds_standard_ops_and_the_cap_reaches_the_bundle(tmp_path, monkeypatch):
+    seen = _spy_loader(monkeypatch)
+    path = tmp_path / "x.safetensors"
+    path.write_bytes(b"0" * 1024)
+    gpu = _Gpu(budget=20.0, cap=12.0)
+
+    bundle, _ = _load(path, gpu=gpu, vram_limit_gb=12.0)
+
+    assert seen["vram_gb"] is None
+    assert gpu.hints == [12.0]
+    assert bundle.vram_cap_gb == 12.0
+
+
+def test_a_budget_the_file_does_not_fit_goes_to_placement(tmp_path, monkeypatch):
+    seen = _spy_loader(monkeypatch)
+    path = tmp_path / "x.safetensors"
+    path.write_bytes(b"0" * (2 * 1024 * 1024))
+
+    _load(path, gpu=_Gpu(budget=0.001, cap=None))
+
+    assert seen["vram_gb"] == 0.001
+
+
+def test_the_limit_alone_is_the_cap_without_a_gpu_service(tmp_path, monkeypatch):
+    _spy_loader(monkeypatch)
+    path = tmp_path / "x.safetensors"
+    path.write_bytes(b"")
+
+    bundle, _ = _load(path, vram_limit_gb=6.0)
+
+    assert bundle.vram_cap_gb == 6.0
+
+
+def test_declares_the_vram_limit_and_the_gpu_service():
+    config = {spec.name for spec in ModelLoaderDeepseekOcrPipe.configuration()}
+    inputs = {spec.name for spec in ModelLoaderDeepseekOcrPipe.inputs()}
+    assert "vram_limit_gb" in config
+    assert "GPU" in inputs
 
 
 def test_refuses_a_missing_path():

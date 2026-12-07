@@ -9,7 +9,13 @@ from PIL import Image
 from src.pipelines.contracts import IOType, PipeInput
 from src.pipelines.outputs import GalleryGenerationOutput, SeedGenerationOutput
 from src.pipelines.pipes.generator.deepseek_ocr import main as generator_main
-from src.pipelines.pipes.generator.deepseek_ocr.main import GeneratorDeepseekOcrPipe, SvgEnd, crop_to_source, extract_svg
+from src.pipelines.pipes.generator.deepseek_ocr.main import (
+    GeneratorDeepseekOcrPipe,
+    IncompleteSvgError,
+    SvgEnd,
+    crop_to_source,
+    extract_svg,
+)
 from src.platform.runtime.native.arch.deepseek_ocr import ar_loop
 from src.platform.runtime.native.arch.deepseek_ocr.config import IMAGE_TOKEN_ID
 from src.platform.runtime.native.arch.deepseek_ocr.preprocess import content_box
@@ -77,7 +83,7 @@ def test_declares_an_image_to_vector_pipe():
 def test_vectorizes_each_image_into_a_cropped_sanitized_svg():
     bundle = _bundle()
     images = [Image.new("RGB", (40, 20), (200, 10, 10)), Image.new("RGB", (20, 40), (10, 200, 10))]
-    result, outputs = _run(bundle, images, {"seed": 7})
+    result, outputs = _run(bundle, images, {"seed": 7, "temperature": 0.5})
     svgs = result.output["vector"]
     assert result.output["seed"] == [7, 8]
     assert len(svgs) == 2
@@ -93,6 +99,30 @@ def test_vectorizes_each_image_into_a_cropped_sanitized_svg():
     assert [o.seed for o in outputs if isinstance(o, SeedGenerationOutput)] == [7, 8]
     assert bundle.model.moves == ["to:cpu", "offload"]
     assert bundle.model.module.attention_impl == "eager"
+
+
+def test_a_need_over_the_vram_cap_is_refused_before_the_move(monkeypatch):
+    bundle = _bundle()
+    bundle.vram_cap_gb = 0.001
+    with pytest.raises(ValueError, match="VRAM limit"):
+        _run(bundle, [Image.new("RGB", (16, 16))], {"device": "cuda:0"})
+    assert bundle.model.moves == []
+
+
+def test_no_cap_check_on_the_cpu():
+    bundle = _bundle()
+    bundle.vram_cap_gb = 0.001
+    result, _ = _run(bundle, [Image.new("RGB", (16, 16))])
+    assert len(result.output["vector"]) == 1
+
+
+def test_greedy_decoding_reports_no_seed():
+    result, outputs = _run(_bundle(), [Image.new("RGB", (16, 16))], {"seed": 7})
+
+    assert result.output["seed"] == []
+    assert not [o for o in outputs if isinstance(o, SeedGenerationOutput)]
+    gallery = [o for o in outputs if isinstance(o, GalleryGenerationOutput)]
+    assert gallery[0].vectors[0].seed is None
 
 
 def test_crop_can_be_turned_off():
@@ -278,4 +308,52 @@ def test_cancellation_offloads_the_model():
 
 def test_extract_svg_takes_the_first_complete_document():
     assert extract_svg("x" + SVG + SVG, 5, True) == SVG
+
+
+NESTED = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+    '<svg x="1" width="4" height="4"><rect width="4" height="4"/></svg>'
+    '<svg/><svg width="2" height="2"/>'
+    '<circle r="1"/></svg>'
+)
+
+
+def test_extract_svg_keeps_a_nested_svg_whole():
+    assert extract_svg("lead " + NESTED + " </svg> tail", 5, True) == NESTED
+
+
+def test_extract_svg_ignores_a_stray_close_before_the_drawing():
+    assert extract_svg("</svg> " + SVG, 5, True) == SVG
+
+
+def test_extract_svg_refuses_a_drawing_cut_inside_a_nested_svg():
+    cut = NESTED[: NESTED.index("<circle")]
+    with pytest.raises(IncompleteSvgError):
+        extract_svg(cut, 5, False)
+
+
+def test_extract_svg_does_not_take_an_svgz_like_tag_for_svg():
+    text = '<svgz></svgz>' + SVG
+    assert extract_svg(text, 5, True) == SVG
+
+
+class _CharTokenizer:
+    def decode(self, ids):
+        return "".join(chr(i) for i in ids)
+
+
+@pytest.mark.parametrize("text,expected_end", [
+    (NESTED + "<svg></svg>", NESTED),
+    ("x </svg> " + SVG + SVG, "x </svg> " + SVG),
+])
+def test_svg_end_stops_where_the_outer_drawing_closes_one_character_at_a_time(text, expected_end):
+    watch = SvgEnd(_CharTokenizer())
+    decisions = [watch(ord(char)) for char in text]
+    assert text[: decisions.index(True) + 1] == expected_end
+
+
+def test_svg_end_does_not_stop_inside_a_nested_svg():
+    watch = SvgEnd(_CharTokenizer())
+    cut = NESTED[: NESTED.index("<circle")]
+    assert not any(watch(ord(char)) for char in cut)
 

@@ -33,8 +33,6 @@ import torch
 
 from src.platform.runtime.model_headers.signatures import (
     ANIMA_SIG,
-    DEEPSEEK_OCR_SIG,
-    DEEPSEEK_OCR_SIG2,
     FLUX2_SIG,
     FLUX3_FLOW_MAP_SIG,
     FLUX3_SIG,
@@ -65,6 +63,7 @@ from src.platform.runtime.model_headers.signatures import (
     WAN_SIG,
     YUE2_SIG,
     YUE2_SIG2,
+    is_deepseek_ocr_signature,
 )
 
 from ..errors import NativeEngineUnsupportedError
@@ -130,7 +129,7 @@ def detect_unet_config(sd: dict[str, torch.Tensor], metadata: dict[str, str] | N
     if YUE2_SIG in sd and YUE2_SIG2 in sd:
         return _detect_yue2(sd)
 
-    if DEEPSEEK_OCR_SIG in sd and DEEPSEEK_OCR_SIG2 in sd:
+    if is_deepseek_ocr_signature(sd):
         return _detect_deepseek_ocr(sd)
 
     if FLUX_SIG not in sd:

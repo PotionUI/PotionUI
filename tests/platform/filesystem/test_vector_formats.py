@@ -562,3 +562,73 @@ def test_too_many_style_rules_is_refused():
     rules = "".join(f".c{index}{{fill:red}}" for index in range(MAX_SVG_STYLE_RULES + 1))
     with pytest.raises(InvalidSvgError, match="rules"):
         sanitize_svg(_wrap(f"<style>{rules}</style>"))
+
+
+def test_decoy_duplicate_ids_do_not_hide_a_use_bomb():
+    ladder = ['<defs><rect id="l0" width="1" height="1"/>']
+    for level in range(1, 11):
+        uses = "".join(f'<use href="#l{level - 1}"/>' for _ in range(10))
+        ladder.append(f'<g id="l{level}">{uses}</g>')
+    ladder.append("</defs>")
+    decoys = "<defs>" + "".join(f'<g id="l{level}"/>' for level in range(11)) + "</defs>"
+    started = time.monotonic()
+    with pytest.raises(InvalidSvgError, match="expands"):
+        sanitize_svg(_wrap("".join(ladder) + decoys + '<use href="#l10"/>'))
+    assert time.monotonic() - started < 5
+
+
+def test_a_self_cycle_behind_a_duplicate_id_is_refused():
+    with pytest.raises(InvalidSvgError, match="cycle"):
+        sanitize_svg(_wrap('<g id="a"><use href="#a"/></g><g id="a"/>'))
+
+
+def test_later_duplicate_ids_are_dropped_and_counted():
+    sanitized, report = sanitize_svg_with_report(_wrap(
+        '<rect id="a" width="1" height="1"/><rect id="a" width="2" height="2"/>'
+    ))
+
+    rects = list(_parsed(sanitized).iter(f"{{{SVG_NS}}}rect"))
+    assert rects[0].get("id") == "a"
+    assert rects[1].get("id") is None
+    assert report.removed_attributes == 1
+
+
+def test_repeated_declarations_in_a_rule_are_collapsed():
+    declarations = ";".join(["fill:red"] * 40_000 + ["fill:blue"])
+    paths = '<path d="M0 0"/>' * 8_000
+    started = time.monotonic()
+    sanitized = sanitize_svg(_wrap(f"<style>path{{{declarations}}}</style>{paths}"))
+    assert time.monotonic() - started < 5
+    assert next(_parsed(sanitized).iter(f"{{{SVG_NS}}}path")).get("style") == "fill:blue"
+
+
+def test_inlining_that_outgrows_the_size_limit_is_refused():
+    family = "a" * 100_000
+    paths = '<path d="M0 0"/>' * 3_000
+    started = time.monotonic()
+    with pytest.raises(InvalidSvgError, match="bytes"):
+        sanitize_svg(_wrap(f"<style>path{{font-family:{family}}}</style>{paths}"))
+    assert time.monotonic() - started < 5
+
+
+def test_pattern_references_are_charged_for_what_they_render():
+    children = '<rect width="1" height="1"/>' * 40_000
+    rects = '<rect width="1" height="1" fill="url(#p)"/>' * 5_000
+    with pytest.raises(InvalidSvgError, match="expands"):
+        sanitize_svg(_wrap(f'<defs><pattern id="p">{children}</pattern></defs>{rects}'))
+
+
+def test_moderate_pattern_and_gradient_reuse_is_kept():
+    rects = '<rect width="1" height="1" fill="url(#p)" stroke="url(#g)"/>' * 1_000
+    sanitized = sanitize_svg(_wrap(
+        '<defs><pattern id="p" width="2" height="2"><rect width="1" height="1"/></pattern>'
+        '<linearGradient id="g"><stop offset="0"/><stop offset="1"/></linearGradient></defs>'
+        f"{rects}"
+    ))
+
+    assert sanitized.count('fill="url(#p)"') == 1_000
+
+
+def test_a_pattern_painting_itself_is_refused():
+    with pytest.raises(InvalidSvgError, match="cycle"):
+        sanitize_svg(_wrap('<pattern id="p"><rect width="1" height="1" fill="url(#p)"/></pattern>'))

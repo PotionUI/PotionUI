@@ -65,6 +65,14 @@ def _app() -> FastAPI:
     def plugin_asset_pdf():
         return Response(b"%PDF-1.7", media_type="application/pdf")
 
+    @app.get("/api/plugins/demo/assets/page.html")
+    def plugin_asset_html():
+        return Response(b"<html><script>alert(1)</script></html>", media_type="text/html")
+
+    @app.get("/api/plugins/demo/assets/icon.svg")
+    def plugin_asset_svg():
+        return Response(b"<svg/>", media_type="image/svg+xml")
+
     @app.get("/api/plugins/demo/report")
     def plugin_pdf():
         return Response(b"%PDF-1.7", media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="r.pdf"'})
@@ -152,6 +160,8 @@ def test_a_response_start_without_headers_gains_nosniff():
     ("/api/plugins/demo/report", 'attachment; filename="r.pdf"'),
     ("/api/plugins/demo/script", "attachment"),
     ("/api/plugins/demo/assets/manual.pdf", "attachment"),
+    ("/api/plugins/demo/assets/page.html", "attachment"),
+    ("/api/plugins/demo/assets/icon.svg", "attachment"),
 ])
 def test_a_script_or_pdf_api_response_is_a_sandboxed_attachment(client, path, disposition):
     response = client.get(path)

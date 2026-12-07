@@ -7,7 +7,12 @@ from src.platform.http.errors import InvalidInputError, NotFoundError
 from src.features.inspirations.collaborators import InspirationCollaborators
 from src.features.inspirations.storage import inspiration_media_key
 from src.features.media.records import Upload
-from src.platform.filesystem.active_content import has_active_extension
+from src.platform.filesystem.active_content import (
+    SVG_MEDIA_TYPE,
+    VECTOR_MEDIA_TYPE,
+    has_active_extension,
+    sanitize_svg_bytes,
+)
 from src.platform.filesystem.storage_driver import uploads_key
 from src.platform.plugins.limit_kinds import AdmissionRequest
 
@@ -19,6 +24,10 @@ def _entry_size(collaborators: InspirationCollaborators, inspiration_id: str, en
         return int(entry["file_size"])
     source = Path(collaborators.file_store.get_full_path(inspiration_media_key(inspiration_id, entry["filename"])))
     return source.stat().st_size if source.is_file() else 0
+
+
+def _is_svg_entry(entry) -> bool:
+    return Path(entry.get("filename") or "").suffix.lower() == ".svg"
 
 
 def save_to_library(collaborators: InspirationCollaborators, inspiration_id: str, user_id: str) -> int:
@@ -37,7 +46,10 @@ def save_to_library(collaborators: InspirationCollaborators, inspiration_id: str
         raise NotFoundError("not_found", "Inspiration not found")
 
     storage_root = Path(collaborators.file_store.base_storage_dir)
-    copyable = [entry for entry in insp.media if not has_active_extension(entry.get("filename"))]
+    copyable = [
+        entry for entry in insp.media
+        if _is_svg_entry(entry) or not has_active_extension(entry.get("filename"))
+    ]
     if collaborators.limit_guard is not None:
         sizes = tuple(_entry_size(collaborators, inspiration_id, entry) for entry in copyable)
         collaborators.limit_guard.admit(AdmissionRequest(
@@ -53,19 +65,28 @@ def save_to_library(collaborators: InspirationCollaborators, inspiration_id: str
             continue
 
         filename = f"{uuid.uuid4()}{source.suffix}"
-        written = collaborators.storage_driver.put_file(uploads_key(filename), source)
+        is_vector = _is_svg_entry(entry)
+        if is_vector:
+            try:
+                content = sanitize_svg_bytes(source.read_bytes())
+            except ValueError as e:
+                logger.warning(f"Skipped library copy of an invalid inspiration SVG {entry.get('filename')!r}: {e}")
+                continue
+            written = collaborators.storage_driver.put_bytes(uploads_key(filename), content)
+        else:
+            written = collaborators.storage_driver.put_file(uploads_key(filename), source)
 
         collaborators.upload_repository.create(Upload(
             user_id=user_id,
             filename=filename,
             original_filename=entry.get("filename") or filename,
-            media_type=entry.get("type"),
-            mime_type=entry.get("mime_type"),
+            media_type=VECTOR_MEDIA_TYPE if is_vector else entry.get("type"),
+            mime_type=SVG_MEDIA_TYPE if is_vector else entry.get("mime_type"),
             width=entry.get("width"),
             height=entry.get("height"),
             duration_seconds=entry.get("duration_seconds"),
             fps=entry.get("fps"),
-            file_size=entry.get("file_size") or written,
+            file_size=written if is_vector else (entry.get("file_size") or written),
         ))
         copied += 1
 

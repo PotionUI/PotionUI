@@ -96,6 +96,10 @@ def publish(
     media_entries = []
     for filename in filenames:
         file_record = files_by_name[filename]
+        if (file_record.file_type or "").upper() == "VECTOR":
+            raise InvalidInputError(
+                "vector_not_publishable", "Vector (SVG) outputs cannot be published to Inspirations yet",
+            )
         media_type = _FILE_TYPE_TO_MEDIA_TYPE.get((file_record.file_type or "").upper())
         if not media_type:
             raise InvalidInputError("invalid_request", f"Cannot publish a {file_record.file_type} file")

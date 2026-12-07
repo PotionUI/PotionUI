@@ -12,7 +12,9 @@ from src.features.generation.history_facade import GenerationHistoryFacade
 from src.features.generation.repository import GenerationRepository
 from src.features.generation.routes import GenerationController, build_router as build_generation_router
 from src.features.media import ImageProcessor, MediaStore, MediaTypeResolver
+from src.features.library import operations as library_operations
 from src.features.media.access import MediaAccess
+from src.features.media.records import Upload
 from src.features.media.routes import MediaController, build_router as build_media_router
 from src.platform.filesystem.active_content import ACTIVE_CONTENT_POLICY
 from src.platform.filesystem.storage_driver import LocalFileStorageDriver
@@ -226,6 +228,19 @@ class TestActiveContentUploads(ActiveContentBase):
         filename = self._library_svg()
         self.current = self.as_admin
 
+        self._assert_sandboxed_attachment(self.client.get(f"/api/media/uploads/{filename}"))
+
+    def test_a_legacy_unsanitized_svg_stored_as_an_image_is_listed_and_served_sandboxed(self):
+        filename = "legacy.svg"
+        self.storage_driver.put_bytes(f"uploads/{filename}", SVG)
+        self.upload_repo.create(Upload(
+            user_id=self.user_id, filename=filename, original_filename="old.svg",
+            media_type="image", mime_type="image/svg+xml", file_size=len(SVG),
+        ))
+
+        result = library_operations.list_items(self.collaborators, self.user_id)
+
+        self.assertEqual([item.filename for item in result.items], [filename])
         self._assert_sandboxed_attachment(self.client.get(f"/api/media/uploads/{filename}"))
 
 

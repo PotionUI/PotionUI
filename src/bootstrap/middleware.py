@@ -134,8 +134,6 @@ _API_PREFIX = "/api/"
 
 _MEDIA_PREFIX = "/api/media/"
 
-# A plugin's frontend bundle is loaded by `import()` from this route, so its
-# scripts stay inline. Every other script or PDF under /api/ is a download.
 _PLUGIN_ASSETS = re.compile(r"^/api/plugins/[^/]+/assets/")
 
 _CORP_ENV = "MEDIA_CROSS_ORIGIN_RESOURCE_POLICY"

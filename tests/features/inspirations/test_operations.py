@@ -169,6 +169,7 @@ class InspirationTestBase(PersistenceTestBase):
         seed=12345,
         form_data=None,
         mode=None,
+        file_type="IMAGE",
     ):
         """A generation, one final IMAGE file, its bytes on disk, and a couple
         of generation_parameters rows (mirrors what a real run leaves).
@@ -204,7 +205,7 @@ class InspirationTestBase(PersistenceTestBase):
 
         file_record = self.file_repo.create(File(
             file_path=self.file_store.get_relative_path(str(on_disk)),
-            file_type="IMAGE",
+            file_type=file_type,
             user_id=owner,
             mime_type="image/png",
             file_size=len(content),
@@ -627,35 +628,51 @@ class TestCollections(InspirationTestBase):
 
 class TestActiveContentInspirations(InspirationTestBase):
 
+    def _published_legacy_svg(self, content):
+        generation_id, _, source = self._generated_file(content=content, suffix=".svg")
+        with patch("src.features.inspirations.operations.publishing.has_active_extension", return_value=False):
+            return operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Old")
+
     def test_a_stored_svg_cannot_be_published(self):
         generation_id, _, source = self._generated_file(content=b"<svg/>", suffix=".svg")
 
         with self.assertRaises(InvalidInputError):
             operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Mine")
 
-    def test_an_svg_already_published_is_not_saved_to_a_library(self):
-        generation_id, _, source = self._generated_file(content=b"<svg/>", suffix=".svg")
-        with patch("src.features.inspirations.operations.publishing.has_active_extension", return_value=False):
-            insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Old")
+    def test_a_vector_output_is_refused_with_a_clear_error(self):
+        generation_id, _, source = self._generated_file(content=b"<svg/>", suffix=".svg", file_type="VECTOR")
+
+        with self.assertRaises(InvalidInputError) as raised:
+            operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Mine")
+
+        self.assertEqual(raised.exception.code, "vector_not_publishable")
+
+    def test_an_svg_already_published_is_saved_sanitized_as_a_vector(self):
+        insp = self._published_legacy_svg(
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>'
+            b'<rect width="1" height="1" onclick="x()"/></svg>'
+        )
+
+        operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
+
+        uploads = self.upload_repo.list_for_user(self.other_user_id)
+        self.assertEqual(len(uploads), 1)
+        self.assertEqual(uploads[0].media_type, "vector")
+        self.assertEqual(uploads[0].mime_type, "image/svg+xml")
+        copied = self.file_resolver.get_uploads_directory(self.other_user_id) / uploads[0].filename
+        content = copied.read_bytes()
+        self.assertNotIn(b"script", content)
+        self.assertNotIn(b"onclick", content)
+        self.assertIn(b"<rect", content)
+        self.assertEqual(uploads[0].file_size, len(content))
+
+    def test_an_invalid_published_svg_is_skipped(self):
+        insp = self._published_legacy_svg(b"<html><script>alert(1)</script></html>")
 
         with self.assertRaises(InvalidInputError):
             operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
 
         self.assertEqual(self.upload_repo.list_for_user(self.other_user_id), [])
-
-    def test_a_skipped_svg_does_not_count_against_the_upload_quota(self):
-        generation_id, _, svg = self._generated_file(content=b"<svg/>" * 100, suffix=".svg")
-        with patch("src.features.inspirations.operations.publishing.has_active_extension", return_value=False):
-            insp = operations.publish(self.collaborators, self.user_id, generation_id, [svg.name], "Old")
-        guard = Mock()
-        collaborators = dataclasses.replace(self.collaborators, limit_guard=guard)
-
-        with self.assertRaises(InvalidInputError):
-            operations.save_to_library(collaborators, insp.id, self.other_user_id)
-
-        request = guard.admit.call_args.args[0]
-        self.assertEqual(request.incoming_bytes, 0)
-        self.assertEqual(request.item_bytes, ())
 
 
 if __name__ == "__main__":

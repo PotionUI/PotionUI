@@ -4,6 +4,7 @@ import pytest
 from PIL import Image
 
 from src.platform.filesystem.active_content import (
+    admit_upload,
     has_active_extension,
     is_active_media_type,
     is_active_upload,
@@ -96,3 +97,43 @@ def test_active_media_types(value, expected):
 ])
 def test_script_or_pdf_media_types(value, expected):
     assert is_script_or_pdf_media_type(value) is expected
+
+
+@pytest.mark.parametrize("value", ["model/vnd.collada+xml", "model/x3d+xml"])
+def test_a_non_document_xml_type_is_not_active(value):
+    assert is_active_media_type(value) is False
+
+
+@pytest.mark.parametrize("name", ["a.svg::$DATA", "a.html:$DATA", "a.js::$DATA "])
+def test_an_alternate_data_stream_name_keeps_its_active_extension(name):
+    assert has_active_extension(name) is True
+
+
+SVG_BYTES = b'<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><script>x</script><rect/></svg>'
+
+
+@pytest.mark.parametrize("name,declared", [("a.svg", "image/png"), ("a.png", "image/svg+xml"), ("A.SVG", None)])
+def test_an_svg_upload_is_admitted_sanitized(name, declared):
+    admitted = admit_upload(name, declared, SVG_BYTES)
+
+    assert admitted.is_vector is True
+    assert admitted.content_type == "image/svg+xml"
+    assert b"script" not in admitted.content and b"<rect" in admitted.content
+
+
+@pytest.mark.parametrize("name,declared,content", [
+    ("a.png", "image/png", SVG_BYTES),
+    ("a.svg", "image/svg+xml", b"<html/>"),
+    ("a.svg", "image/svg+xml", b"\xff\xfe<\x00"),
+    ("a.svgz", "image/png", b"\x1f\x8b"),
+])
+def test_an_upload_that_is_not_a_sanitizable_svg_is_refused(name, declared, content):
+    with pytest.raises(ValueError):
+        admit_upload(name, declared, content)
+
+
+def test_a_raster_upload_is_admitted_unchanged():
+    data = b"\x89PNG\r\n\x1a\n"
+    admitted = admit_upload("a.png", "image/png", data)
+
+    assert (admitted.content, admitted.content_type, admitted.is_vector) == (data, "image/png", False)

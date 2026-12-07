@@ -9,6 +9,7 @@ configuration.
 """
 
 import json
+import dataclasses
 import os
 import unittest
 from datetime import datetime
@@ -641,6 +642,20 @@ class TestActiveContentInspirations(InspirationTestBase):
             operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
 
         self.assertEqual(self.upload_repo.list_for_user(self.other_user_id), [])
+
+    def test_a_skipped_svg_does_not_count_against_the_upload_quota(self):
+        generation_id, _, svg = self._generated_file(content=b"<svg/>" * 100, suffix=".svg")
+        with patch("src.features.inspirations.operations.publishing.has_active_extension", return_value=False):
+            insp = operations.publish(self.collaborators, self.user_id, generation_id, [svg.name], "Old")
+        guard = Mock()
+        collaborators = dataclasses.replace(self.collaborators, limit_guard=guard)
+
+        with self.assertRaises(InvalidInputError):
+            operations.save_to_library(collaborators, insp.id, self.other_user_id)
+
+        request = guard.admit.call_args.args[0]
+        self.assertEqual(request.incoming_bytes, 0)
+        self.assertEqual(request.item_bytes, ())
 
 
 if __name__ == "__main__":

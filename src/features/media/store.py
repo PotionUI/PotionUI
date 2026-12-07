@@ -25,7 +25,8 @@ from src.features.media.file_resolver import FilePathResolver
 from src.features.media.image_processor import ImageProcessor
 from src.features.media.media_types import MediaTypeResolver
 from src.platform.database.rows import dt_iso
-from src.platform.filesystem.active_content import ACTIVE_CONTENT_REFUSED, is_active_media_type, is_active_upload
+from src.platform.filesystem.active_content import VECTOR_MEDIA_TYPE, admit_upload, is_active_media_type
+from src.platform.filesystem.vector_formats import probe_svg
 from src.platform.media_tools.probe import has_alpha_mode
 from src.platform.plugins import PluginRegistry
 from src.platform.plugins.hooks import execute_hook, run_veto_hook
@@ -514,8 +515,8 @@ class MediaStore:
         # Validate content type
         if not self.media_types.is_valid_media_type(content_type):
             raise ValueError("Only image, video, and audio files are allowed")
-        if is_active_upload(filename, content_type, file_data):
-            raise ValueError(ACTIVE_CONTENT_REFUSED)
+        admitted = admit_upload(filename, content_type, file_data)
+        file_data, content_type = admitted.content, admitted.content_type
 
         # Execute before_upload hook
         run_veto_hook(self.plugins,
@@ -547,6 +548,8 @@ class MediaStore:
         # backend (local disk by default, optionally S3 - see
         # `StorageSettings`).
         file_ext = Path(filename).suffix if filename else ".png"
+        if admitted.is_vector:
+            file_ext = ".svg"
         unique_filename = f"{uuid.uuid4()}{file_ext}"
         key = self._upload_key(unique_filename)
 
@@ -599,6 +602,7 @@ class MediaStore:
             content_hash=content_hash,
             has_alpha=has_alpha,
             has_audio=has_audio,
+            media_type=VECTOR_MEDIA_TYPE if admitted.is_vector else None,
         )
 
         if purpose == UPLOAD_PURPOSE_USER and created_upload and self.media_types.is_video(file_ext):
@@ -696,6 +700,7 @@ class MediaStore:
         content_hash: Optional[str] = None,
         has_alpha: Optional[bool] = None,
         has_audio: Optional[bool] = None,
+        media_type: Optional[str] = None,
     ) -> Optional[Upload]:
         """Record ownership + metadata for a freshly-saved upload.
 
@@ -714,7 +719,7 @@ class MediaStore:
         if not user_id or not content_type:
             return None
 
-        media_type = content_type.split('/', 1)[0]
+        media_type = media_type or content_type.split('/', 1)[0]
         thumbnail_paths = thumbnail_paths or {}
 
         try:
@@ -782,6 +787,11 @@ class MediaStore:
         """
         suffix = file_path.suffix
         try:
+            if suffix.lower() == ".svg":
+                info = probe_svg(file_path.read_text(encoding="utf-8"))
+                width = int(round(info.width)) if info.width else None
+                height = int(round(info.height)) if info.height else None
+                return width, height, None, None
             if self.media_types.is_image(suffix):
                 width, height = self.image_processor.get_image_dimensions(file_path)
                 return width, height, None, None

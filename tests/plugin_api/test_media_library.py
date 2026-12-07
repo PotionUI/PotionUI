@@ -642,7 +642,7 @@ def test_the_upload_formats_list_each_media_type_once_in_order():
     formats = upload_formats()
     extensions = [extension for listed in formats.values() for extension in listed]
 
-    assert set(formats) == {"image", "video", "audio", "model"}
+    assert set(formats) == {"image", "video", "audio", "model", "vector"}
     assert all(listed and listed == sorted(listed) for listed in formats.values())
     assert len(extensions) == len(set(extensions))
     assert all(extension.startswith(".") and extension == extension.lower() for extension in extensions)
@@ -655,7 +655,7 @@ def test_the_upload_formats_list_each_media_type_once_in_order():
 async def test_every_listed_extension_is_stored_as_its_media_type(world, tmp_path, monkeypatch, media_type, extension):
     monkeypatch.setattr(world.store, "_schedule_upload_video_thumbnails", lambda *args: None)
     path = tmp_path / f"made{extension}"
-    path.write_bytes(b"made by a plugin")
+    path.write_bytes(_PLUGIN_SVG if media_type == "vector" else b"made by a plugin")
 
     stored = await save_user_media(world.owner, path)
 
@@ -664,7 +664,7 @@ async def test_every_listed_extension_is_stored_as_its_media_type(world, tmp_pat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("extension", [".txt", ".tiff", ".pdf", "", ".svg", ".SVG"])
+@pytest.mark.parametrize("extension", [".txt", ".tiff", ".pdf", "", ".svgz", ".html"])
 async def test_an_extension_the_formats_do_not_list_is_unsupported(world, tmp_path, extension):
     path = tmp_path / f"made{extension}"
     path.write_bytes(b"made by a plugin")
@@ -674,6 +674,37 @@ async def test_an_extension_the_formats_do_not_list_is_unsupported(world, tmp_pa
 
     assert refused.value.code == "unsupported_media"
     assert extension not in {listed for kind in upload_formats().values() for listed in kind}
+
+
+_PLUGIN_SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4" onload="alert(1)">'
+    b'<script>alert(1)</script><rect width="8" height="4"/></svg>'
+)
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_svg_is_stored_sanitized_as_a_vector(world, tmp_path):
+    path = tmp_path / "drawing.SVG"
+    path.write_bytes(_PLUGIN_SVG)
+
+    stored = await save_user_media(world.owner, path)
+
+    assert stored["media_type"] == "vector"
+    assert stored["value"].endswith(".svg")
+    assert (stored["width"], stored["height"]) == (8, 4)
+    data = world.store.storage_driver.get_bytes(stored["value"])
+    assert b"script" not in data and b"onload" not in data and b"<rect" in data
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_svg_the_sanitizer_refuses_is_rejected(world, tmp_path):
+    path = tmp_path / "drawing.svg"
+    path.write_bytes(b"<html><body>not an svg</body></html>")
+
+    with pytest.raises(MediaRefError) as refused:
+        await save_user_media(world.owner, path)
+
+    assert refused.value.code == "upload_rejected"
 
 
 def test_the_media_names_import_from_the_root_and_the_media_module():

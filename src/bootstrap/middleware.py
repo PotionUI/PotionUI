@@ -9,6 +9,7 @@ only raises it from DEBUG to INFO and adds a redacted JSON request body.
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from urllib.parse import urlencode
@@ -22,6 +23,7 @@ from starlette.middleware.gzip import GZipResponder
 from src.platform.filesystem.active_content import (
     ACTIVE_CONTENT_POLICY,
     is_active_media_type,
+    is_script_media_type,
     is_script_or_pdf_media_type,
 )
 from src.platform.security.current_user import get_auth
@@ -132,10 +134,24 @@ _API_PREFIX = "/api/"
 
 _MEDIA_PREFIX = "/api/media/"
 
+# A plugin's frontend bundle is loaded by `import()` from this route, so its
+# scripts stay inline. Every other script or PDF under /api/ is a download.
+_PLUGIN_ASSETS = re.compile(r"^/api/plugins/[^/]+/assets/")
+
+_CORP_ENV = "MEDIA_CROSS_ORIGIN_RESOURCE_POLICY"
+_CORP_VALUES = ("same-origin", "same-site", "cross-origin")
+_CORP_DEFAULT = "same-site"
+
+
+def media_resource_policy() -> str:
+    value = os.environ.get(_CORP_ENV, "").strip().lower()
+    return value if value in _CORP_VALUES else _CORP_DEFAULT
+
 
 class ApiContentHeadersMiddleware:
     def __init__(self, app):
         self.app = app
+        self.resource_policy = media_resource_policy()
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "") if scope["type"] == "http" else ""
@@ -145,21 +161,23 @@ class ApiContentHeadersMiddleware:
 
         async def send_hardened(message):
             if message["type"] == "http.response.start":
-                harden_api_response_headers(message, path)
+                harden_api_response_headers(message, path, self.resource_policy)
             await send(message)
 
         await self.app(scope, receive, send_hardened)
 
 
-def harden_api_response_headers(message, path: str = "") -> None:
+def harden_api_response_headers(message, path: str = "", resource_policy: str = _CORP_DEFAULT) -> None:
     message.setdefault("headers", [])
     headers = MutableHeaders(scope=message)
     headers["x-content-type-options"] = "nosniff"
-    media = path.startswith(_MEDIA_PREFIX)
-    if media:
-        headers["cross-origin-resource-policy"] = "same-origin"
+    if path.startswith(_MEDIA_PREFIX):
+        headers["cross-origin-resource-policy"] = resource_policy
     content_type = headers.get("content-type")
-    if not (is_active_media_type(content_type) or (media and is_script_or_pdf_media_type(content_type))):
+    script_or_pdf = is_script_or_pdf_media_type(content_type)
+    if script_or_pdf and _PLUGIN_ASSETS.match(path) and is_script_media_type(content_type):
+        script_or_pdf = False
+    if not (is_active_media_type(content_type) or script_or_pdf):
         return
     headers["content-security-policy"] = ACTIVE_CONTENT_POLICY
     kind, _, parameters = headers.get("content-disposition", "").partition(";")

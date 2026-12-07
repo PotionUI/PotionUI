@@ -37,15 +37,14 @@ def save_to_library(collaborators: InspirationCollaborators, inspiration_id: str
         raise NotFoundError("not_found", "Inspiration not found")
 
     storage_root = Path(collaborators.file_store.base_storage_dir)
+    copyable = [entry for entry in insp.media if not has_active_extension(entry.get("filename"))]
     if collaborators.limit_guard is not None:
-        sizes = tuple(_entry_size(collaborators, inspiration_id, entry) for entry in insp.media)
+        sizes = tuple(_entry_size(collaborators, inspiration_id, entry) for entry in copyable)
         collaborators.limit_guard.admit(AdmissionRequest(
             point="upload", user_id=user_id, incoming_bytes=sum(sizes), item_bytes=sizes,
         ))
     copied = 0
-    for entry in insp.media:
-        if has_active_extension(entry.get("filename")):
-            continue
+    for entry in copyable:
         source = Path(collaborators.file_store.get_full_path(inspiration_media_key(inspiration_id, entry["filename"])))
         if not collaborators.file_resolver.validate_path_security(source, storage_root):
             logger.warning(f"Refused library copy of out-of-tree inspiration file: {entry.get('filename')!r}")

@@ -1,6 +1,6 @@
 import io
 import types
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -113,45 +113,81 @@ class ActiveContentBase(LibraryTestBase):
         self.assertEqual(response.headers["content-security-policy"], ACTIVE_CONTENT_POLICY)
         self.assertEqual(response.headers["x-content-type-options"], "nosniff")
 
-    def _legacy_generation_svg(self):
-        with patch("src.features.generation.history_archive.is_active_upload", return_value=False):
-            response = self.client.post("/api/generations/upload", files=[("files", ("old.svg", SVG, "image/svg+xml"))])
+    def _generation_svg(self):
+        response = self.client.post("/api/generations/upload", files=[("files", ("drawing.svg", SVG, "image/svg+xml"))])
         self.assertEqual(response.status_code, 200)
         data = response.json()["data"]
         return data["generation_id"], data["files"][0]
 
-    def _legacy_library_svg(self):
-        with patch("src.features.media.store.is_active_upload", return_value=False):
-            response = self.client.post("/api/media/upload", files={"file": ("old.svg", SVG, "image/svg+xml")})
+    def _library_svg(self):
+        response = self.client.post("/api/media/upload", files={"file": ("drawing.svg", SVG, "image/svg+xml")})
         self.assertEqual(response.status_code, 200)
         return response.json()["data"]["filename"]
+
+    def _stored_text(self, key):
+        return self.storage_driver.get_bytes(key).decode("utf-8")
 
 
 class TestActiveContentUploads(ActiveContentBase):
 
-    def test_generation_upload_refuses_svg_by_name_declared_type_or_bytes(self):
-        for name, declared in (("evil.svg", "image/svg+xml"), ("evil.svg", "image/png"), ("photo.png", "image/png"),
-                               ("photo.png", "image/svg+xml"), ("page.html", "image/png")):
+    def test_generation_upload_stores_a_named_or_declared_svg_sanitized_as_a_vector(self):
+        for name, declared in (("drawing.svg", "image/svg+xml"), ("drawing.SVG", "image/png"),
+                               ("photo.png", "image/svg+xml")):
+            with self.subTest(name=name, declared=declared):
+                response = self.client.post("/api/generations/upload", files=[("files", (name, SVG, declared))])
+                self.assertEqual(response.status_code, 200)
+                stored = response.json()["data"]["files"][0]
+                self.assertEqual(stored["file_type"], "VECTOR")
+                self.assertTrue(stored["file_path"].endswith(".svg"))
+                self.assertEqual((stored["width"], stored["height"]), (10, 10))
+                text = self._stored_text(stored["file_path"])
+                self.assertNotIn("script", text)
+                self.assertIn("<rect", text)
+
+    def test_generation_upload_refuses_markup_it_was_not_told_is_svg(self):
+        for name, declared in (("photo.png", "image/png"), ("page.html", "image/png")):
             with self.subTest(name=name, declared=declared):
                 response = self.client.post("/api/generations/upload", files=[("files", (name, SVG, declared))])
                 self.assertEqual(response.status_code, 400)
 
-    def test_generation_upload_keeps_the_raster_files_of_a_mixed_batch(self):
+    def test_generation_upload_refuses_an_svg_the_sanitizer_refuses(self):
+        response = self.client.post("/api/generations/upload", files=[
+            ("files", ("drawing.svg", b"<html><body/></html>", "image/svg+xml")),
+        ])
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_generation_upload_keeps_the_admitted_files_of_a_mixed_batch(self):
         response = self.client.post("/api/generations/upload", files=[
             ("files", ("photo.png", _png(), "image/png")),
-            ("files", ("evil.svg", SVG, "image/svg+xml")),
+            ("files", ("page.html", b"<html><script>alert(1)</script></html>", "image/png")),
+            ("files", ("drawing.svg", SVG, "image/svg+xml")),
         ])
 
         self.assertEqual(response.status_code, 200)
         files = response.json()["data"]["files"]
-        self.assertEqual(len(files), 1)
-        self.assertTrue(files[0]["file_path"].endswith(".png"))
+        self.assertEqual([f["file_type"] for f in files], ["IMAGE", "VECTOR"])
 
-    def test_library_upload_refuses_svg_by_name_declared_type_or_bytes(self):
-        for name, declared in (("evil.svg", "image/svg+xml"), ("evil.svg", "image/png"), ("photo.png", "image/png"),
-                               ("page.html", "image/png")):
+    def test_library_upload_stores_a_named_or_declared_svg_sanitized_as_a_vector(self):
+        for name, declared in (("drawing.svg", "image/svg+xml"), ("drawing.svg", "image/png"),
+                               ("photo.png", "image/svg+xml")):
             with self.subTest(name=name, declared=declared):
                 response = self.client.post("/api/media/upload", files={"file": (name, SVG, declared)})
+                self.assertEqual(response.status_code, 200)
+                data = response.json()["data"]
+                self.assertTrue(data["filename"].endswith(".svg"))
+                self.assertEqual((data["width"], data["height"]), (10, 10))
+                self.assertNotIn("script", self._stored_text(f"uploads/{data['filename']}"))
+                upload = self.upload_repo.get_by_filename(data["filename"], self.user_id)
+                self.assertEqual(upload.media_type, "vector")
+                self.assertEqual(upload.mime_type, "image/svg+xml")
+
+    def test_library_upload_refuses_markup_it_was_not_told_is_svg_or_cannot_sanitize(self):
+        for name, data, declared in (("photo.png", SVG, "image/png"), ("page.html", SVG, "image/png"),
+                                     ("drawing.svg", b"<html/>", "image/svg+xml"),
+                                     ("drawing.svgz", SVG, "image/png")):
+            with self.subTest(name=name, declared=declared):
+                response = self.client.post("/api/media/upload", files={"file": (name, data, declared)})
                 self.assertEqual(response.status_code, 400)
                 self.assertNotIn("<script>", response.text)
 
@@ -164,14 +200,14 @@ class TestActiveContentUploads(ActiveContentBase):
                 self.assertEqual(library.status_code, 400)
                 self.assertEqual(generation.status_code, 400)
 
-    def test_a_served_upload_is_same_origin_only(self):
+    def test_a_served_upload_is_same_site_by_default(self):
         filename = self.client.post(
             "/api/media/upload", files={"file": ("photo.png", _png(), "image/png")}
         ).json()["data"]["filename"]
 
         response = self.client.get(f"/api/media/uploads/{filename}")
 
-        self.assertEqual(response.headers["cross-origin-resource-policy"], "same-origin")
+        self.assertEqual(response.headers["cross-origin-resource-policy"], "same-site")
 
     def test_library_upload_still_accepts_a_png(self):
         response = self.client.post("/api/media/upload", files={"file": ("photo.png", _png(), "image/png")})
@@ -179,7 +215,7 @@ class TestActiveContentUploads(ActiveContentBase):
         self.assertEqual(response.status_code, 200)
 
     def test_a_stored_svg_is_served_to_an_admin_as_a_sandboxed_attachment(self):
-        generation_id, stored = self._legacy_generation_svg()
+        generation_id, stored = self._generation_svg()
         filename = stored["file_path"].split("/")[-1]
         self.current = self.as_admin
 
@@ -187,7 +223,7 @@ class TestActiveContentUploads(ActiveContentBase):
         self._assert_sandboxed_attachment(self.client.get(f"/api/media/files/{stored['id']}"))
 
     def test_a_stored_library_svg_is_served_as_a_sandboxed_attachment(self):
-        filename = self._legacy_library_svg()
+        filename = self._library_svg()
         self.current = self.as_admin
 
         self._assert_sandboxed_attachment(self.client.get(f"/api/media/uploads/{filename}"))
@@ -197,7 +233,7 @@ class TestActiveContentWithoutLocalPath(ActiveContentBase):
     driver_cls = _NoLocalPath
 
     def test_a_stored_library_svg_is_served_as_a_sandboxed_attachment_from_remote_storage(self):
-        filename = self._legacy_library_svg()
+        filename = self._library_svg()
         self.current = self.as_admin
 
         self._assert_sandboxed_attachment(self.client.get(f"/api/media/uploads/{filename}"))
@@ -206,7 +242,7 @@ class TestActiveContentWithoutLocalPath(ActiveContentBase):
 class TestActiveContentCaching(ActiveContentBase):
 
     def test_a_stored_svg_is_not_cached_and_does_not_revalidate_an_older_copy(self):
-        generation_id, stored = self._legacy_generation_svg()
+        generation_id, stored = self._generation_svg()
         filename = stored["file_path"].split("/")[-1]
         self.current = self.as_admin
         url = f"/api/media/generations/{generation_id}/{filename}"

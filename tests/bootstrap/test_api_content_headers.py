@@ -57,9 +57,25 @@ def _app() -> FastAPI:
     def media_png():
         return Response(b"\x89PNG", media_type="image/png", headers={"Content-Disposition": 'inline; filename="a.png"'})
 
-    @app.get("/api/plugins/demo/app.js")
-    def plugin_js():
+    @app.get("/api/plugins/demo/assets/app.js")
+    def plugin_asset_js():
         return Response(b"export default 1", media_type="application/javascript")
+
+    @app.get("/api/plugins/demo/assets/manual.pdf")
+    def plugin_asset_pdf():
+        return Response(b"%PDF-1.7", media_type="application/pdf")
+
+    @app.get("/api/plugins/demo/report")
+    def plugin_pdf():
+        return Response(b"%PDF-1.7", media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="r.pdf"'})
+
+    @app.get("/api/plugins/demo/script")
+    def plugin_script():
+        return Response(b"alert(1)", media_type="text/javascript")
+
+    @app.get("/api/model-xml")
+    def model_xml():
+        return Response(b"<COLLADA/>", media_type="model/vnd.collada+xml")
 
     @app.get("/static/icon.svg")
     def static_svg():
@@ -133,31 +149,59 @@ def test_a_response_start_without_headers_gains_nosniff():
 @pytest.mark.parametrize("path,disposition", [
     ("/api/media/files/doc", 'attachment; filename="a.pdf"'),
     ("/api/media/files/app", "attachment"),
+    ("/api/plugins/demo/report", 'attachment; filename="r.pdf"'),
+    ("/api/plugins/demo/script", "attachment"),
+    ("/api/plugins/demo/assets/manual.pdf", "attachment"),
 ])
-def test_a_script_or_pdf_media_response_is_a_sandboxed_attachment(client, path, disposition):
+def test_a_script_or_pdf_api_response_is_a_sandboxed_attachment(client, path, disposition):
     response = client.get(path)
 
     assert response.headers["content-disposition"] == disposition
     assert response.headers["content-security-policy"] == ACTIVE_CONTENT_POLICY
-    assert response.headers["cross-origin-resource-policy"] == "same-origin"
 
 
-def test_a_raster_media_response_is_same_origin_and_stays_inline(client):
+def test_a_media_response_is_same_site_by_default(client):
+    response = client.get("/api/media/files/doc")
+
+    assert response.headers["cross-origin-resource-policy"] == "same-site"
+
+
+def test_a_raster_media_response_stays_inline(client):
     response = client.get("/api/media/files/png")
 
-    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert response.headers["cross-origin-resource-policy"] == "same-site"
     assert response.headers["content-disposition"] == 'inline; filename="a.png"'
     assert "content-security-policy" not in response.headers
 
 
-@pytest.mark.parametrize("path", ["/api/plugins/demo/app.js", "/api/json", "/api/svg-bare"])
+@pytest.mark.parametrize("value,expected", [
+    ("same-origin", "same-origin"),
+    ("CROSS-ORIGIN", "cross-origin"),
+    ("nonsense", "same-site"),
+])
+def test_the_media_resource_policy_is_configurable(monkeypatch, value, expected):
+    monkeypatch.setenv("MEDIA_CROSS_ORIGIN_RESOURCE_POLICY", value)
+    with TestClient(_app()) as test_client:
+        response = test_client.get("/api/media/files/png")
+
+    assert response.headers["cross-origin-resource-policy"] == expected
+
+
+@pytest.mark.parametrize("path", ["/api/plugins/demo/assets/app.js", "/api/json", "/api/svg-bare"])
 def test_responses_outside_media_have_no_resource_policy(client, path):
     assert "cross-origin-resource-policy" not in client.get(path).headers
 
 
-def test_a_script_outside_media_is_served_as_is(client):
-    response = client.get("/api/plugins/demo/app.js")
+def test_a_plugin_bundle_script_is_served_inline(client):
+    response = client.get("/api/plugins/demo/assets/app.js")
 
     assert response.headers["x-content-type-options"] == "nosniff"
+    assert "content-disposition" not in response.headers
+    assert "content-security-policy" not in response.headers
+
+
+def test_a_plugin_registered_xml_model_format_is_not_treated_as_a_document(client):
+    response = client.get("/api/model-xml")
+
     assert "content-disposition" not in response.headers
     assert "content-security-policy" not in response.headers

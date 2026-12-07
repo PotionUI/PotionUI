@@ -58,7 +58,7 @@ class VectorFormat:
     mime_type: str
     sanitize: Callable[[str], str]
     probe: Callable[[str], SvgInfo]
-    sanitize_with_report: Optional[Callable[[str], Tuple[str, "SanitizeReport"]]] = None
+    sanitize_with_report: Callable[[str], Tuple[str, "SanitizeReport"]]
 
 
 class VectorFormatRegistry:
@@ -200,8 +200,6 @@ def _sanitize_style(value: str, report: Optional[SanitizeReport] = None) -> str:
     return _join_declarations(_style_declarations(value, report))
 
 
-# Only selectors whose match needs no tree context: type, .class, #id, or a type joined
-# with one class or id. Anything else (descendant, attribute, pseudo) is dropped.
 _SIMPLE_SELECTOR = re.compile(r"([A-Za-z][\w-]*)?(?:([.#])([A-Za-z_][\w-]*))?")
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 
@@ -259,7 +257,11 @@ def _parse_stylesheet(text: str, report: SanitizeReport) -> List[_StyleRule]:
         selectors = text[index:open_brace]
         body = text[open_brace + 1:close_brace]
         index = close_brace + 1
-        declarations = tuple(_style_declarations(body, report))
+        collapsed: Dict[str, str] = {}
+        for prop, prop_value in _style_declarations(body, report):
+            collapsed.pop(prop, None)
+            collapsed[prop] = prop_value
+        declarations = tuple(collapsed.items())
         for selector in selectors.split(","):
             selector = selector.strip()
             match = _SIMPLE_SELECTOR.fullmatch(selector)
@@ -288,6 +290,7 @@ def _inline_stylesheet(root: "_Element", rules: List[_StyleRule], report: Saniti
         by_key.setdefault(key, []).append(rule)
     used = set()
     applied = 0
+    inlined_bytes = 0
     pending = [root]
     while pending:
         element = pending.pop()
@@ -316,6 +319,9 @@ def _inline_stylesheet(root: "_Element", rules: List[_StyleRule], report: Saniti
         for prop, prop_value in _style_declarations(element.attributes.get("style", "")):
             merged.pop(prop, None)
             merged[prop] = prop_value
+        inlined_bytes += sum(len(prop) + len(prop_value) + 2 for prop, prop_value in merged.items())
+        if inlined_bytes > MAX_SVG_BYTES:
+            raise InvalidSvgError(f"SVG grows past {MAX_SVG_BYTES} bytes once styles are inlined")
         element.attributes["style"] = _join_declarations(list(merged.items()))
     report.inlined_style_rules += len(used)
 
@@ -356,13 +362,17 @@ def _bound_region(element: "_Element", report: SanitizeReport) -> None:
             report.removed_attributes += 1
 
 
+_URL_REFERENCE = re.compile(r"""url\(\s*['"]?#([A-Za-z_][\w.\-:]*)""", re.IGNORECASE)
+_RENDERED_REFERENCE_TARGETS = frozenset({"pattern", "marker", "mask", "clipPath"})
+
+
 def _check_expansion(root: "_Element") -> None:
     ids: Dict[str, _Element] = {}
     pending = [root]
     while pending:
         element = pending.pop()
         element_id = element.attributes.get("id")
-        if element_id and element_id not in ids:
+        if element_id:
             ids[element_id] = element
         pending.extend(child for child in element.children if isinstance(child, _Element))
 
@@ -373,6 +383,13 @@ def _check_expansion(root: "_Element") -> None:
             target = ids.get(reference[1:]) if reference else None
             if target is not None:
                 found.append(target)
+        for key, value in element.attributes.items():
+            if key in _HREF_KEYS or key == "xlink:href" or "url(" not in value.lower():
+                continue
+            for name in _URL_REFERENCE.findall(value):
+                target = ids.get(name)
+                if target is not None and target.name in _RENDERED_REFERENCE_TARGETS:
+                    found.append(target)
         return found
 
     limit = MAX_SVG_EXPANDED_ELEMENTS
@@ -392,12 +409,12 @@ def _check_expansion(root: "_Element") -> None:
                 if dependency_key in sizes:
                     continue
                 if dependency_key in visiting:
-                    raise InvalidSvgError("SVG <use> references form a cycle")
+                    raise InvalidSvgError("SVG references form a cycle")
                 stack.append(dependency)
             continue
         total = 1 + sum(sizes[id(dependency)] for dependency in dependencies(element))
         if total > limit:
-            raise InvalidSvgError(f"SVG expands to more than {limit} elements through <use>")
+            raise InvalidSvgError(f"SVG expands to more than {limit} elements through references")
         sizes[key] = total
         visiting.discard(key)
         stack.pop()
@@ -468,6 +485,7 @@ def _parse(text: str, report: SanitizeReport) -> _Element:
     stack: List[Optional[_Element]] = []
     root: List[_Element] = []
     stylesheets: List[_Element] = []
+    seen_ids = set()
     count = 0
 
     def start(name: str, attributes: Dict[str, str]) -> None:
@@ -500,6 +518,13 @@ def _parse(text: str, report: SanitizeReport) -> _Element:
                 kept[cleaned[0]] = cleaned[1]
             elif key != "style":
                 report.removed_attributes += 1
+        element_id = kept.get("id")
+        if element_id is not None:
+            if element_id in seen_ids:
+                del kept["id"]
+                report.removed_attributes += 1
+            else:
+                seen_ids.add(element_id)
         element = _Element(local, kept)
         _bound_region(element, report)
         if stack:
@@ -576,7 +601,10 @@ def _serialize(root: _Element) -> str:
 
 def sanitize_svg_with_report(text: str) -> Tuple[str, SanitizeReport]:
     report = SanitizeReport()
-    return _serialize(_parse(text, report)), report
+    sanitized = _serialize(_parse(text, report))
+    if len(sanitized.encode("utf-8")) > MAX_SVG_BYTES:
+        raise InvalidSvgError(f"Sanitized SVG exceeds {MAX_SVG_BYTES} bytes")
+    return sanitized, report
 
 
 def sanitize_svg(text: str) -> str:

@@ -666,7 +666,7 @@ def crop_svg_view_box(text: str, x: float, y: float, width: float, height: float
 def fit_svg(text: str, width: float, height: float) -> str:
     if not all(math.isfinite(value) and 0 < value <= MAX_SVG_DIMENSION for value in (width, height)):
         raise InvalidSvgError("the SVG size is out of range")
-    root = _parse(text)
+    root = _parse(text, SanitizeReport())
     info = _info(root.attributes)
     if info.view_box is None:
         if info.width is None or info.height is None:

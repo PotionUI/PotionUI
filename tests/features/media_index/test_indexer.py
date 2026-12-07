@@ -911,9 +911,6 @@ class TestAudioPass(IndexerTestBase):
 
 
 class TestVectorPass(IndexerTestBase):
-    """SVG files are skipped once on purpose, even when a thumbnail column is
-    set: core has no rasterizer, so there is nothing safe to tag or embed."""
-
     def _assert_skips(self, pass_type):
         self._make_file("v1", file_type="VECTOR", thumbnail="thumb.webp")
         self.repo.enqueue_files(["v1"], pass_type)

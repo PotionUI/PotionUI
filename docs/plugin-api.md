@@ -207,10 +207,15 @@ The sanitizer parses with expat and rebuilds the document from an allowlist:
   class or id, in a comma-separated list. Declarations go through the same `style`
   allowlist, and the cascade follows specificity, then source order, with the element's
   own `style` winning. At-rules (`@import`, `@media`, `@font-face`, ...), descendant,
-  attribute and pseudo selectors are dropped. More than 2,000 rules is refused.
-- It refuses a document whose `<use>` references would render more than 200,000
-  elements once expanded, or whose references form a cycle, so a nested `<use>` fan-out
-  cannot hang the viewer. A `stdDeviation` or `radius` above 1,000 is dropped, and so is
+  attribute and pseudo selectors are dropped. More than 2,000 rules is refused. A rule
+  keeps one declaration per property, and a document that would grow past 2 MiB once its
+  rules are inlined is refused.
+- An `id` that repeats one earlier in the document is dropped, so a reference resolves
+  to the first element with that id, as in a browser.
+- It refuses a document whose `<use>` references, and whose `url(#id)` references to a
+  `pattern`, `marker`, `mask` or `clipPath`, would render more than 200,000 elements once
+  expanded, or whose references form a cycle, so a nested fan-out cannot hang the
+  viewer. A `stdDeviation` or `radius` above 1,000 is dropped, and so is
   a `filter`, `pattern` or `mask` region above 1,000 %, above 10 times the bounding box,
   or above 1,000,000 user units.
 - It writes the result back with the SVG namespace as default and XLink declared only

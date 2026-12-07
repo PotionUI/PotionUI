@@ -70,12 +70,13 @@ The live preview decodes the tokens written so far, cuts the text after its last
 closes the elements still open and sends the result as a temporary vector. Decoding and sanitizing
 take about 3 ms at 2,000 tokens, 12 ms at 10,000 and 45 ms at 25,000 (measured on a CPU), and the
 next preview waits until that cost is under 2% of the time spent, so a long drawing previews less
-often instead of slowing down.
+often instead of slowing down. Each new preview file replaces the previous one in temporary storage,
+and the last one is removed when the generation ends.
 
 **Trace to SVG** (`trace`) does not use the model: `media_loader` → `param_emitter` →
 `vector_trace`. The `vector_trace` pipe reads the image's palette from the pixels inside flat areas,
 so anti-aliasing shades along the edges do not count as colors, enlarges a small image with Lanczos
-to about 1024 px, snaps every pixel to that palette and traces the result with
+to about 1024 px, shrinks one larger than 2048 px on its long side to 2048 px, snaps every pixel to that palette and traces the result with
 [vtracer](https://github.com/visioncortex/vtracer) (MIT or Apache-2.0). The SVG keeps the source
 image's size, with the traced drawing in its viewBox. A 267 x 189 two-color emblem traces in about
 150 ms on a CPU.

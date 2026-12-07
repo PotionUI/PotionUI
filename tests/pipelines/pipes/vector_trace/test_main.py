@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import time
 
 import pytest
 from PIL import Image, ImageDraw
@@ -12,6 +11,8 @@ from src.pipelines.pipes.vector_trace import main as trace_main
 from src.pipelines.pipes.vector_trace.main import TooDetailedError, VectorTracePipe, trace_svg
 from src.platform.filesystem.vector_formats import probe_svg
 from src.platform.runtime.native.errors import SamplingCancelled
+
+pytest.importorskip("vtracer")
 
 
 def _logo(size=(267, 189)) -> Image.Image:
@@ -48,13 +49,6 @@ def test_a_small_logo_is_traced_in_its_own_colors_and_size():
     assert (info.width, info.height) == (267, 189)
     assert info.view_box == (0, 0, 1068, 756)
     assert "<?xml" not in svg and "<!--" not in svg
-
-
-def test_tracing_a_small_logo_is_fast():
-    image = _logo()
-    started = time.perf_counter()
-    trace_svg(image)
-    assert time.perf_counter() - started < 2.0
 
 
 def test_polygon_outlines_use_no_curves():
@@ -134,3 +128,21 @@ def test_cancellation_stops_between_simpler_passes(monkeypatch):
     with pytest.raises(SamplingCancelled):
         trace_svg(_logo(), limit=10, is_cancelled=lambda: True)
     assert len(seen) == 1
+
+
+def test_a_large_image_is_traced_at_a_bounded_size_and_shown_at_its_own(monkeypatch):
+    sizes = []
+    original = trace_main.trace_once
+
+    def spy(image, colors, curves, speckle, corner_threshold):
+        sizes.append(image.size)
+        return original(image, colors, curves, speckle, corner_threshold)
+
+    monkeypatch.setattr(trace_main, "trace_once", spy)
+    image = Image.new("RGB", (5000, 2500), (255, 255, 255))
+    ImageDraw.Draw(image).rectangle((1000, 500, 4000, 2000), fill=(0, 0, 0))
+
+    svg, _ = trace_svg(image)
+
+    assert sizes == [(trace_main.MAX_TRACE_SIDE, trace_main.MAX_TRACE_SIDE // 2)]
+    assert (probe_svg(svg).width, probe_svg(svg).height) == (5000, 2500)

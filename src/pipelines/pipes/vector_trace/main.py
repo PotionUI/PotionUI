@@ -37,6 +37,7 @@ from src.platform.runtime.native.errors import SamplingCancelled
 logger = logging.getLogger(__name__)
 
 TARGET_SIDE = 1024
+MAX_TRACE_SIDE = 2048
 MAX_COLORS = 64
 CURVES = ("spline", "polygon")
 SIMPLER_PASSES = 3
@@ -74,7 +75,11 @@ def trace_svg(image: Image.Image, colors: int = 16, curves: str = "spline", spec
               corner_threshold: int = 60, is_cancelled: Optional[Callable[[], bool]] = None,
               limit: Optional[int] = None) -> Tuple[str, List[Color]]:
     limit = MAX_SVG_BYTES if limit is None else limit
-    width, height = flatten(image).size
+    image = flatten(image)
+    width, height = image.size
+    if max(width, height) > MAX_TRACE_SIDE:
+        image = image.copy()
+        image.thumbnail((MAX_TRACE_SIDE, MAX_TRACE_SIDE), Image.Resampling.LANCZOS)
     for simpler in range(SIMPLER_PASSES + 1):
         if simpler and is_cancelled is not None and is_cancelled():
             raise SamplingCancelled()

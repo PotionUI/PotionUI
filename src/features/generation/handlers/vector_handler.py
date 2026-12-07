@@ -124,7 +124,7 @@ class VectorGenerationOutputHandler(BaseGenerationOutputHandler):
 
             if full_path and file_metadata:
                 if output.temporary:
-                    temp_source_tracker.register_storage_tmp(self.generation_id, full_path, file_service.tmp_dir)
+                    temp_source_tracker.replace_storage_tmp(self.generation_id, full_path, file_service.tmp_dir)
                 return file_metadata['file_path']
 
             logger.error("Failed to save SVG file")

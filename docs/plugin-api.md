@@ -191,7 +191,8 @@ The sanitizer parses with expat and rebuilds the document from an allowlist:
   the drawing (`feImage`, `feTurbulence`, `feDisplacementMap`, `feConvolveMatrix`,
   `feTile` and the lighting primitives are not kept). Any other element is dropped with
   everything inside it, among them `script`, `style`, `foreignObject`, `image`, `iframe`,
-  `a`, `animate*`, `set`, `switch` and `metadata`. Names are matched exactly and after
+  `a`, `animate*`, `set`, `switch` and `metadata`. A `<style>` element is not kept
+  either, but its rules are inlined first (see below). Names are matched exactly and after
   namespace resolution, so an upper-case name or an SVG element under a foreign namespace
   is dropped too. Comments and processing instructions are dropped.
 - It keeps only geometry and presentation attributes. Every `on*` handler goes, and so
@@ -199,9 +200,31 @@ The sanitizer parses with expat and rebuilds the document from an allowlist:
   `xlink:href` survive only as a local `#id` reference. An attribute or `style`
   declaration survives only if it contains no `url()` other than `url(#id)`, no CSS
   escape or comment, and no function other than colours, transforms and `calc()`;
-  `style` keeps only presentation properties.
+  `style` keeps only presentation properties and the `font` shorthand.
+- It inlines `<style>` rules into each matching element's `style` attribute, so a
+  drawing styled through `class` keeps its look. Only rules whose selectors need no
+  tree context are applied: a type (`rect`), `.class`, `#id`, or a type joined with one
+  class or id, in a comma-separated list. Declarations go through the same `style`
+  allowlist, and the cascade follows specificity, then source order, with the element's
+  own `style` winning. At-rules (`@import`, `@media`, `@font-face`, ...), descendant,
+  attribute and pseudo selectors are dropped. More than 2,000 rules is refused.
+- It refuses a document whose `<use>` references would render more than 200,000
+  elements once expanded, or whose references form a cycle, so a nested `<use>` fan-out
+  cannot hang the viewer. A `stdDeviation` or `radius` above 1,000 is dropped, and so is
+  a `filter`, `pattern` or `mask` region above 1,000 %, above 10 times the bounding box,
+  or above 1,000,000 user units.
 - It writes the result back with the SVG namespace as default and XLink declared only
   when an `xlink:href` is kept.
+
+`sanitize_svg_with_report` returns the same text with a `SanitizeReport`: how many
+elements, attributes, `style` declarations and stylesheet rules were removed, and how
+many rules were inlined. The handler logs it, so content stripped from a pipe's SVG is
+never silent.
+
+Vectors are not scanned by the content-safety output gate, and the media index does
+not tag or embed them, the same as meshes and audio. This is deliberate: core has no
+SVG rasterizer, and the sanitizer already removes everything that could load or run
+content.
 
 `probe_svg` reads `width` and `height` (a positive number of user units or `px`, at most
 1,000,000) and `viewBox` from the root; a value it cannot read is `None`.

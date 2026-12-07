@@ -69,3 +69,8 @@ def test_an_item_declared_vector_is_not_an_image_despite_its_svg_name():
     assert media_item_kind({"file_type": "VECTOR", "path": "generations/x/1.svg"}) is None
     assert media_item_kind({"media_type": "vector", "name": "1.svg"}) is None
     assert items_of_kind([{"file_type": "VECTOR", "path": "1.svg"}, {"path": "2.png"}], "image") == [{"path": "2.png"}]
+
+
+def test_an_svg_name_alone_is_not_an_image():
+    assert kind_from_filename("x.svg") is None
+    assert media_item_kind({"path": "uploads/x.svg"}) is None

@@ -8,10 +8,12 @@ from src.platform.filesystem.vector_formats import (
     MAX_SVG_BYTES,
     MAX_SVG_DEPTH,
     MAX_SVG_ELEMENTS,
+    MAX_SVG_STYLE_RULES,
     InvalidSvgError,
     SvgInfo,
     probe_svg,
     sanitize_svg,
+    sanitize_svg_with_report,
     vector_format_registry,
 )
 
@@ -62,6 +64,24 @@ ATTACKS = {
     "image-set in style": _wrap('<rect width="1" height="1" style="mask:image-set(\'http://evil.example/\' 1x)"/>'),
     "unknown style property": _wrap('<rect width="1" height="1" style="behavior:url(evil.htc)"/>'),
     "style element": _wrap('<style>@import url(http://evil.example/x.css); rect{fill:red}</style>'),
+    "style rule with external url": _wrap(
+        '<style>.a{fill:url(http://evil.example/p.svg#x)}</style><rect class="a" width="1" height="1"/>'
+    ),
+    "style rule with escaped url": _wrap(
+        '<style>.a{fill:u\\72l(http://evil.example/)}</style><rect class="a" width="1" height="1"/>'
+    ),
+    "style rule with unknown property": _wrap(
+        '<style>rect{behavior:url(evil.htc);-moz-binding:url(http://evil.example/)}</style>'
+        '<rect width="1" height="1"/>'
+    ),
+    "style rule breaking out of the block": _wrap(
+        '<style>.a{fill:red}} @import url(http://evil.example/x.css); .b{fill:url(//evil)}</style>'
+        '<rect class="a b" width="1" height="1"/>'
+    ),
+    "style rule with a font-face": _wrap(
+        '<style>@font-face{font-family:x;src:url(http://evil.example/f.woff)} text{font-family:x}</style>'
+        '<text>t</text>'
+    ),
     "image element": _wrap('<image href="https://evil.example/x.png" width="1" height="1"/>'),
     "image with data uri": _wrap('<image xlink:href="data:image/png;base64,AAAA" width="1" height="1"/>'),
     "iframe element": _wrap('<iframe src="https://evil.example/"/>'),
@@ -403,3 +423,142 @@ def test_svg_is_registered_as_a_vector_format():
     assert fmt.sanitize is sanitize_svg
     assert vector_format_registry.is_registered("svg")
     assert not vector_format_registry.is_registered(".png")
+
+
+def _rect_style(svg: str, index: int = 0) -> str:
+    rects = [element for element in _parsed(svg).iter(f"{{{SVG_NS}}}rect")]
+    return rects[index].get("style")
+
+
+def test_style_rules_are_inlined_on_the_elements_they_match():
+    sanitized = sanitize_svg(_wrap(
+        "<style>/* c */ rect{stroke:blue} .a{fill:red} #b{fill:green} .c, circle{opacity:.5}</style>"
+        '<rect class="a" width="1" height="1"/>'
+        '<rect class="a" id="b" width="1" height="1"/>'
+        '<rect class="a c" width="1" height="1" style="fill:yellow"/>'
+        '<circle r="1"/>'
+    ))
+
+    assert "<style" not in sanitized
+    assert _rect_style(sanitized, 0) == "stroke:blue;fill:red"
+    assert _rect_style(sanitized, 1) == "stroke:blue;fill:green"
+    assert _rect_style(sanitized, 2) == "stroke:blue;opacity:.5;fill:yellow"
+    circle = next(_parsed(sanitized).iter(f"{{{SVG_NS}}}circle"))
+    assert circle.get("style") == "opacity:.5"
+
+
+def test_typed_class_selectors_only_match_their_element():
+    sanitized = sanitize_svg(_wrap(
+        '<style>path.a{fill:red}</style><rect class="a" width="1" height="1"/><path class="a" d="M0 0"/>'
+    ))
+
+    assert _rect_style(sanitized) is None
+    path = next(_parsed(sanitized).iter(f"{{{SVG_NS}}}path"))
+    assert path.get("style") == "fill:red"
+
+
+def test_unsupported_selectors_and_at_rules_are_dropped_and_counted():
+    sanitized, report = sanitize_svg_with_report(_wrap(
+        "<style>@media print{rect{fill:red}} g rect{fill:red} rect:hover{fill:red} .a{fill:blue}</style>"
+        '<g><rect class="a" width="1" height="1"/></g>'
+    ))
+
+    assert _rect_style(sanitized) == "fill:blue"
+    assert report.removed_style_rules == 3
+    assert report.inlined_style_rules == 1
+
+
+def test_font_shorthand_survives_in_style():
+    sanitized = sanitize_svg(_wrap('<text style="font:italic 12px serif">t</text>'))
+
+    text = next(_parsed(sanitized).iter(f"{{{SVG_NS}}}text"))
+    assert text.get("style") == "font:italic 12px serif"
+
+
+def test_report_counts_what_was_removed():
+    _, report = sanitize_svg_with_report(_wrap(
+        '<script>alert(1)</script><rect onclick="x" width="1" height="1" style="fill:red;behavior:x"/>'
+    ))
+
+    assert report.removed_elements == 1
+    assert report.removed_attributes == 1
+    assert report.removed_declarations == 1
+    assert report.removed > 0
+
+
+def test_a_clean_svg_reports_nothing_removed():
+    _, report = sanitize_svg_with_report(_wrap('<rect width="1" height="1" fill="red"/>'))
+
+    assert report.removed == 0
+
+
+def _use_bomb(levels: int, fan_out: int) -> str:
+    body = ['<defs><rect id="l0" width="1" height="1"/>']
+    for level in range(1, levels + 1):
+        uses = "".join(f'<use href="#l{level - 1}"/>' for _ in range(fan_out))
+        body.append(f'<g id="l{level}">{uses}</g>')
+    body.append(f'</defs><use href="#l{levels}"/>')
+    return _wrap("".join(body))
+
+
+def test_use_expansion_bomb_is_refused():
+    started = time.monotonic()
+    with pytest.raises(InvalidSvgError, match="expands"):
+        sanitize_svg(_use_bomb(levels=10, fan_out=10))
+    assert time.monotonic() - started < 5
+
+
+def test_moderate_use_reuse_is_kept():
+    sanitized = sanitize_svg(_use_bomb(levels=3, fan_out=10))
+
+    assert sanitized.count("<use") == 31
+
+
+def test_use_cycle_is_refused():
+    with pytest.raises(InvalidSvgError, match="cycle"):
+        sanitize_svg(_wrap('<g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g>'))
+
+
+def test_use_referencing_itself_is_refused():
+    with pytest.raises(InvalidSvgError, match="cycle"):
+        sanitize_svg(_wrap('<g id="a"><use href="#a"/></g>'))
+
+
+def test_a_use_chain_is_measured_by_what_it_renders():
+    def chain(length: int) -> str:
+        links = ['<rect id="u0" width="1" height="1"/>']
+        links += [f'<use id="u{index}" href="#u{index - 1}"/>' for index in range(1, length)]
+        return _wrap("".join(links))
+
+    assert sanitize_svg(chain(600)).count("<use") == 599
+    with pytest.raises(InvalidSvgError, match="expands"):
+        sanitize_svg(chain(3000))
+
+
+def test_filter_radius_and_region_are_bounded():
+    sanitized, report = sanitize_svg_with_report(_wrap(
+        '<filter id="f" x="-10%" width="100000%" height="120%">'
+        '<feGaussianBlur stdDeviation="5 1e9"/><feMorphology radius="99999"/></filter>'
+        '<filter id="g" filterUnits="userSpaceOnUse" width="2048" height="1e12"/>'
+        '<pattern id="p" width="1e6" height="0.5"/>'
+    ))
+
+    root = _parsed(sanitized)
+    filters = list(root.iter(f"{{{SVG_NS}}}filter"))
+    assert filters[0].get("x") == "-10%"
+    assert filters[0].get("width") is None
+    assert filters[0].get("height") == "120%"
+    assert next(root.iter(f"{{{SVG_NS}}}feGaussianBlur")).get("stdDeviation") is None
+    assert next(root.iter(f"{{{SVG_NS}}}feMorphology")).get("radius") is None
+    assert filters[1].get("width") == "2048"
+    assert filters[1].get("height") is None
+    pattern = next(root.iter(f"{{{SVG_NS}}}pattern"))
+    assert pattern.get("width") is None
+    assert pattern.get("height") == "0.5"
+    assert report.removed_attributes == 5
+
+
+def test_too_many_style_rules_is_refused():
+    rules = "".join(f".c{index}{{fill:red}}" for index in range(MAX_SVG_STYLE_RULES + 1))
+    with pytest.raises(InvalidSvgError, match="rules"):
+        sanitize_svg(_wrap(f"<style>{rules}</style>"))

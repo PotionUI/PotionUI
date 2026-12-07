@@ -169,7 +169,9 @@ class TestVectorSavePath:
         record = generation_repo.get_files(gen_id, is_final=True)[0]
         assert (record.width, record.height) == (None, 768)
 
-    def test_a_final_svg_whose_record_cannot_be_written_fails_the_save(self, generation_id, settings, monkeypatch):
+    def test_a_final_svg_whose_record_cannot_be_written_fails_the_save(
+        self, generation_id, settings, test_storage, monkeypatch
+    ):
         gen_id, user_id = generation_id
         handler = VectorGenerationOutputHandler(gen_id, user_id, settings)
         monkeypatch.setattr(generation_repo, 'add_file', Mock(side_effect=RuntimeError("no row")))
@@ -181,16 +183,50 @@ class TestVectorSavePath:
         assert metadata['save_error'] == 'Failed to save SVG'
         assert metadata['saved_path'] is None
         assert vector_api_path(output, gen_id) is None
+        assert list(test_storage.glob('**/*.svg')) == []
 
-    def test_empty_output_is_a_no_op(self, generation_id, settings):
+    def test_an_empty_final_output_fails_the_save(self, generation_id, settings):
         gen_id, user_id = generation_id
 
         metadata = VectorGenerationOutputHandler(gen_id, user_id, settings).handle(
             VectorGenerationOutput(svg='', temporary=False)
         )
 
+        assert metadata['processed'] is False
+        assert metadata['save_error'] == 'Empty SVG'
+        assert metadata['saved_path'] is None
+
+    def test_an_empty_temporary_output_is_a_no_op(self, generation_id, settings):
+        gen_id, user_id = generation_id
+
+        metadata = VectorGenerationOutputHandler(gen_id, user_id, settings).handle(
+            VectorGenerationOutput(svg='', temporary=True)
+        )
+
         assert metadata['processed'] is True
         assert metadata['saved_path'] is None
+
+    @pytest.mark.parametrize("temporary", [True, False])
+    def test_a_refused_svg_is_cleared_from_the_output(self, generation_id, settings, temporary):
+        gen_id, user_id = generation_id
+        output = VectorGenerationOutput(svg='not xml at all', temporary=temporary)
+
+        metadata = VectorGenerationOutputHandler(gen_id, user_id, settings).handle(output)
+
+        assert metadata['processed'] is False
+        assert metadata['save_error'].startswith('Invalid SVG')
+        assert output.svg is None
+
+    def test_stripped_content_is_counted_and_logged(self, generation_id, settings, caplog):
+        gen_id, user_id = generation_id
+
+        with caplog.at_level('INFO'):
+            metadata = VectorGenerationOutputHandler(gen_id, user_id, settings).handle(
+                VectorGenerationOutput(svg=HOSTILE_SVG, temporary=False)
+            )
+
+        assert metadata['sanitizer_removed'] >= 3
+        assert 'SVG sanitized' in caplog.text
 
 
 class TestVectorRegistrationAndEnvelope:

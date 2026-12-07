@@ -15,6 +15,12 @@ MAX_SVG_BYTES = 2 * 1024 * 1024
 MAX_SVG_ELEMENTS = 50_000
 MAX_SVG_DEPTH = 64
 MAX_SVG_DIMENSION = 1_000_000
+MAX_SVG_EXPANDED_ELEMENTS = 200_000
+MAX_SVG_STYLE_RULES = 2_000
+MAX_SVG_STYLE_APPLICATIONS = 1_000_000
+MAX_SVG_FILTER_RADIUS = 1_000
+MAX_SVG_REGION_PERCENT = 1_000
+MAX_SVG_BOUNDING_BOX_FACTOR = 10
 
 _NAMESPACE_SEPARATOR = "\x1f"
 
@@ -30,12 +36,29 @@ class SvgInfo:
     view_box: Optional[Tuple[float, float, float, float]]
 
 
+@dataclass
+class SanitizeReport:
+    removed_elements: int = 0
+    removed_attributes: int = 0
+    removed_declarations: int = 0
+    removed_style_rules: int = 0
+    inlined_style_rules: int = 0
+
+    @property
+    def removed(self) -> int:
+        return (
+            self.removed_elements + self.removed_attributes
+            + self.removed_declarations + self.removed_style_rules
+        )
+
+
 @dataclass(frozen=True)
 class VectorFormat:
     extension: str
     mime_type: str
     sanitize: Callable[[str], str]
     probe: Callable[[str], SvgInfo]
+    sanitize_with_report: Optional[Callable[[str], Tuple[str, "SanitizeReport"]]] = None
 
 
 class VectorFormatRegistry:
@@ -89,6 +112,8 @@ PRESENTATION_ATTRIBUTES = frozenset({
     "flood-color", "flood-opacity", "lighting-color", "mix-blend-mode", "isolation",
     "transform-origin",
 })
+
+_STYLE_ONLY_PROPERTIES = frozenset({"font"})
 
 ALLOWED_ATTRIBUTES = PRESENTATION_ATTRIBUTES | frozenset({
     "id", "class", "style", "transform", "viewBox", "preserveAspectRatio", "version",
@@ -147,20 +172,240 @@ def _value_is_safe(value: str) -> bool:
     return _URL_CALL.search(remainder) is None
 
 
-def _sanitize_style(value: str) -> str:
-    kept = []
+def _style_declarations(value: str, report: Optional[SanitizeReport] = None) -> List[Tuple[str, str]]:
+    kept: List[Tuple[str, str]] = []
     for declaration in value.split(";"):
+        if not declaration.strip():
+            continue
         if ":" not in declaration:
+            if report is not None:
+                report.removed_declarations += 1
             continue
         prop, prop_value = declaration.split(":", 1)
         prop = prop.strip().lower()
         prop_value = prop_value.strip()
-        if prop in PRESENTATION_ATTRIBUTES and prop_value and _value_is_safe(prop_value):
-            kept.append(f"{prop}:{prop_value}")
-    return ";".join(kept)
+        allowed = prop in PRESENTATION_ATTRIBUTES or prop in _STYLE_ONLY_PROPERTIES
+        if allowed and prop_value and _value_is_safe(prop_value):
+            kept.append((prop, prop_value))
+        elif report is not None:
+            report.removed_declarations += 1
+    return kept
 
 
-def _sanitize_attribute(key: str, value: str) -> Optional[Tuple[str, str]]:
+def _join_declarations(declarations: List[Tuple[str, str]]) -> str:
+    return ";".join(f"{prop}:{prop_value}" for prop, prop_value in declarations)
+
+
+def _sanitize_style(value: str, report: Optional[SanitizeReport] = None) -> str:
+    return _join_declarations(_style_declarations(value, report))
+
+
+# Only selectors whose match needs no tree context: type, .class, #id, or a type joined
+# with one class or id. Anything else (descendant, attribute, pseudo) is dropped.
+_SIMPLE_SELECTOR = re.compile(r"([A-Za-z][\w-]*)?(?:([.#])([A-Za-z_][\w-]*))?")
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class _StyleRule:
+    element: Optional[str]
+    kind: Optional[str]
+    name: Optional[str]
+    specificity: Tuple[int, int, int]
+    order: int
+    declarations: Tuple[Tuple[str, str], ...]
+
+
+def _skip_block(text: str, start: int) -> int:
+    depth = 0
+    index = start
+    while index < len(text):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth <= 0:
+                return index + 1
+        elif char == ";" and depth == 0:
+            return index + 1
+        index += 1
+    return len(text)
+
+
+def _parse_stylesheet(text: str, report: SanitizeReport) -> List[_StyleRule]:
+    text = _CSS_COMMENT.sub(" ", text)
+    rules: List[_StyleRule] = []
+    index = 0
+    while index < len(text):
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            break
+        if text[index] == "@":
+            index = _skip_block(text, index)
+            report.removed_style_rules += 1
+            continue
+        open_brace = text.find("{", index)
+        if open_brace < 0:
+            report.removed_style_rules += 1
+            break
+        close_brace = text.find("}", open_brace)
+        nested = text.find("{", open_brace + 1)
+        if close_brace < 0 or (0 <= nested < close_brace):
+            index = _skip_block(text, open_brace)
+            report.removed_style_rules += 1
+            continue
+        selectors = text[index:open_brace]
+        body = text[open_brace + 1:close_brace]
+        index = close_brace + 1
+        declarations = tuple(_style_declarations(body, report))
+        for selector in selectors.split(","):
+            selector = selector.strip()
+            match = _SIMPLE_SELECTOR.fullmatch(selector)
+            if not selector or not match or not declarations:
+                report.removed_style_rules += 1
+                continue
+            if len(rules) >= MAX_SVG_STYLE_RULES:
+                raise InvalidSvgError(f"SVG stylesheet has more than {MAX_SVG_STYLE_RULES} rules")
+            element, kind, name = match.groups()
+            specificity = (int(kind == "#"), int(kind == "."), int(element is not None))
+            rules.append(_StyleRule(element, kind, name, specificity, len(rules), declarations))
+    return rules
+
+
+def _inline_stylesheet(root: "_Element", rules: List[_StyleRule], report: SanitizeReport) -> None:
+    if not rules:
+        return
+    by_key: Dict[Tuple[Optional[str], str], List[_StyleRule]] = {}
+    for rule in rules:
+        if rule.kind == "#":
+            key = ("#", rule.name)
+        elif rule.kind == ".":
+            key = (".", rule.name)
+        else:
+            key = ("", rule.element)
+        by_key.setdefault(key, []).append(rule)
+    used = set()
+    applied = 0
+    pending = [root]
+    while pending:
+        element = pending.pop()
+        pending.extend(child for child in element.children if isinstance(child, _Element))
+        candidates = list(by_key.get(("", element.name), ()))
+        element_id = element.attributes.get("id")
+        if element_id:
+            candidates.extend(by_key.get(("#", element_id), ()))
+        for class_name in element.attributes.get("class", "").split():
+            candidates.extend(by_key.get((".", class_name), ()))
+        matched = [
+            rule for rule in candidates
+            if rule.element is None or rule.element == element.name
+        ]
+        if not matched:
+            continue
+        applied += len(matched)
+        if applied > MAX_SVG_STYLE_APPLICATIONS:
+            raise InvalidSvgError("SVG stylesheet matches too many elements")
+        merged: Dict[str, str] = {}
+        for rule in sorted(matched, key=lambda item: (item.specificity, item.order)):
+            used.add(rule.order)
+            for prop, prop_value in rule.declarations:
+                merged.pop(prop, None)
+                merged[prop] = prop_value
+        for prop, prop_value in _style_declarations(element.attributes.get("style", "")):
+            merged.pop(prop, None)
+            merged[prop] = prop_value
+        element.attributes["style"] = _join_declarations(list(merged.items()))
+    report.inlined_style_rules += len(used)
+
+
+def _bounded_number(value: str, limit: float) -> bool:
+    numbers = _PLAIN_NUMBER.findall(value)
+    return all(abs(float(number)) <= limit for number in numbers)
+
+
+_REGION_UNITS = {"filter": "filterUnits", "pattern": "patternUnits", "mask": "maskUnits"}
+_REGION_ATTRIBUTES = ("x", "y", "width", "height")
+
+
+def _bound_region(element: "_Element", report: SanitizeReport) -> None:
+    if element.name in ("feGaussianBlur", "feDropShadow") and "stdDeviation" in element.attributes:
+        if not _bounded_number(element.attributes["stdDeviation"], MAX_SVG_FILTER_RADIUS):
+            del element.attributes["stdDeviation"]
+            report.removed_attributes += 1
+    if element.name == "feMorphology" and "radius" in element.attributes:
+        if not _bounded_number(element.attributes["radius"], MAX_SVG_FILTER_RADIUS):
+            del element.attributes["radius"]
+            report.removed_attributes += 1
+    units_key = _REGION_UNITS.get(element.name)
+    if units_key is None:
+        return
+    user_space = element.attributes.get(units_key, "").strip() == "userSpaceOnUse"
+    for key in _REGION_ATTRIBUTES:
+        value = element.attributes.get(key)
+        if value is None:
+            continue
+        stripped = value.strip()
+        if stripped.endswith("%"):
+            limit = MAX_SVG_REGION_PERCENT
+        else:
+            limit = MAX_SVG_DIMENSION if user_space else MAX_SVG_BOUNDING_BOX_FACTOR
+        if not _bounded_number(stripped, limit):
+            del element.attributes[key]
+            report.removed_attributes += 1
+
+
+def _check_expansion(root: "_Element") -> None:
+    ids: Dict[str, _Element] = {}
+    pending = [root]
+    while pending:
+        element = pending.pop()
+        element_id = element.attributes.get("id")
+        if element_id and element_id not in ids:
+            ids[element_id] = element
+        pending.extend(child for child in element.children if isinstance(child, _Element))
+
+    def dependencies(element: _Element) -> List[_Element]:
+        found = [child for child in element.children if isinstance(child, _Element)]
+        if element.name == "use":
+            reference = element.attributes.get("href") or element.attributes.get("xlink:href")
+            target = ids.get(reference[1:]) if reference else None
+            if target is not None:
+                found.append(target)
+        return found
+
+    limit = MAX_SVG_EXPANDED_ELEMENTS
+    sizes: Dict[int, int] = {}
+    visiting = set()
+    stack = [root]
+    while stack:
+        element = stack[-1]
+        key = id(element)
+        if key in sizes:
+            stack.pop()
+            continue
+        if key not in visiting:
+            visiting.add(key)
+            for dependency in dependencies(element):
+                dependency_key = id(dependency)
+                if dependency_key in sizes:
+                    continue
+                if dependency_key in visiting:
+                    raise InvalidSvgError("SVG <use> references form a cycle")
+                stack.append(dependency)
+            continue
+        total = 1 + sum(sizes[id(dependency)] for dependency in dependencies(element))
+        if total > limit:
+            raise InvalidSvgError(f"SVG expands to more than {limit} elements through <use>")
+        sizes[key] = total
+        visiting.discard(key)
+        stack.pop()
+
+
+def _sanitize_attribute(
+    key: str, value: str, report: Optional[SanitizeReport] = None
+) -> Optional[Tuple[str, str]]:
     if key in _HREF_KEYS:
         stripped = value.strip()
         if _LOCAL_REFERENCE.fullmatch(stripped):
@@ -171,7 +416,7 @@ def _sanitize_attribute(key: str, value: str) -> Optional[Tuple[str, str]]:
     if key not in ALLOWED_ATTRIBUTES:
         return None
     if key == "style":
-        cleaned = _sanitize_style(value)
+        cleaned = _sanitize_style(value, report)
         return ("style", cleaned) if cleaned else None
     if not _value_is_safe(value):
         return None
@@ -217,11 +462,12 @@ def _check_size(text: str) -> None:
         raise InvalidSvgError(f"SVG exceeds {MAX_SVG_BYTES} bytes")
 
 
-def _parse(text: str) -> _Element:
+def _parse(text: str, report: SanitizeReport) -> _Element:
     _check_size(text)
     parser = _new_parser()
     stack: List[Optional[_Element]] = []
     root: List[_Element] = []
+    stylesheets: List[_Element] = []
     count = 0
 
     def start(name: str, attributes: Dict[str, str]) -> None:
@@ -235,15 +481,27 @@ def _parse(text: str) -> _Element:
         if not stack:
             if local != "svg":
                 raise InvalidSvgError("SVG root element must be <svg> in the SVG namespace")
-        elif stack[-1] is None or local not in ALLOWED_ELEMENTS:
+        elif stack[-1] is None or stack[-1].name == "style":
+            stack.append(None)
+            return
+        elif local == "style":
+            sheet = _Element("style", {})
+            stylesheets.append(sheet)
+            stack.append(sheet)
+            return
+        elif local not in ALLOWED_ELEMENTS:
+            report.removed_elements += 1
             stack.append(None)
             return
         kept: Dict[str, str] = {}
         for key, value in attributes.items():
-            cleaned = _sanitize_attribute(key, value)
+            cleaned = _sanitize_attribute(key, value, report)
             if cleaned is not None:
                 kept[cleaned[0]] = cleaned[1]
+            elif key != "style":
+                report.removed_attributes += 1
         element = _Element(local, kept)
+        _bound_region(element, report)
         if stack:
             stack[-1].children.append(element)
         else:
@@ -254,7 +512,9 @@ def _parse(text: str) -> _Element:
         stack.pop()
 
     def characters(data: str) -> None:
-        if stack and stack[-1] is not None and stack[-1].name in _TEXT_ELEMENTS:
+        if not stack or stack[-1] is None:
+            return
+        if stack[-1].name in _TEXT_ELEMENTS or stack[-1].name == "style":
             stack[-1].children.append(data)
 
     parser.StartElementHandler = start
@@ -266,6 +526,12 @@ def _parse(text: str) -> _Element:
         raise InvalidSvgError(f"SVG does not parse: {e}") from e
     if not root:
         raise InvalidSvgError("SVG has no root element")
+    rules: List[_StyleRule] = []
+    for sheet in stylesheets:
+        css = "".join(child for child in sheet.children if isinstance(child, str))
+        rules.extend(_parse_stylesheet(css, report))
+    _inline_stylesheet(root[0], rules, report)
+    _check_expansion(root[0])
     return root[0]
 
 
@@ -308,8 +574,13 @@ def _serialize(root: _Element) -> str:
     return "".join(parts)
 
 
+def sanitize_svg_with_report(text: str) -> Tuple[str, SanitizeReport]:
+    report = SanitizeReport()
+    return _serialize(_parse(text, report)), report
+
+
 def sanitize_svg(text: str) -> str:
-    return _serialize(_parse(text))
+    return sanitize_svg_with_report(text)[0]
 
 
 def _parse_length(value: Optional[str]) -> Optional[float]:
@@ -366,5 +637,11 @@ def probe_svg(text: str) -> SvgInfo:
 
 
 vector_format_registry.register(
-    VectorFormat(extension=".svg", mime_type="image/svg+xml", sanitize=sanitize_svg, probe=probe_svg)
+    VectorFormat(
+        extension=".svg",
+        mime_type="image/svg+xml",
+        sanitize=sanitize_svg,
+        probe=probe_svg,
+        sanitize_with_report=sanitize_svg_with_report,
+    )
 )

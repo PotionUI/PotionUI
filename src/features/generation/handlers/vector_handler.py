@@ -28,17 +28,40 @@ class VectorGenerationOutputHandler(BaseGenerationOutputHandler):
 
         try:
             if not output.svg:
+                if not output.temporary:
+                    logger.warning("Vector output carries no SVG")
+                    metadata['processed'] = False
+                    metadata['save_error'] = "Empty SVG"
                 return metadata
 
             vector_format = vector_format_registry.get(VECTOR_EXTENSION)
             try:
-                sanitized = vector_format.sanitize(output.svg)
+                if vector_format.sanitize_with_report is not None:
+                    sanitized, report = vector_format.sanitize_with_report(output.svg)
+                else:
+                    sanitized, report = vector_format.sanitize(output.svg), None
                 info = vector_format.probe(sanitized)
             except InvalidSvgError as e:
-                logger.error(f"Refusing to store invalid SVG: {e}")
+                output.svg = None
+                if output.temporary:
+                    logger.warning(f"Dropping invalid temporary SVG preview: {e}")
+                else:
+                    logger.error(f"Refusing to store invalid SVG: {e}")
                 metadata['processed'] = False
                 metadata['save_error'] = f"Invalid SVG: {e}"
                 return metadata
+
+            if report is not None and (report.removed or report.inlined_style_rules):
+                logger.info(
+                    "SVG sanitized: removed %d elements, %d attributes, %d style declarations, "
+                    "%d style rules; inlined %d style rules",
+                    report.removed_elements,
+                    report.removed_attributes,
+                    report.removed_declarations,
+                    report.removed_style_rules,
+                    report.inlined_style_rules,
+                )
+                metadata['sanitizer_removed'] = report.removed
 
             output.svg = sanitized
             if output.width is None:
@@ -53,6 +76,7 @@ class VectorGenerationOutputHandler(BaseGenerationOutputHandler):
             if saved_path and not output.temporary:
                 file_record = self._create_file_record(output, saved_path)
                 if file_record is None:
+                    self._delete_orphan(saved_path)
                     saved_path = None
 
             if saved_path:
@@ -109,6 +133,12 @@ class VectorGenerationOutputHandler(BaseGenerationOutputHandler):
         except Exception as e:
             logger.error(f"Error saving SVG file: {str(e)}")
             return None
+
+    def _delete_orphan(self, saved_path: str) -> None:
+        try:
+            self._resolve_storage_driver().delete(saved_path)
+        except Exception as e:
+            logger.error(f"Error deleting unrecorded SVG file {saved_path}: {str(e)}")
 
     def _create_file_record(self, output: VectorGenerationOutput, saved_path: str) -> Optional[File]:
         try:

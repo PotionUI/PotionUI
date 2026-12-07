@@ -1,3 +1,8 @@
+# Derived from:
+#   baidu/Unlimited-SVG@b639846504cd82058351bd2db65da17c4a848b6c configuration_deepseek_v2.py (Copyright 2023 DeepSeek-AI and The HuggingFace Inc. team, Apache-2.0)
+#   baidu/Unlimited-SVG@b639846504cd82058351bd2db65da17c4a848b6c config.json
+# Re-expressed against this tree; local changes and the full provenance row: vendor/NOTICE.md.
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

@@ -1,3 +1,8 @@
+# Derived from:
+#   baidu/Unlimited-SVG@b639846504cd82058351bd2db65da17c4a848b6c modeling_deepseekv2.py (Copyright 2023 DeepSeek-AI and The HuggingFace Inc. team, Apache-2.0)
+#   transformers 4.46.3 models/llama/modeling_llama.py LlamaAttention, LlamaRotaryEmbedding (Copyright 2022 EleutherAI and The HuggingFace Inc. team, Apache-2.0)
+# Re-expressed against this tree; local changes and the full provenance row: vendor/NOTICE.md.
+
 from __future__ import annotations
 
 import math

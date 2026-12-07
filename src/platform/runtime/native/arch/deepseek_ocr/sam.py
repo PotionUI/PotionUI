@@ -1,3 +1,9 @@
+# Derived from:
+#   baidu/Unlimited-SVG@b639846504cd82058351bd2db65da17c4a848b6c deepencoder.py (Copyright (c) 2026 Baidu, MIT),
+#     itself from deepseek-ai/DeepSeek-OCR deepencoder.py (Copyright (c) 2023 DeepSeek, MIT), SAM ViT-B encoder
+#   facebookresearch/segment-anything segment_anything/modeling/image_encoder.py (Copyright (c) Meta Platforms, Inc. and affiliates, Apache-2.0), itself from detectron2 ViTDet
+# Re-expressed against this tree; local changes and the full provenance row: vendor/NOTICE.md.
+
 from __future__ import annotations
 
 import torch

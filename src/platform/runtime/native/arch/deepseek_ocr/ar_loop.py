@@ -1,3 +1,9 @@
+# Derived from:
+#   baidu/Unlimited-SVG@b639846504cd82058351bd2db65da17c4a848b6c modeling_unlimitedsvg.py (Copyright (c) 2026 Baidu, MIT),
+#     itself from deepseek-ai/DeepSeek-OCR modeling_deepseekocr.py (Copyright (c) 2023 DeepSeek, MIT), generation call
+#   baidu/Unlimited-SVG@b639846504cd82058351bd2db65da17c4a848b6c modeling_deepseekv2.py (Copyright 2023 DeepSeek-AI and The HuggingFace Inc. team, Apache-2.0), greedy decode
+# Re-expressed against this tree; local changes and the full provenance row: vendor/NOTICE.md.
+
 from __future__ import annotations
 
 import logging

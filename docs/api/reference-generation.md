@@ -371,6 +371,23 @@ JSON body, `ExportRequest`:
 
 Response `200`: the body is not described in the schema.
 
+### GET /api/generations/finished
+
+**Poll your finished generations**
+
+Your generations that finished after a cursor, oldest first. Call without after to get a cursor for now; call with it to get what finished since, optionally holding the request open for up to wait seconds. Each response carries the cursor to send next. push=true marks the request as coming from a push bridge and is refused with 403 push_disabled unless push is on for you.
+
+Key permission: `read`.
+
+Query parameters:
+
+- `after` (string, optional)
+- `wait` (number, optional, 0 to 300, default 0)
+- `limit` (integer, optional, 1 to 100, default 20)
+- `push` (boolean, optional, default false)
+
+Response `200`: the body is not described in the schema.
+
 ### POST /api/generations/grids
 
 **Start X/Y Compare Grid**

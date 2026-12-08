@@ -23,15 +23,15 @@ Your instance serves interactive documentation of its own routes on the backend 
 
 ## Pages
 
-761 routes in total.
+766 routes in total.
 
 | Page | Routes | What is in it |
 | --- | --- | --- |
-| Reference: Generation and media | 97 | Starting, following, cancelling and fetching generations, uploads and media files, saved sessions and media tools. |
+| Reference: Generation and media | 98 | Starting, following, cancelling and fetching generations, uploads and media files, saved sessions and media tools. |
 | Reference: Presets, forms and models | 50 | What can be generated with: presets and their forms, models, backends and downloads. |
 | Reference: History, library and prompts | 171 | Your own content: the library, kits, collections, tags, saved prompts and segments, phrasebook and workspaces. |
 | Reference: Account, keys and MCP | 15 | Signing in, API keys, MCP and users. |
 | Reference: Assistant and language models | 3 | The chat assistant and the language-model configuration behind it. |
 | Reference: System | 51 | Health, settings, plugins, recipes, documentation and statistics. |
 | Reference: Administration | 308 | Routes that need a key with the admin permission. Only an administrator can create such a key. |
-| Reference: Browser session only | 66 | Routes that never accept an API key. A key that calls one gets 403 key_not_allowed. |
+| Reference: Browser session only | 70 | Routes that never accept an API key. A key that calls one gets 403 key_not_allowed. |

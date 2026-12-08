@@ -378,7 +378,7 @@ def _check_expansion(root: "_Element") -> None:
 
     def dependencies(element: _Element) -> List[_Element]:
         found = [child for child in element.children if isinstance(child, _Element)]
-        if element.name == "use":
+        if element.name in ("use", "pattern"):
             reference = element.attributes.get("href") or element.attributes.get("xlink:href")
             target = ids.get(reference[1:]) if reference else None
             if target is not None:

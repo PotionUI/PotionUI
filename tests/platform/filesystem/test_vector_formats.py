@@ -632,3 +632,28 @@ def test_moderate_pattern_and_gradient_reuse_is_kept():
 def test_a_pattern_painting_itself_is_refused():
     with pytest.raises(InvalidSvgError, match="cycle"):
         sanitize_svg(_wrap('<pattern id="p"><rect width="1" height="1" fill="url(#p)"/></pattern>'))
+
+
+@pytest.mark.parametrize("href", ["href", "xlink:href"])
+def test_a_pattern_inheriting_its_children_through_href_is_charged(href):
+    children = '<rect width="1" height="1"/>' * 40_000
+    rects = '<rect width="1" height="1" fill="url(#e)"/>' * 5_000
+    with pytest.raises(InvalidSvgError, match="expands"):
+        sanitize_svg(_wrap(
+            f'<defs><pattern id="b">{children}</pattern><pattern id="c" {href}="#b"/>'
+            f'<pattern id="e" {href}="#c"/></defs>{rects}'
+        ))
+
+
+def test_a_pattern_href_cycle_is_refused():
+    with pytest.raises(InvalidSvgError, match="cycle"):
+        sanitize_svg(_wrap('<pattern id="a" href="#b"/><pattern id="b" href="#a"/>'))
+
+
+def test_a_small_inherited_pattern_is_kept():
+    rects = '<rect width="1" height="1" fill="url(#e)"/>' * 100
+    sanitized = sanitize_svg(_wrap(
+        '<defs><pattern id="b" width="2" height="2"><rect width="1" height="1"/></pattern>'
+        f'<pattern id="e" href="#b"/></defs>{rects}'
+    ))
+    assert 'href="#b"' in sanitized

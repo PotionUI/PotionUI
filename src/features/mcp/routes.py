@@ -6,9 +6,15 @@ from fastapi.responses import JSONResponse
 
 from src.features.api_keys.errors import ApiKeyError
 from src.features.api_keys.operations.keys import ApiKeyCollaborators
-from src.features.mcp.dto import McpKeyToolsPatchRequest, McpToolsPatchRequest
+from src.features.mcp.dto import (
+    McpKeyToolsPatchRequest,
+    McpPushCeilingPatchRequest,
+    McpPushPatchRequest,
+    McpToolsPatchRequest,
+)
 from src.features.mcp.errors import McpToolError
 from src.features.mcp.operations import tools as tool_operations
+from src.features.mcp.push import McpPushSwitch
 from src.features.mcp.protocol import JsonRpcError, McpToolCollaborators, handle_method, parse_jsonrpc_request
 from src.platform.http.base_controller import APIResponse, BaseController
 from src.platform.security.api_scopes import SESSION_ONLY, ApiScope, key_scope
@@ -106,6 +112,17 @@ def build_admin_router(container: "AppContainer") -> APIRouter:
     ) -> APIResponse:
         return await controller.patch_ceiling(request, admin)
 
+    @router.get("/push", summary="Whether users may push finished generations to agent sessions")
+    async def get_push_ceiling(_admin: User = Depends(get_current_admin_user)) -> dict:
+        return {"allowed": container.mcp_push.allowed()}
+
+    @router.patch("/push", summary="Allow or forbid pushing finished generations to agent sessions")
+    async def patch_push_ceiling(
+        request: McpPushCeilingPatchRequest, _admin: User = Depends(get_current_admin_user)
+    ) -> dict:
+        container.mcp_push.set_allowed(request.allowed)
+        return {"allowed": container.mcp_push.allowed()}
+
     return router
 
 
@@ -126,6 +143,21 @@ def build_router(container: "AppContainer") -> APIRouter:
         request: McpToolsPatchRequest, current_user: User = Depends(get_current_active_user)
     ) -> APIResponse:
         return await controller.patch_default(request, current_user)
+
+    @router.get("/push", summary="Your push-to-agent switch", dependencies=[SESSION_ONLY])
+    async def get_push(current_user: User = Depends(get_current_active_user)) -> dict:
+        return container.mcp_push.state(current_user.id)
+
+    @router.patch("/push", summary="Switch push to your agent sessions on or off", dependencies=[SESSION_ONLY])
+    async def patch_push(request: McpPushPatchRequest, current_user: User = Depends(get_current_active_user)):
+        push: McpPushSwitch = container.mcp_push
+        if request.enabled and not push.allowed():
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "An administrator has turned push off.", "code": "push_not_allowed"},
+            )
+        push.set_enabled(current_user.id, request.enabled)
+        return push.state(current_user.id)
 
     @router.get(
         "/keys/{key_id}/tools", response_model=APIResponse, summary="The MCP tools of one API key",

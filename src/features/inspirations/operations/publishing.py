@@ -16,6 +16,7 @@ from src.features.inspirations.records import Inspiration
 from src.features.inspirations.storage import inspiration_media_key
 from src.features.inspirations.technique import derive_technique
 from src.features.presets.form_overrides import mode_field_inventory
+from src.platform.filesystem.active_content import has_active_extension
 from src.platform.filesystem.storage_driver import StorageKeyError
 from src.platform.util.ids import generate_ulid
 
@@ -95,9 +96,15 @@ def publish(
     media_entries = []
     for filename in filenames:
         file_record = files_by_name[filename]
+        if (file_record.file_type or "").upper() == "VECTOR":
+            raise InvalidInputError(
+                "vector_not_publishable", "Vector (SVG) outputs cannot be published to Inspirations yet",
+            )
         media_type = _FILE_TYPE_TO_MEDIA_TYPE.get((file_record.file_type or "").upper())
         if not media_type:
             raise InvalidInputError("invalid_request", f"Cannot publish a {file_record.file_type} file")
+        if has_active_extension(filename) or has_active_extension(file_record.file_path):
+            raise InvalidInputError("invalid_request", "Cannot publish an SVG, HTML, XML, JavaScript or PDF file")
 
         source = Path(collaborators.file_store.get_full_path(file_record.file_path))
         if not collaborators.file_resolver.validate_path_security(source, storage_root):

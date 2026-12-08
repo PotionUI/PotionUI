@@ -45,6 +45,11 @@ from src.pipelines.pipes.interpolator.rife.cadence import (
     source_per_output,
 )
 from src.platform.filesystem import audio_formats, visual_formats
+from src.platform.filesystem.active_content import (
+    SVG_MEDIA_TYPE,
+    VECTOR_MEDIA_TYPE,
+    is_active_media_type,
+)
 from src.platform.filesystem.mesh_formats import mesh_format_registry
 from src.platform.filesystem.storage_driver import local_copy, validate_key
 from src.platform.plugins.runtime_registries import get_container
@@ -198,7 +203,7 @@ async def _store(container, data: bytes, filename: str, content_type: str, user_
         raise MediaRefError("upload_rejected", str(exc)) from exc
     return {
         "value": stored.relative_path,
-        "media_type": content_type.split("/", 1)[0],
+        "media_type": VECTOR_MEDIA_TYPE if content_type == SVG_MEDIA_TYPE else content_type.split("/", 1)[0],
         "original_filename": filename,
         "origin": None,
         "ref": None if stored.id is None else {"kind": "library", "item_id": stored.id},
@@ -237,8 +242,9 @@ async def save_user_media(user, path: Union[str, Path], purpose: str = UPLOAD_PU
     container = get_container()
     store = container.media_store
     content_type = store.media_types.get_media_type(source.suffix)
-    if not store.media_types.is_valid_media_type(content_type):
-        raise MediaRefError("unsupported_media", "Only image, video, audio and 3D model files can be stored")
+    refused = is_active_media_type(content_type) and content_type != SVG_MEDIA_TYPE
+    if not store.media_types.is_valid_media_type(content_type) or refused:
+        raise MediaRefError("unsupported_media", "Only image, video, audio, vector and 3D model files can be stored")
     data = await asyncio.to_thread(_read_admitted, store, source, user_id, purpose, content_type)
     return await _store(container, data, source.name, content_type, user_id, purpose)
 
@@ -298,6 +304,7 @@ def upload_formats() -> Dict[str, List[str]]:
         "video": sorted(visual_formats.VIDEO_EXTENSIONS),
         "audio": sorted(audio_formats.AUDIO_EXTENSIONS),
         "model": sorted(mesh_format_registry.extensions()),
+        VECTOR_MEDIA_TYPE: [".svg"],
     }
 
 

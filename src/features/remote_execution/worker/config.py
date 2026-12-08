@@ -7,7 +7,10 @@ only configuration surface it can have.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
+import re
 import ssl
 import uuid
 from dataclasses import dataclass, field
@@ -26,13 +29,42 @@ def _write_private_file(path: Path, text: str) -> Path:
     return path
 
 
-def _pem_from_env(value: Optional[str]) -> Optional[str]:
+_PEM_MARKER = "-----"
+_BASE64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
+
+
+def _decode_base64url(text: str) -> Optional[bytes]:
+    if not _BASE64URL.fullmatch(text):
+        return None
+    unpadded = text.rstrip("=")
+    try:
+        return base64.urlsafe_b64decode(unpadded + "=" * (-len(unpadded) % 4))
+    except (binascii.Error, ValueError):
+        return None
+
+
+def _der_to_pem(der: bytes, label: str) -> str:
+    body = base64.b64encode(der).decode("ascii")
+    lines = [body[start:start + 64] for start in range(0, len(body), 64)]
+    return "\n".join([f"-----BEGIN {label}-----", *lines, f"-----END {label}-----"])
+
+
+def _pem_from_env(value: Optional[str], label: str = "CERTIFICATE") -> Optional[str]:
     text = (value or "").strip()
     if not text:
         return None
-    if "\n" not in text:
-        text = text.replace("\\n", "\n")
-    return text + "\n"
+    if text.startswith(_PEM_MARKER):
+        if "\n" not in text:
+            text = text.replace("\\n", "\n")
+        return text + "\n"
+    decoded = _decode_base64url(text)
+    if decoded is None:
+        return text + "\n"
+    if decoded.startswith(_PEM_MARKER.encode("ascii")):
+        return decoded.decode("ascii", errors="replace").strip() + "\n"
+    if label == "CERTIFICATE":
+        return ssl.DER_cert_to_PEM_cert(decoded)
+    return _der_to_pem(decoded, label) + "\n"
 
 
 @dataclass(frozen=True)
@@ -104,7 +136,7 @@ class WorkerConfig:
             )
 
         tls_certificate_pem = _pem_from_env(source.get("POTIONUI_WORKER_TLS_CERT"))
-        tls_private_key_pem = _pem_from_env(source.get("POTIONUI_WORKER_TLS_KEY"))
+        tls_private_key_pem = _pem_from_env(source.get("POTIONUI_WORKER_TLS_KEY"), "PRIVATE KEY")
         if (tls_certificate_pem is None) != (tls_private_key_pem is None):
             raise WorkerMisconfigured(
                 "POTIONUI_WORKER_TLS_CERT and POTIONUI_WORKER_TLS_KEY must be set together - "

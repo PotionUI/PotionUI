@@ -735,6 +735,26 @@ JSON body, `McpKeyToolsPatchRequest`:
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
+### GET /api/mcp/push
+
+**Your push-to-agent switch**
+
+Browser session only. An API key gets `403 key_not_allowed`.
+
+Response `200`: the body is not described in the schema.
+
+### PATCH /api/mcp/push
+
+**Switch push to your agent sessions on or off**
+
+Browser session only. An API key gets `403 key_not_allowed`.
+
+JSON body, `McpPushPatchRequest`:
+
+- `enabled` (boolean, required)
+
+Response `200`: the body is not described in the schema.
+
 ### GET /api/mcp/status
 
 **MCP status (use /api/keys and /api/settings)**
@@ -797,6 +817,26 @@ JSON body, `McpToolsPatchRequest`:
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
 ## MCP Admin
+
+### GET /api/admin/mcp/push
+
+**Whether users may push finished generations to agent sessions**
+
+Browser session only. An API key gets `403 key_not_allowed`.
+
+Response `200`: the body is not described in the schema.
+
+### PATCH /api/admin/mcp/push
+
+**Allow or forbid pushing finished generations to agent sessions**
+
+Browser session only. An API key gets `403 key_not_allowed`.
+
+JSON body, `McpPushCeilingPatchRequest`:
+
+- `allowed` (boolean, required)
+
+Response `200`: the body is not described in the schema.
 
 ### GET /api/admin/mcp/tools
 

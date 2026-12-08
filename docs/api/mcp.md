@@ -106,3 +106,14 @@ A generation started this way is marked in the app: its `origin` is `{"kind": "m
 The two delete tools, `delete_generation` and `delete_library_item`, are destructive. No policy turns them on by itself, not even "all tools on": the administrator switches each one on in the administrator list, then you switch it on in your default. A key can still turn it off. Tools for automation and model downloads need an administrator's key that holds the `admin` permission.
 
 These settings live in the browser session only: the routes that change them refuse API keys, so a connected assistant cannot give itself more tools.
+
+## Hearing when a generation finishes
+
+A script or an agent session does not have to poll for results. `GET /api/generations/finished` is a feed of your own finished generations (completed, failed or cancelled), and an API key with the `read` permission can use it.
+
+Call it without `after` to get a cursor for "now". Call it again with `after=<cursor>` to get what finished since, oldest first, and add `wait=<seconds>` (up to 300) to hold the request open until something finishes. Each answer is `{"items": [...], "cursor": "..."}`; send that cursor next time, so a generation that finishes between two calls is still reported. `limit` is 20 by default and 100 at most. A malformed cursor answers 400 `invalid_cursor`, and more than four open waits for one account answer 429 `too_many_waits`.
+
+An item has `generation_id`, `status`, `completed_at`, `preset_id`, `preset_name`, `mode`, `outputs` (the number of final files) and `error` (the plain message of a failed run, else `null`). The prompt is never included.
+
+Two small programs built on the feed live in `scripts/agent/`: `potionui_wait.py` prints a line and exits when a generation finishes, which wakes a Claude Code session that started it in the background, and `potionui_channel.py` pushes each finished generation into a running Claude Code session. Its README has the setup. The push program sends `push=true`, which is refused with 403 `push_disabled` until the account has turned on Push to agent sessions and the administrator allows it.
+

@@ -166,6 +166,35 @@ def test_audio_inside_a_gallery_counts_as_output():
     assert result.safe_output["output_count"] == 1
 
 
+class FakeVectorOrchestrator(FakeOrchestrator):
+
+    async def start_generation(self, request, user_id, output_callback, acts_as_admin=False):
+        from src.pipelines.outputs import GalleryGenerationOutput, VectorGenerationOutput
+
+        await output_callback("gen-1", VectorGenerationOutput(svg="<svg/>", temporary=False))
+        await output_callback("gen-1", GalleryGenerationOutput(
+            images=[],
+            vectors=[
+                VectorGenerationOutput(svg="<svg/>", temporary=True),
+                VectorGenerationOutput(svg="<svg/>", temporary=False),
+            ],
+        ))
+        await output_callback("gen-1", None)
+        return {"generation_id": "gen-1"}
+
+
+def test_a_vector_counts_as_output_alone_and_inside_a_gallery():
+    template = FakePresetTemplate()
+    loader = FakePresetLoader(template)
+    file_repo = FakeFileRepository(files=[SimpleNamespace(file_path="generations/gen-1/1.svg")])
+    executor = GenerationSmokeExecutor(loader, object(), FakeVectorOrchestrator(), file_repo)
+
+    result = executor.execute(_context(_recipe()))
+
+    assert result.success is True
+    assert result.safe_output["output_count"] == 2
+
+
 class FakeSamplingOrchestrator(FakeOrchestrator):
     """Emits sampling progress before the final image, the way a real
     generator does."""

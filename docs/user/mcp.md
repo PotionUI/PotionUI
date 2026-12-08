@@ -158,7 +158,7 @@ other tool that writes.
 
 An agent that starts a generation does not have to keep asking whether it is done. Two small programs in `scripts/agent/` listen for you: a waiter that exits when a generation finishes (an agent session started it in the background and wakes up), and a channel server that pushes a message into a running Claude Code session for every finished generation. Both use an API key with the `read` permission and see only your own generations; the messages carry the status and preset, never your prompt. The README next to the programs has the exact commands.
 
-The push program needs a switch in PotionUI: **Push to agent sessions** in your MCP settings. It is off until you turn it on. An administrator can forbid push for the whole instance in the MCP administration settings; while forbidden, your switch cannot be turned on and a running channel server waits quietly, checking again every minute.
+The push program needs a switch in PotionUI: **Push to agent sessions** under API keys → Agent sessions → Push to agent sessions. It is off until you turn it on. An administrator can forbid push for the whole instance under Admin → Access → Agent sessions → Allow push to agent sessions; while forbidden, your switch cannot be turned on and a running channel server waits quietly, checking again every minute.
 
 ## More of PotionUI over MCP
 

@@ -31,7 +31,7 @@ In Claude Code, start it with the Bash tool and `run_in_background: true`. The s
 
 The channel server delivers one message per finished generation straight into the session, with no script to restart. It needs Claude Code logged in with claude.ai or a Console account; on a Team or Enterprise plan an organization owner must have channels enabled.
 
-1. In PotionUI, turn on Push to agent sessions in your MCP settings. An administrator can switch push off for everyone; the setting is then unavailable.
+1. In PotionUI, turn on Push to agent sessions under API keys → Agent sessions → Push to agent sessions. An administrator can switch push off for everyone; the setting is then unavailable.
 2. Add the server to the project's `.mcp.json`:
 
 ```json

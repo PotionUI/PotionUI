@@ -15,6 +15,8 @@ GET	/api/admin/keys	-	-	session_only
 DELETE	/api/admin/keys/{key_id}	-	-	session_only
 GET	/api/admin/keys/{key_id}/events	-	-	session_only
 GET	/api/admin/logs/tail	admin	-	admin_dependency
+GET	/api/admin/mcp/push	-	-	session_only
+PATCH	/api/admin/mcp/push	-	-	session_only
 GET	/api/admin/mcp/tools	-	-	session_only
 PATCH	/api/admin/mcp/tools	-	-	session_only
 POST	/api/admin/media-tools/jobs/{run_id}/cancel	-	admin	admin_dependency
@@ -270,6 +272,7 @@ POST	/api/formulas/{formula_id}/duplicate	-	content	marker
 POST	/api/formulas/{formula_id}/plan	-	read	marker
 GET	/api/generations/debug/{generation_id}	admin	-	admin_dependency
 POST	/api/generations/export	-	read	marker
+GET	/api/generations/finished	read	-	marker
 POST	/api/generations/grids	-	generate	marker
 GET	/api/generations/grids/settings	read	-	marker
 DELETE	/api/generations/grids/{grid_id}	-	content	marker
@@ -391,6 +394,8 @@ GET	/api/mcp/admin/users/{user_id}	-	-	session_only
 PUT	/api/mcp/admin/users/{user_id}	-	-	session_only
 GET	/api/mcp/keys/{key_id}/tools	-	-	session_only
 PATCH	/api/mcp/keys/{key_id}/tools	-	-	session_only
+GET	/api/mcp/push	-	-	session_only
+PATCH	/api/mcp/push	-	-	session_only
 GET	/api/mcp/status	-	-	session_only
 GET	/api/mcp/tokens	-	-	session_only
 POST	/api/mcp/tokens	-	-	session_only

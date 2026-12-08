@@ -36,7 +36,10 @@ from typing import Any, Callable, Optional, TYPE_CHECKING
 import src.platform.plugins.runtime_registries as _rr
 
 from src.features.generation.engine import GenerationEngine
+from src.features.generation.finished_feed import FinishedFeed
+from src.features.generation.finished_repository import FinishedGenerationRepository
 from src.features.generation.history_facade import GenerationHistoryFacade
+from src.features.mcp.push import McpPushSwitch
 from src.platform.templating import TemplateProcessor
 from src.platform.runtime.gpu import GpuMonitor
 from src.platform.observability.system_probe import SystemMonitor
@@ -515,6 +518,8 @@ class AppContainer:
 
     # Generation
     generation_status_tracker: GenerationStatusTracker
+    finished_feed: FinishedFeed
+    mcp_push: McpPushSwitch
     pipeline_builder: PipelineBuilder
     output_processor: OutputProcessor
     connection_hub: "ConnectionHub"
@@ -2128,6 +2133,17 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
 
 
     mcp_tool_counts = functools.partial(counts_for_keys, mcp_tool_collaborators)
+    mcp_push = McpPushSwitch(settings)
+
+    def finished_preset_name(preset_id: str) -> Optional[str]:
+        try:
+            return getattr(preset_collaborators.file_repo.find_preset_by_id(preset_id), "name", None)
+        except Exception:
+            return None
+
+    finished_feed = FinishedFeed(
+        generation_status_tracker, FinishedGenerationRepository(), mcp_push.effective, finished_preset_name
+    )
     mcp_tools_documenter = McpToolsDocumenter(mcp_tool_collaborators)
     docs_controller = DocsController(
         plugin_registry,

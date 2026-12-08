@@ -154,7 +154,7 @@
 				id="{idPrefix}-field-{field.key}"
 				label={field.label}
 				checked={form.values[field.key] === true}
-				onchange={(checked) => (form.values[field.key] = checked)}
+				onchange={(checked) => form.setBooleanValue(field, checked)}
 			/>
 			{field.label}
 		</label>

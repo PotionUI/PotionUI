@@ -120,6 +120,11 @@ export class ComputeProvisionForm {
 		this.refreshDependents(field);
 	}
 
+	setBooleanValue(field: ComputeField, value: boolean) {
+		this.values[field.key] = value;
+		this.refreshDependents(field);
+	}
+
 	private syncWaiting(offerValue: string) {
 		const field = this.offersField;
 		if (!field || !this.fields.some((f) => f.key === KEEP_TRYING_KEY)) return;

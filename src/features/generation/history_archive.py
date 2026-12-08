@@ -34,6 +34,8 @@ from src.features.generation.thumbnail_profile import (
     profile_hash,
 )
 from src.platform.database.rows import now_iso, now_utc
+from src.platform.filesystem.active_content import admit_upload
+from src.platform.filesystem.vector_formats import probe_svg
 from src.platform.plugins import PluginRegistry
 from src.platform.plugins.hooks import execute_hook, run_veto_hook
 from src.features.generation.hooks import GENERATION_HOOKS
@@ -169,7 +171,8 @@ class GenerationHistoryArchive:
         content: bytes,
         generation_dir_relative: str,
         idx: int,
-        user_id: str
+        user_id: str,
+        is_vector: bool = False,
     ) -> Optional[File]:
         """Process a single uploaded file - written through
         `self.file_service.storage_driver`, never straight to local disk.
@@ -193,7 +196,9 @@ class GenerationHistoryArchive:
         # bytes nothing recognises.
         media_resolver = MediaTypeResolver()
         file_ext = Path(upload_file.filename).suffix if upload_file.filename else ''
-        if not self._is_known_extension(media_resolver, file_ext):
+        if is_vector:
+            file_ext = '.svg'
+        elif not self._is_known_extension(media_resolver, file_ext):
             file_ext = sniff_media_extension(content) or file_ext or '.png'
 
         # Save original file
@@ -205,7 +210,9 @@ class GenerationHistoryArchive:
         is_video = media_resolver.is_video(file_ext)
         is_mesh = media_resolver.is_mesh(file_ext)
         is_audio = media_resolver.is_audio(file_ext)
-        if is_mesh:
+        if is_vector:
+            file_type = 'VECTOR'
+        elif is_mesh:
             file_type = 'MESH'
         elif is_audio:
             file_type = 'AUDIO'
@@ -221,7 +228,11 @@ class GenerationHistoryArchive:
 
         profile = load_thumbnail_profile(self.settings) if self.settings else DEFAULT_PROFILE
 
-        if not is_video and not is_mesh and not is_audio:
+        if is_vector:
+            info = probe_svg(content.decode('utf-8'))
+            width = int(round(info.width)) if info.width else None
+            height = int(round(info.height)) if info.height else None
+        elif not is_video and not is_mesh and not is_audio:
             try:
                 with Image.open(io.BytesIO(content)) as img:
                     width, height = img.size
@@ -1162,10 +1173,16 @@ class GenerationHistoryArchive:
 
             # Read file content
             content = await upload_file.read()
+            try:
+                admitted = admit_upload(upload_file.filename, upload_file.content_type, content)
+            except ValueError as e:
+                logger.warning(f"Skipping {upload_file.filename!r}: {e}")
+                continue
 
             # Process the file
             file_record = self._process_uploaded_file(
-                upload_file, content, generation_dir_relative, idx, user_id
+                upload_file, admitted.content, generation_dir_relative, idx, user_id,
+                is_vector=admitted.is_vector,
             )
 
             if file_record:
@@ -1217,11 +1234,13 @@ class GenerationHistoryArchive:
         for upload_file in files:
             if not upload_file.content_type or not media_resolver.is_valid_media_type(upload_file.content_type):
                 continue
-            size = getattr(upload_file, "size", None)
-            if not isinstance(size, int):
-                size = len(await upload_file.read())
-                await upload_file.seek(0)
-            sizes.append(size)
+            content = await upload_file.read()
+            await upload_file.seek(0)
+            try:
+                admitted = admit_upload(upload_file.filename, upload_file.content_type, content)
+            except ValueError:
+                continue
+            sizes.append(len(admitted.content))
         return tuple(sizes)
 
     def update_tags(

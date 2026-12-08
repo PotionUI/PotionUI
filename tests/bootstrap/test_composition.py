@@ -587,14 +587,18 @@ def test_the_mcp_tool_routes_are_mounted_and_session_only(report):
     wiring = report["api_keys_wiring"]
     assert wiring["mcp_tool_routes"] == [
         "DELETE /api/mcp/tokens/{token_id}",
+        "GET /api/admin/mcp/push",
         "GET /api/admin/mcp/tools",
         "GET /api/mcp/admin/users/{user_id}",
         "GET /api/mcp/keys/{key_id}/tools",
+        "GET /api/mcp/push",
         "GET /api/mcp/status",
         "GET /api/mcp/tokens",
         "GET /api/mcp/tools",
+        "PATCH /api/admin/mcp/push",
         "PATCH /api/admin/mcp/tools",
         "PATCH /api/mcp/keys/{key_id}/tools",
+        "PATCH /api/mcp/push",
         "PATCH /api/mcp/tools",
         "POST /api/mcp/tokens",
         "PUT /api/mcp/admin/users/{user_id}",

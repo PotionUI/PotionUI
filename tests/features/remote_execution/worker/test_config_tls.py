@@ -1,3 +1,4 @@
+import base64
 import logging
 import os
 import ssl
@@ -112,3 +113,66 @@ def test_uvicorn_builds_a_tls_context_of_at_least_version_1_2_from_the_options(t
 
     assert server_config.is_ssl is True
     assert server_config.ssl.minimum_version >= ssl.TLSVersion.TLSv1_2
+
+
+def _der(pem):
+    body = "".join(line for line in pem.strip().splitlines() if not line.startswith("-----"))
+    return base64.b64decode(body)
+
+
+def _b64url(raw):
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def test_base64url_der_values_round_trip_into_a_loadable_pair(tmp_path):
+    tls = generate_worker_tls()
+    env = _env(
+        POTIONUI_WORKER_TLS_CERT=_b64url(_der(tls.certificate_pem)),
+        POTIONUI_WORKER_TLS_KEY=_b64url(_der(tls.private_key_pem)),
+    )
+
+    config = WorkerConfig.from_env(env)
+    options = config.tls_server_options(tmp_path)
+
+    assert config.tls_certificate_pem.startswith("-----BEGIN CERTIFICATE-----")
+    assert config.tls_private_key_pem.startswith("-----BEGIN PRIVATE KEY-----")
+    assert open(options["ssl_certfile"]).read().strip() == tls.certificate_pem.strip()
+    assert open(options["ssl_keyfile"]).read().strip() == tls.private_key_pem.strip()
+    server_config = uvicorn.Config(lambda scope, receive, send: None, **options)
+    server_config.load()
+    assert server_config.is_ssl is True
+
+
+def test_base64url_encoded_pem_text_is_accepted(tmp_path):
+    tls = generate_worker_tls()
+    env = _env(
+        POTIONUI_WORKER_TLS_CERT=_b64url(tls.certificate_pem.encode("ascii")),
+        POTIONUI_WORKER_TLS_KEY=_b64url(tls.private_key_pem.encode("ascii")),
+    )
+
+    options = WorkerConfig.from_env(env).tls_server_options(tmp_path)
+
+    assert open(options["ssl_certfile"]).read().strip() == tls.certificate_pem.strip()
+    assert open(options["ssl_keyfile"]).read().strip() == tls.private_key_pem.strip()
+
+
+def test_padded_base64url_is_accepted_too(tmp_path):
+    tls = generate_worker_tls()
+    env = _env(
+        POTIONUI_WORKER_TLS_CERT=base64.urlsafe_b64encode(_der(tls.certificate_pem)).decode("ascii"),
+        POTIONUI_WORKER_TLS_KEY=base64.urlsafe_b64encode(_der(tls.private_key_pem)).decode("ascii"),
+    )
+
+    options = WorkerConfig.from_env(env).tls_server_options(tmp_path)
+
+    assert open(options["ssl_keyfile"]).read().strip() == tls.private_key_pem.strip()
+
+
+@pytest.mark.parametrize("garbage", ["not a pem at all", "AAAA", "%%%%", "abc"])
+def test_garbage_values_are_refused_rather_than_dropped(tmp_path, garbage):
+    env = _env(POTIONUI_WORKER_TLS_CERT=garbage, POTIONUI_WORKER_TLS_KEY=garbage)
+    config = WorkerConfig.from_env(env)
+
+    assert config.tls_enabled is True
+    with pytest.raises(WorkerMisconfigured, match="matching PEM"):
+        config.tls_server_options(tmp_path)

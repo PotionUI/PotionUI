@@ -1491,6 +1491,7 @@
 					batchVideos: [],
 					batchAudios: [],
 					batchMeshes: [],
+					batchVectors: [],
 					artifacts: [],
 					workbenchIndex: 0,
 					workbenchTotal: 0,
@@ -1876,7 +1877,8 @@
 			images: generation.batchImages,
 			videos: generation.batchVideos,
 			audios: generation.batchAudios,
-			meshes: generation.batchMeshes
+			meshes: generation.batchMeshes,
+			vectors: generation.batchVectors
 		});
 		const newIndex = Math.min(totalItems - 1, generation.workbenchIndex + 1);
 		tabsStore.updateTab(activeTabId, {
@@ -1910,6 +1912,7 @@
 					current_video: kind === 'video' ? item.url : null,
 					current_audio: kind === 'audio' ? item : null,
 					current_mesh: kind === 'mesh' ? item.url : null,
+					current_vector: kind === 'vector' ? item.url : null,
 					file_type: kind
 				}
 			}

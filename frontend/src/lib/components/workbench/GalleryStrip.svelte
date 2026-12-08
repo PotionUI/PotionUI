@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { createEventDispatcher } from 'svelte';
-	import type { ImageData, VideoData, MeshData } from '$lib/types/tabs';
+	import type { ImageData, VideoData, MeshData, VectorData } from '$lib/types/tabs';
 	import type { AudioData } from '$lib/types/audio';
 	import { Badge, SegmentedControl } from '$lib/components/ui';
 	import Tooltip from '$lib/components/Tooltip.svelte';
@@ -12,6 +12,7 @@
 	export let batchVideos: VideoData[] = [];
 	export let batchAudios: AudioData[] = [];
 	export let batchMeshes: MeshData[] = [];
+	export let batchVectors: VectorData[] = [];
 	export let selectedIndex: number = 0;
 	$: imageKeys = occurrenceKeys(batchImages.map((image) => image.originalUrl || image.url));
 
@@ -36,7 +37,7 @@
 	$: batched = isPromptBatch(promptEntries.map((entry) => entry.item));
 	$: grouped = batched && view === 'prompt';
 	$: groups = grouped ? groupByPrompt(promptEntries) : [];
-	$: hasOtherMedia = batchAudios.length > 0 || batchMeshes.length > 0;
+	$: hasOtherMedia = batchAudios.length > 0 || batchMeshes.length > 0 || batchVectors.length > 0;
 </script>
 
 {#snippet groupTile(tile: (typeof groups)[number]['tiles'][number], group: (typeof groups)[number])}
@@ -249,6 +250,40 @@
 							{meshData.mesh_format}
 						</div>
 					{/if}
+				</div>
+			{/each}
+
+			{#each batchVectors as vectorData, index}
+				{@const globalIndex = batchImages.length + batchVideos.length + batchAudios.length + batchMeshes.length + index}
+				<div
+					class="relative group cursor-pointer flex-shrink-0"
+					class:tile-selected={selectedIndex === globalIndex}
+					on:click={() => handleSelect({ url: vectorData.url, originalUrl: vectorData.originalUrl || vectorData.url, file_type: 'vector' }, globalIndex)}
+					on:keydown={(e) => e.key === 'Enter' && handleSelect({ url: vectorData.url, originalUrl: vectorData.originalUrl || vectorData.url, file_type: 'vector' }, globalIndex)}
+					role="button"
+					tabindex="0"
+					data-testid="gallery-vector-tile"
+				>
+					<div
+						class="w-32 h-32 rounded-lg overflow-hidden border bg-surface-2 {selectedIndex === globalIndex ? 'border-line-hover' : 'border-line-strong hover:border-line-hover'} transition-colors"
+					>
+						<img
+							src={vectorData.url}
+							alt="SVG output {globalIndex + 1}"
+							class="w-full h-full object-contain"
+							loading="lazy"
+							decoding="async"
+							draggable="false"
+						/>
+					</div>
+
+					<div class="absolute top-1 left-1 bg-black/70 text-white text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-full font-medium">
+						#{globalIndex + 1}
+					</div>
+
+					<div class="absolute bottom-1 right-1 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-full font-medium">
+						{(vectorData.vector_format || 'svg').toUpperCase()}
+					</div>
 				</div>
 			{/each}
 		</div>

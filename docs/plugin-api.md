@@ -224,8 +224,8 @@ The sanitizer parses with expat and rebuilds the document from an allowlist:
   rules are inlined is refused.
 - An `id` that repeats one earlier in the document is dropped, so a reference resolves
   to the first element with that id, as in a browser.
-- It refuses a document whose `<use>` references, and whose `url(#id)` references to a
-  `pattern`, `marker`, `mask` or `clipPath`, would render more than 200,000 elements once
+- It refuses a document whose `<use>` references, whose `url(#id)` references to a
+  `pattern`, `marker`, `mask` or `clipPath`, and whose `pattern` `href` inheritance would render more than 200,000 elements once
   expanded, or whose references form a cycle, so a nested fan-out cannot hang the
   viewer. A `stdDeviation` or `radius` above 1,000 is dropped, and so is
   a `filter`, `pattern` or `mask` region above 1,000 %, above 10 times the bounding box,

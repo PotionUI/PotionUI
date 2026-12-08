@@ -100,6 +100,18 @@ async def reindex(user: User = Depends(get_current_active_user)):
     ...
 ```
 
+Every response under `/api/` is sent with `X-Content-Type-Options: nosniff`. One whose
+`Content-Type` is SVG, HTML, XML (an `application/`, `text/` or `image/` `+xml` type
+included), JavaScript or PDF is also sent as a download, `Content-Disposition: attachment`
+with its file name kept, under `Content-Security-Policy: sandbox; default-src 'none'`: a
+plugin route cannot show such a document as a page of the application. The one exception
+is a script served from a plugin's own bundle, `/api/plugins/{plugin_id}/assets/...`,
+which the page loads with `import()` and which stays inline. A `+xml` type under another
+top-level type, such as `model/vnd.collada+xml`, is not a document a browser renders and
+is served as is. Responses under `/api/media/` also carry `Cross-Origin-Resource-Policy`,
+`same-site` by default; set `MEDIA_CROSS_ORIGIN_RESOURCE_POLICY` to `same-origin`, or to
+`cross-origin` for a frontend served from another site than the API.
+
 A chat tool:
 
 ```python
@@ -3475,11 +3487,11 @@ A media is named by the reference `resolve_media_ref` takes (see
 | Function | Does |
 |---|---|
 | `await extract_frame(user, ref, at="last", purpose="user_upload")` | Takes one frame of a video the user may see and stores it as their PNG upload, named after the video: `clip-frame-last.png`, `clip-frame-2.5s.png`. `at` is `"last"` or a number of seconds from the start, turned into a frame with the frame rate `probe_video` reads, so `at` in seconds needs `ffprobe` and `"last"` does not |
-| `await save_user_media(user, path, purpose="user_upload")` | Stores a file the plugin wrote, at an absolute path on this server, as the user's upload, the way `POST /api/media/upload` stores one: the `media.before_upload` hooks, the same file stored once per user and purpose, thumbnails, and the user's plan. Its extension decides what it is: an image, a video, an audio file or a 3D model |
+| `await save_user_media(user, path, purpose="user_upload")` | Stores a file the plugin wrote, at an absolute path on this server, as the user's upload, the way `POST /api/media/upload` stores one: the `media.before_upload` hooks, the same file stored once per user and purpose, thumbnails, and the user's plan. Its extension decides what it is: an image, a video, an audio file or a 3D model. An `.svg` file is run through `sanitize_svg` and stored as the sanitized text, with `media_type` `"vector"`; one the sanitizer refuses is `upload_rejected`. An HTML, XML, JavaScript or PDF file is refused: by its extension as `unsupported_media`, by its first bytes as `upload_rejected` |
 | `await delete_user_media(user, ref)` | Deletes one of the user's helper files (`purpose="derived_artifact"`): its Library row and its file, the way `DELETE /api/media/uploads/{filename}` deletes an upload. `ref` is the `{"kind": "library", "item_id"}` reference `save_user_media` or `extract_frame` returned. A Library item the user browses (`purpose="user_upload"`) is never deleted: it is reported as `not_found`, like an unknown item or one of another user |
 | `media_local_path(user, ref)` | The path on this server of the file of a media the user may see, or `None` when the storage keeps it elsewhere, such as object storage. The path is the stored file itself: read it, never write, move or delete it |
 | `copy_media_file(user, ref, target)` | Streams the file of a media the user may see into `target`, a file of the plugin, wherever the storage keeps it. A copy that fails leaves no file at `target` |
-| `upload_formats()` | The file extensions the Library takes, keyed by the `media_type` a stored file of that extension gets: `{"image": [".bmp", ".gif", ...], "video": [...], "audio": [...], "model": [".glb"]}`, each list sorted and read when called. `save_user_media` stores exactly these. A plugin can hand them to its page for a file picker, leaving out any its own code cannot read |
+| `upload_formats()` | The file extensions the Library takes, keyed by the `media_type` a stored file of that extension gets: `{"image": [".bmp", ".gif", ...], "video": [...], "audio": [...], "model": [".glb"], "vector": [".svg"]}`, each list sorted and read when called. `save_user_media` stores exactly these. A plugin can hand them to its page for a file picker, leaving out any its own code cannot read |
 
 `extract_frame` and `save_user_media` return a `StoredMedia`: the keys of a `ResolvedMedia`, which
 a media field and `bind_director_media` take (`value`, `uploads/<file>`; `media_type`;

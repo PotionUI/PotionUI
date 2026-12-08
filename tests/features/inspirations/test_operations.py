@@ -666,6 +666,22 @@ class TestActiveContentInspirations(InspirationTestBase):
         self.assertIn(b"<rect", content)
         self.assertEqual(uploads[0].file_size, len(content))
 
+    def test_an_entry_declared_as_svg_under_another_name_is_saved_sanitized_as_a_vector(self):
+        generation_id, file_record, source = self._generated_file(
+            content=b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><rect/></svg>',
+        )
+        with self.db.get_cursor() as cursor:
+            cursor.execute("UPDATE files SET mime_type = ? WHERE id = ?", ("image/svg+xml", file_record.id))
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Old")
+
+        operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
+
+        uploads = self.upload_repo.list_for_user(self.other_user_id)
+        self.assertEqual([(u.media_type, u.mime_type) for u in uploads], [("vector", "image/svg+xml")])
+        self.assertTrue(uploads[0].filename.endswith(".svg"))
+        copied = self.file_resolver.get_uploads_directory(self.other_user_id) / uploads[0].filename
+        self.assertNotIn(b"script", copied.read_bytes())
+
     def test_an_invalid_published_svg_is_skipped(self):
         insp = self._published_legacy_svg(b"<html><script>alert(1)</script></html>")
 

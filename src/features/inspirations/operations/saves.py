@@ -11,6 +11,7 @@ from src.platform.filesystem.active_content import (
     SVG_MEDIA_TYPE,
     VECTOR_MEDIA_TYPE,
     has_active_extension,
+    is_svg_upload,
     sanitize_svg_bytes,
 )
 from src.platform.filesystem.storage_driver import uploads_key
@@ -27,7 +28,7 @@ def _entry_size(collaborators: InspirationCollaborators, inspiration_id: str, en
 
 
 def _is_svg_entry(entry) -> bool:
-    return Path(entry.get("filename") or "").suffix.lower() == ".svg"
+    return is_svg_upload(entry.get("filename"), entry.get("mime_type"))
 
 
 def save_to_library(collaborators: InspirationCollaborators, inspiration_id: str, user_id: str) -> int:
@@ -64,8 +65,8 @@ def save_to_library(collaborators: InspirationCollaborators, inspiration_id: str
         if not source.exists():
             continue
 
-        filename = f"{uuid.uuid4()}{source.suffix}"
         is_vector = _is_svg_entry(entry)
+        filename = f"{uuid.uuid4()}{'.svg' if is_vector else source.suffix}"
         if is_vector:
             try:
                 content = sanitize_svg_bytes(source.read_bytes())

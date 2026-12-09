@@ -26,6 +26,7 @@ class TempSourceTracker:
         self._lock = Lock()
         self._paths: Dict[str, Set[str]] = {}
         self._storage_tmp: Dict[str, Dict[str, str]] = {}
+        self._latest_preview: Dict[str, str] = {}
 
     def register(self, generation_id: Optional[str], path: Optional[str]) -> None:
         """Record `path` as a temp source owned by `generation_id`.
@@ -49,6 +50,23 @@ class TempSourceTracker:
         with self._lock:
             self._storage_tmp.setdefault(generation_id, {})[path] = str(tmp_dir)
 
+    def replace_storage_tmp(self, generation_id: Optional[str], path: Optional[str], tmp_dir) -> None:
+        if not generation_id or not path or not tmp_dir:
+            return
+        if not self._is_under(path, str(tmp_dir)):
+            return
+        with self._lock:
+            entries = self._storage_tmp.setdefault(generation_id, {})
+            entries[path] = str(tmp_dir)
+            previous = self._latest_preview.get(generation_id)
+            self._latest_preview[generation_id] = path
+            if previous == path:
+                previous = None
+            elif previous is not None:
+                entries.pop(previous, None)
+        if previous is not None:
+            self._unlink(previous)
+
     def cleanup(self, generation_id: str) -> int:
         """Unlink every path registered for `generation_id` and forget them.
 
@@ -58,6 +76,7 @@ class TempSourceTracker:
         with self._lock:
             paths = self._paths.pop(generation_id, None) or set()
             storage_tmp = self._storage_tmp.pop(generation_id, None) or {}
+            self._latest_preview.pop(generation_id, None)
 
         removed = 0
         for path in paths:

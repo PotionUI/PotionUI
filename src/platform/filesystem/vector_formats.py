@@ -691,6 +691,18 @@ def crop_svg_view_box(text: str, x: float, y: float, width: float, height: float
     return _serialize(root)
 
 
+def fit_svg(text: str, width: float, height: float) -> str:
+    if not all(math.isfinite(value) and 0 < value <= MAX_SVG_DIMENSION for value in (width, height)):
+        raise InvalidSvgError("the SVG size is out of range")
+    root = _parse(text, SanitizeReport())
+    info = _info(root.attributes)
+    if info.view_box is None:
+        if info.width is None or info.height is None:
+            raise InvalidSvgError("the SVG has neither a viewBox nor a size to fit")
+        root.attributes["viewBox"] = f"0 0 {_format_number(info.width)} {_format_number(info.height)}"
+    root.attributes["width"], root.attributes["height"] = _format_number(width), _format_number(height)
+    return _serialize(root)
+
 vector_format_registry.register(
     VectorFormat(
         extension=".svg",

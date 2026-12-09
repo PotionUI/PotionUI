@@ -1,0 +1,137 @@
+{
+  "mode": "vectorize",
+  "pipes": [
+    {
+      "config": {
+        "auto_detect_type": {
+          "type": "bool",
+          "value": true
+        },
+        "max_file_size": {
+          "type": "int",
+          "value": 52428800
+        },
+        "media": {
+          "type": "list",
+          "value": [
+            {
+              "path": "/GOLDEN/media/source_image.png",
+              "type": "image"
+            }
+          ]
+        },
+        "validate_files": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      "enabled": {
+        "type": "bool",
+        "value": true
+      },
+      "id": "media_loader",
+      "name": "media_loader"
+    },
+    {
+      "config": {
+        "parameters": {
+          "type": "list",
+          "value": [
+            [
+              "model",
+              "/GOLDEN/models/model.safetensors"
+            ],
+            [
+              "image_kind",
+              "diagram"
+            ],
+            [
+              "temperature",
+              0.0
+            ],
+            [
+              "max_new_tokens",
+              30000
+            ],
+            [
+              "seed",
+              -1
+            ]
+          ]
+        },
+        "quantity": {
+          "type": "int",
+          "value": 1
+        }
+      },
+      "enabled": {
+        "type": "bool",
+        "value": true
+      },
+      "id": "param_emitter",
+      "name": "param_emitter"
+    },
+    {
+      "config": {
+        "model.file_path": {
+          "type": "str",
+          "value": "/GOLDEN/models/model.safetensors"
+        },
+        "model.name": {
+          "type": "str",
+          "value": "/GOLDEN/models/model.safetensors"
+        }
+      },
+      "enabled": {
+        "type": "bool",
+        "value": true
+      },
+      "id": "model_loader",
+      "name": "model_loader/deepseek_ocr"
+    },
+    {
+      "config": {
+        "attention": {
+          "type": "str",
+          "value": "eager"
+        },
+        "crop_to_image": {
+          "type": "bool",
+          "value": true
+        },
+        "live_preview": {
+          "type": "bool",
+          "value": true
+        },
+        "max_new_tokens": {
+          "type": "int",
+          "value": 30000
+        },
+        "prepare_small": {
+          "type": "bool",
+          "value": false
+        },
+        "seed": {
+          "type": "int",
+          "value": -1
+        },
+        "temperature": {
+          "type": "float",
+          "value": 0.0
+        },
+        "top_p": {
+          "type": "float",
+          "value": 1.0
+        }
+      },
+      "enabled": {
+        "type": "bool",
+        "value": true
+      },
+      "id": "generator",
+      "name": "generator/deepseek_ocr"
+    }
+  ],
+  "preset_id": "01M910ZR1AG4C9ATYASPMYFE6C",
+  "preset_name": "Unlimited-SVG"
+}

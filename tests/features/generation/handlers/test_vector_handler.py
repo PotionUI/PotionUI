@@ -131,6 +131,35 @@ class TestVectorSavePath:
         assert metadata['file_record'] is None
         assert generation_repo.get_files(gen_id) == []
 
+    def test_temporary_svgs_are_removed_when_the_generation_ends(self, generation_id, settings, test_storage):
+        from src.features.generation.temp_source_tracker import temp_source_tracker
+
+        gen_id, user_id = generation_id
+        handler = VectorGenerationOutputHandler(gen_id, user_id, settings)
+
+        previews = [handler.handle(VectorGenerationOutput(svg=CLEAN_SVG, temporary=True)) for _ in range(3)]
+        kept = handler.handle(VectorGenerationOutput(svg=CLEAN_SVG, temporary=False))
+
+        assert temp_source_tracker.cleanup(gen_id) == 1
+        assert not any((test_storage / preview['saved_path']).exists() for preview in previews)
+        assert (test_storage / kept['saved_path']).exists()
+
+    def test_only_the_latest_temporary_svg_is_kept_while_the_generation_runs(
+        self, generation_id, settings, test_storage,
+    ):
+        from src.features.generation.temp_source_tracker import temp_source_tracker
+
+        gen_id, user_id = generation_id
+        previews = [
+            VectorGenerationOutputHandler(gen_id, user_id, settings).handle(
+                VectorGenerationOutput(svg=CLEAN_SVG, temporary=True)
+            )
+            for _ in range(3)
+        ]
+
+        assert [(test_storage / preview['saved_path']).exists() for preview in previews] == [False, False, True]
+        assert temp_source_tracker.cleanup(gen_id) == 1
+
     def test_two_final_svgs_do_not_overwrite_each_other(self, generation_id, settings, test_storage):
         gen_id, user_id = generation_id
         handler = VectorGenerationOutputHandler(gen_id, user_id, settings)

@@ -1,0 +1,47 @@
+pipeline:
+  - name: "media_loader"
+    id: "media_loader"
+    enabled: true
+    configuration:
+      validate_files: true
+      max_file_size: 52428800
+      auto_detect_type: true
+      media:
+        - type: "image"
+          path: "{{ form.source_image }}"
+
+  - name: "param_emitter"
+    id: "param_emitter"
+    enabled: true
+    configuration:
+      quantity: 1
+      parameters:
+        - ["model", "{{ form.model }}"]
+        - ["image_kind", "{{ form.image_kind }}"]
+        - ["temperature", "{{ form.photo_temperature if form.image_kind == 'photo' else 0.0 }}"]
+        - ["max_new_tokens", "{{ form.max_new_tokens }}"]
+        - ["seed", "{{ form.seed }}"]
+
+  - name: "model_loader/deepseek_ocr"
+    id: "model_loader"
+    enabled: true
+    configuration:
+      model:
+        file_path: "{{ form.model }}"
+        name: "{{ form.model }}"
+
+  - name: "generator/deepseek_ocr"
+    id: "generator"
+    input:
+      - ["model", "model_loader", "model"]
+      - ["image", "media_loader", "image"]
+    enabled: true
+    configuration:
+      max_new_tokens: "{{ form.max_new_tokens }}"
+      temperature: "{{ form.photo_temperature if form.image_kind == 'photo' else 0.0 }}"
+      top_p: "{{ form.top_p if form.image_kind == 'photo' else 1.0 }}"
+      seed: "{{ form.seed }}"
+      crop_to_image: "{{ form.crop_to_image }}"
+      prepare_small: "{{ form.prepare_small }}"
+      live_preview: "{{ form.live_preview }}"
+      attention: "{{ form.attention }}"

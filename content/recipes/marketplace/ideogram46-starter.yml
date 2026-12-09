@@ -3,7 +3,7 @@
 ##
 ## WEIGHTS LICENSE: the Ideogram 4.6 Non-Commercial Model Agreement allows
 ## non-commercial use, and commercial use only while annual revenue (with
-## affiliates) is under US$1 million. Offering the model as an API or hosted
+## affiliates) is under US$1 million. Offering the model commercially as an API or hosted
 ## service needs a separate agreement with Ideogram. The DiT download is gated:
 ## accept the agreement on the Hugging Face model page and add a token first.
 ## See content/presets/marketplace/Ideogram-4.6/description.md and
@@ -37,7 +37,7 @@ description: >
   WEIGHTS LICENSE: Ideogram 4.6 is published under the Ideogram 4.6
   Non-Commercial Model Agreement. It allows non-commercial use, and
   commercial use (including of the generated images) only while your annual
-  revenue together with your affiliates is under US$1,000,000. Offering the
+  revenue together with your affiliates is under US$1,000,000. Commercially offering the
   model or its functionality to others as an API, hosting or inference
   service, or selling access to the weights, is not covered and needs a
   separate written agreement with Ideogram. Outputs may not be used to train

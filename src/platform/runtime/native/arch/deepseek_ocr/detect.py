@@ -4,6 +4,8 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from src.platform.runtime.model_headers.signatures import DEEPSEEK_OCR_SIGNATURE_KEYS, is_deepseek_ocr_signature
+
 from .config import DEEPSEEK_OCR
 
 __all__ = [
@@ -22,13 +24,7 @@ SAM_PREFIX = "model.sam_model."
 CLIP_PREFIX = "model.vision_model."
 LM_PREFIX = "model.layers."
 
-SIGNATURE_KEYS = (
-    "model.sam_model.patch_embed.proj.weight",
-    "model.vision_model.embeddings.class_embedding",
-    "model.projector.layers.weight",
-    "model.view_seperator",
-    "model.embed_tokens.weight",
-)
+SIGNATURE_KEYS = DEEPSEEK_OCR_SIGNATURE_KEYS
 
 _DEFAULT_LM_HEAD_DIM = 128
 _DEFAULT_CLIP_HEAD_DIM = 64
@@ -36,8 +32,7 @@ _DEFAULT_EXPERTS_PER_TOKEN = 6
 
 
 def is_deepseek_ocr_checkpoint(keys: Iterable[str]) -> bool:
-    present = set(keys)
-    return all(key in present for key in SIGNATURE_KEYS)
+    return is_deepseek_ocr_signature(set(keys))
 
 
 def _indices(keys: Iterable[str], pattern: str) -> list[int]:

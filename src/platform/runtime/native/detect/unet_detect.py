@@ -63,6 +63,7 @@ from src.platform.runtime.model_headers.signatures import (
     WAN_SIG,
     YUE2_SIG,
     YUE2_SIG2,
+    is_deepseek_ocr_signature,
 )
 
 from ..errors import NativeEngineUnsupportedError
@@ -127,6 +128,9 @@ def detect_unet_config(sd: dict[str, torch.Tensor], metadata: dict[str, str] | N
 
     if YUE2_SIG in sd and YUE2_SIG2 in sd:
         return _detect_yue2(sd)
+
+    if is_deepseek_ocr_signature(sd):
+        return _detect_deepseek_ocr(sd)
 
     if FLUX_SIG not in sd:
         return None
@@ -1058,5 +1062,21 @@ def _detect_yue2(sd: dict[str, torch.Tensor]) -> dict:
         "ffn=%d vocab=%d latent_dim=%d",
         hidden_size, num_layers, num_attention_heads, num_key_value_heads,
         head_dim, intermediate_size, vocab_size, latent_dim,
+    )
+    return config
+
+
+def _detect_deepseek_ocr(sd: dict[str, torch.Tensor]) -> dict:
+    from ..arch.deepseek_ocr.detect import detect_deepseek_ocr_config
+
+    try:
+        config = detect_deepseek_ocr_config({key: tuple(value.shape) for key, value in sd.items()})
+    except ValueError as exc:
+        raise NativeEngineUnsupportedError(f"unsupported DeepSeek-OCR checkpoint: {exc}") from exc
+    lm = config["lm"]
+    logger.debug(
+        "detected DeepSeek-OCR: SAM %d blocks, CLIP %d layers, LM hidden=%d layers=%d experts=%d",
+        config["sam"]["depth"], config["clip"]["layers"], lm["hidden_size"], lm["num_hidden_layers"],
+        lm["n_routed_experts"],
     )
     return config

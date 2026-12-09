@@ -8,7 +8,7 @@ from typing import Any
 import torch
 
 from ...base import load_into_module
-from ...detect.registry import ModelSpec
+from ...detect.registry import arch_registry
 from ...io.safetensors_loader import load_torch_file
 from ...kernels import disable_weight_init
 from .config import DEEPSEEK_OCR, DeepseekOcrConfig
@@ -18,15 +18,7 @@ from .model import DeepseekOcrModel
 
 __all__ = ["DEEPSEEK_OCR_SPEC", "build_from_state_dict", "load_deepseek_ocr", "read_hf_config", "stack_expert_weights"]
 
-DEEPSEEK_OCR_SPEC = ModelSpec(
-    family=DEEPSEEK_OCR,
-    variant="deepseek_ocr_3b",
-    signature={"image_model": DEEPSEEK_OCR},
-    model_class="src.platform.runtime.native.arch.deepseek_ocr.model:DeepseekOcrModel",
-    expected_unexpected_keys={"model.vision_model.embeddings.position_ids"},
-    memory_cost_gb=7.0,
-    reference_dtype="bfloat16",
-)
+DEEPSEEK_OCR_SPEC = arch_registry.get(DEEPSEEK_OCR, "deepseek_ocr_3b")
 
 
 def read_hf_config(path: str | Path) -> dict[str, Any] | None:

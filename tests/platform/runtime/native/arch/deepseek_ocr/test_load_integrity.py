@@ -54,9 +54,10 @@ def test_unexpected_weight_is_refused(key):
     assert caught.value.unexpected == [key]
 
 
-def test_spec_allowlists_are_exactly_the_position_ids_buffer():
+def test_spec_allowlists_the_position_ids_buffer_and_the_shared_sidecars():
     assert DEEPSEEK_OCR_SPEC.expected_missing_keys == set()
     assert DEEPSEEK_OCR_SPEC.key_is_expected_unexpected("model.vision_model.embeddings.position_ids")
+    assert DEEPSEEK_OCR_SPEC.key_is_expected_unexpected("model_sampling.sigmas")
     assert not DEEPSEEK_OCR_SPEC.key_is_expected_unexpected("model.sam_model.pos_embed")
     assert DEEPSEEK_OCR_SPEC.resolve_model_class().__name__ == "DeepseekOcrModel"
 

@@ -30,6 +30,21 @@ MINIMAX_MUSIC3_SIG2 = "latent_conditioners.0.weight"
 MINIMAX_MUSIC3_SIG3 = "diffusion_transformer.transformer.layers.0.self_attn.to_qkv.weight"
 YUE2_SIG = "vae2llm.weight"
 YUE2_SIG2 = "model.layers.0.nar_self_attn.q_proj.weight"
+DEEPSEEK_OCR_SIG = "model.sam_model.patch_embed.proj.weight"
+DEEPSEEK_OCR_SIG2 = "model.projector.layers.weight"
+DEEPSEEK_OCR_SIGNATURE_KEYS = (
+    DEEPSEEK_OCR_SIG,
+    "model.vision_model.embeddings.class_embedding",
+    DEEPSEEK_OCR_SIG2,
+    "model.view_seperator",
+    "model.embed_tokens.weight",
+)
+
+
+def is_deepseek_ocr_signature(keys: Collection[str]) -> bool:
+    return all(key in keys for key in DEEPSEEK_OCR_SIGNATURE_KEYS)
+
+
 TRELLIS2_STRUCTURE_PREFIX = "model.structure_model."
 TRELLIS2_SHAPE_PREFIX = "model.img2shape."
 TRELLIS2_SHAPE_512_PREFIX = "model.img2shape_512."
@@ -197,6 +212,9 @@ def family_from_keys(keys: Collection[str], shape_of: ShapeOf) -> FamilyMatch | 
 
     if YUE2_SIG in keys and YUE2_SIG2 in keys:
         return FamilyMatch("yue2")
+
+    if is_deepseek_ocr_signature(keys):
+        return FamilyMatch("deepseek_ocr")
 
     if FLUX_SIG not in keys or "img_in.weight" not in keys:
         return None

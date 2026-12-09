@@ -10,7 +10,7 @@ import torch
 from PIL import Image
 
 from src.platform.runtime.native.arch.deepseek_ocr.config import EOS_ID, IMAGE_TOKEN_ID, DeepseekOcrConfig
-from src.platform.runtime.native.arch.deepseek_ocr.preprocess import flatten_alpha, pad_image, pixel_values
+from src.platform.runtime.native.arch.deepseek_ocr.preprocess import content_box, flatten_alpha, pad_image, pixel_values
 from src.platform.runtime.native.arch.deepseek_ocr.tokenizer import ASSET_PATH, SVG_PROMPT, DeepseekOcrTokenizer
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "deepseek_ocr"
@@ -104,3 +104,17 @@ def test_sixteen_bit_transparency_is_kept():
     image = Image.fromarray(ramp)
     image.info["transparency"] = 0
     assert np.asarray(flatten_alpha(image)).tolist() == [[[255, 255, 255], [255, 255, 255]]]
+
+
+@pytest.mark.parametrize("size", [(40, 20), (20, 40), (37, 37), (300, 7), (7, 300), (641, 480), (480, 641)])
+def test_content_box_matches_the_padding(size):
+    image = Image.new("RGB", size, (255, 255, 255))
+    padded = np.asarray(pad_image(image, 64))
+    rows, cols = np.nonzero((padded != 127).any(axis=-1))
+    found = (int(cols.min()), int(rows.min()), int(cols.max() - cols.min() + 1), int(rows.max() - rows.min() + 1))
+    assert content_box(*size, 64) == found
+
+
+def test_content_box_refuses_a_degenerate_image():
+    with pytest.raises(ValueError, match="too elongated"):
+        content_box(1000, 3, 64)

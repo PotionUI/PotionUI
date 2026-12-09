@@ -11,6 +11,7 @@ from src.platform.filesystem.vector_formats import (
     MAX_SVG_STYLE_RULES,
     InvalidSvgError,
     SvgInfo,
+    crop_svg_view_box,
     probe_svg,
     sanitize_svg,
     sanitize_svg_with_report,
@@ -365,6 +366,51 @@ def test_probe_reads_size_and_view_box():
 ])
 def test_probe_tolerates_missing_or_relative_dimensions(attributes, expected):
     assert probe_svg(f'<svg xmlns="{SVG_NS}" {attributes}/>') == expected
+
+
+def test_crop_sets_view_box_and_keeps_scale():
+    cropped = crop_svg_view_box(MODEL_LIKE_SVG, 0, 256, 1024, 512)
+
+    assert probe_svg(cropped) == SvgInfo(width=1024.0, height=512.0, view_box=(0.0, 256.0, 1024.0, 512.0))
+    original = _canonical(_parsed(MODEL_LIKE_SVG))
+    after = _canonical(_parsed(cropped))
+    assert after[4] == original[4]
+
+
+def test_crop_scales_size_with_the_view_box():
+    svg = f'<svg xmlns="{SVG_NS}" width="2048" height="2048" viewBox="0 0 1024 1024"/>'
+
+    cropped = crop_svg_view_box(svg, 128.5, 0, 767, 1024)
+
+    assert probe_svg(cropped) == SvgInfo(width=1534.0, height=2048.0, view_box=(128.5, 0.0, 767.0, 1024.0))
+
+
+def test_crop_without_size_uses_view_box_units():
+    cropped = crop_svg_view_box(f'<svg xmlns="{SVG_NS}"/>', 10, 20, 30.25, 40)
+
+    assert probe_svg(cropped) == SvgInfo(width=30.25, height=40.0, view_box=(10.0, 20.0, 30.25, 40.0))
+
+
+def test_crop_sanitizes_as_well():
+    cropped = crop_svg_view_box(ATTACKS["script element"], 0, 0, 10, 10)
+
+    assert "script" not in cropped
+
+
+@pytest.mark.parametrize("rect", [(0, 0, 0, 10), (0, 0, 10, -1), (float("nan"), 0, 1, 1), (0, 0, float("inf"), 1)])
+def test_crop_rejects_degenerate_rectangles(rect):
+    with pytest.raises(ValueError):
+        crop_svg_view_box(MODEL_LIKE_SVG, *rect)
+
+
+@pytest.mark.parametrize("svg,rect", [
+    (f'<svg xmlns="{SVG_NS}" width="1000000" height="10" viewBox="0 0 1e-300 10"/>', (0, 0, 5, 5)),
+    (MODEL_LIKE_SVG, (0, 0, 1e-7, 5)),
+    (MODEL_LIKE_SVG, (1e300, 0, 5, 5)),
+])
+def test_crop_refuses_a_rectangle_or_a_size_out_of_range(svg, rect):
+    with pytest.raises(InvalidSvgError, match="out of range"):
+        crop_svg_view_box(svg, *rect)
 
 
 def _large_svg(target_bytes: int) -> str:

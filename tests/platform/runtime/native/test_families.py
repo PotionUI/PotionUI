@@ -21,6 +21,7 @@ from src.platform.runtime.native.text_encoders import (
 )
 from src.platform.runtime.native.text_encoders.anima import AnimaTextEncoder
 from src.platform.runtime.native.text_encoders.gemma4 import Gemma4TextEncoder
+from src.platform.runtime.native.text_encoders.ideogram4 import Ideogram4TextEncoder
 from src.platform.runtime.native.text_encoders.qwen3 import MiniMaxH3TextEncoder, Qwen3VLTextEncoder
 from src.platform.runtime.native.text_encoders.qwen_image21 import QwenImage21TextEncoder
 
@@ -45,6 +46,7 @@ ENCODERS = {
     "z_image": (ZImageTextEncoder,),
     "h3": (MiniMaxH3TextEncoder,),
     "h3_image": (MiniMaxH3TextEncoder,),
+    "ideogram46": (Ideogram4TextEncoder,),
 }
 
 def honours_weights(cls: type) -> bool:
@@ -90,6 +92,9 @@ EXPECTED = {
     "seedvr2_7b": (False, False, "none"),
     "h3": (False, False, "none"),
     "h3_image": (False, False, "none"),
+    "ideogram46": (False, False, "none"),
+    "ideogram4": (False, False, "none"),
+    "ideogram4_uncond": (False, False, "none"),
     "music3": (False, False, "cfg"),
     "yue2_3b": (False, False, "cfg"),
     "deepseek_ocr_3b": (False, False, "none"),

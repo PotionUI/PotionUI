@@ -19,6 +19,7 @@ NINE = {
     ("Krea2", "edit"): ("edit", "crop"),
     ("MOSS-Image", "inpaint"): ("inpaint", "mask"),
     ("MiniMax-H3-Image", "edit"): ("edit", "crop"),
+    ("Ideogram-4.6", "edit"): ("edit", "crop"),
     ("QwenImage-2.1", "edit"): ("edit", "crop"),
     ("QwenImage-2.1", "inpaint"): ("inpaint", "mask"),
     ("QwenImage", "edit"): ("edit", "crop"),

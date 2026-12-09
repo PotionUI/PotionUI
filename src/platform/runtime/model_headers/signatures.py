@@ -25,6 +25,9 @@ SEEDVR2_SIG2 = "blocks.0.ada.vid.attn_shift"
 MINIMAX_H3_SIG = "video_patch_proj.weight"
 MINIMAX_H3_SIG2 = "audio_patch_proj.weight"
 MINIMAX_H3_IMAGE_SIG2 = "condition_proj.weight"
+IDEOGRAM4_SIG = "embed_image_indicator.weight"
+IDEOGRAM4_SIG2 = "llm_cond_proj.weight"
+IDEOGRAM46_SIG = "ref_latent_proj.weight"
 MINIMAX_MUSIC3_SIG = "cond_layer_logits"
 MINIMAX_MUSIC3_SIG2 = "latent_conditioners.0.weight"
 MINIMAX_MUSIC3_SIG3 = "diffusion_transformer.transformer.layers.0.self_attn.to_qkv.weight"
@@ -84,6 +87,7 @@ TRANSFORMER_EXTRACTABLE_FAMILIES = frozenset(
         "seedvr2",
         "minimax_h3",
         "minimax_h3_image",
+        "ideogram4",
     }
 )
 BNB_QUANT_SUFFIXES = (".absmax", ".quant_map")
@@ -178,6 +182,9 @@ def family_from_keys(keys: Collection[str], shape_of: ShapeOf) -> FamilyMatch | 
 
     if MOSS_IMAGE_SIG in keys and MOSS_IMAGE_SIG2 in keys:
         return FamilyMatch("moss_image")
+
+    if IDEOGRAM4_SIG in keys and IDEOGRAM4_SIG2 in keys:
+        return FamilyMatch("ideogram4", "ideogram46" if IDEOGRAM46_SIG in keys else "ideogram4")
 
     if QWEN_IMAGE21_SIG in keys and QWEN_IMAGE21_SIG2 in keys:
         return FamilyMatch("qwen_image21")

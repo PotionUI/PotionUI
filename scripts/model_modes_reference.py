@@ -22,6 +22,7 @@ PAGE_PRESETS: Dict[str, List[str]] = {
     "anima.md": ["Anima"],
     "flux.md": ["Flux1", "Flux2"],
     "flux3.md": ["Flux3"],
+    "ideogram4.md": ["Ideogram-4.6"],
     "krea2.md": ["Krea2"],
     "ltx.md": ["LTX-2", "LTX-2.5"],
     "minimax_h3.md": ["MiniMax-H3", "MiniMax-H3-Fast", "MiniMax-H3-VDN"],

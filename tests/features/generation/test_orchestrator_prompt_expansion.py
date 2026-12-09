@@ -229,3 +229,31 @@ class TestNotifyWarning:
 
         with patch('src.platform.plugins.runtime_registries.get_global_notification_manager', side_effect=RuntimeError('x')):
             GenerationNotifier().notify_warning('gen1', 'user-1', 'check it')
+
+
+class TestLiteralJsonPrompts:
+    CAPTION = '{"high_level_description": "a cat", "style_description": {"medium": "photograph"}}'
+
+    def _with_vars(self, orchestrator, preset_vars):
+        orchestrator.preset_template_loader.load_preset_by_id.return_value = Mock(vars=preset_vars)
+
+    def test_a_preset_that_opts_in_keeps_a_json_caption_verbatim(self, orchestrator):
+        self._with_vars(orchestrator, {"literal_json_prompts": True})
+        request = _request({'quantity': 2, 'seed': 5})
+        request.preset_id = "p1"
+        result = orchestrator._expand_prompts_per_image('gen1', request, [{'positive': self.CAPTION, 'negative': ''}])
+        assert [p['positive'] for p in result] == [self.CAPTION, self.CAPTION]
+
+    def test_other_presets_still_expand_braces(self, orchestrator):
+        self._with_vars(orchestrator, {"supports_prompt_weights": False})
+        request = _request({'quantity': 1, 'seed': 5})
+        request.preset_id = "p2"
+        result = orchestrator._expand_prompts_per_image('gen1', request, [{'positive': self.CAPTION, 'negative': ''}])
+        assert result[0]['positive'] != self.CAPTION
+
+    def test_a_non_json_prompt_in_an_opted_in_preset_still_expands(self, orchestrator):
+        self._with_vars(orchestrator, {"literal_json_prompts": True})
+        request = _request({'quantity': 1, 'seed': 5})
+        request.preset_id = "p1"
+        result = orchestrator._expand_prompts_per_image('gen1', request, [{'positive': '{a|a}', 'negative': ''}])
+        assert result[0]['positive'] == 'a'

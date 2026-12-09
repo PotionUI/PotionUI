@@ -17,6 +17,7 @@ EXPECTED = {
     ("Flux3", "edit"): "crop",
     ("QwenImage", "edit"): "crop",
     ("MiniMax-H3-Image", "edit"): "crop",
+    ("Ideogram-4.6", "edit"): "crop",
     ("Krea2", "edit"): "crop",
     ("Flux2", "edit"): "crop",
     ("QwenImage-2.1", "edit"): "crop",

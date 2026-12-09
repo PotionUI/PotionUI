@@ -1,0 +1,11 @@
+fields:
+  - name: "references"
+    type: "media"
+    label: "Images"
+    required: true
+    ai_hint: "Up to 10 images, numbered by their order: the first is image 1, the image being edited; the rest are image 2, image 3 and so on. Reordering renumbers them. Write the prompt against those numbers, e.g. \"put the jacket from image 2 on the man in image 1\". Each image is scaled to sides in steps of 32 and at most 4096x4096 pixels, and all images together may use at most 20480 tokens (about twenty 1024x1024 images)."
+    configuration:
+      multi: true
+      accepted_types: ["image"]
+      max_items_by_kind:
+        image: 10

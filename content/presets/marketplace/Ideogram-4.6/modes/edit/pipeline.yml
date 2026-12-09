@@ -1,0 +1,108 @@
+# media_loader (images) -> model_loader/ideogram4 -> prompt_encoder -> seed_generator
+#   -> dynamic_prompts_renderer -> from_iotype -> param_emitter -> generator/ideogram4 -> gallery
+#
+# The text encoder reads only the prompt, in Ideogram's edit template. The
+# generator VAE-encodes each image, scaled to sides in steps of 32, into
+# reference tokens between the prompt and the image being generated. Image 1 is
+# the image being edited; with "Same size as image 1" the result comes back at
+# its exact size and the unchanged pixels are restored from it.
+pipeline:
+  - name: "media_loader"
+    id: "references"
+    enabled: "{{ (form.references | default([], true) | media_of_kind('image') | length) > 0 }}"
+    configuration:
+      media:
+        "@loop":
+          items: "{{ form.references | default([], true) | media_of_kind('image') }}"
+          template:
+            type: "image"
+            path: "{{ item.path | default(item) }}"
+
+  - name: "model_loader/ideogram4"
+    enabled: true
+    configuration:
+      diffusion_model: { file_path: "{{ form.diffusion_model }}", name: "{{ form.diffusion_model }}" }
+      text_encoder: { file_path: "{{ form.text_encoder }}", name: "{{ form.text_encoder }}" }
+      vae: { file_path: "{{ form.vae }}", name: "{{ form.vae }}" }
+      edit: true
+      loras:
+        "@loop":
+          items: "{{ form.loras | default([], true) }}"
+          template:
+            file_path: "{{ item.model }}"
+            weight: "{{ item.strength }}"
+
+  - name: "prompt_encoder"
+    input:
+      - ["text_encoder", "model_loader/ideogram4", "text_encoder"]
+    enabled: true
+    configuration:
+      p_prompt:
+        input: "{{ generation.prompts.first.positive }}"
+        output: "{{ generation.prompts.first.positive }}"
+      pairs: "{{ generation.prompts.pairs }}"
+      quantity: "{{ form.quantity }}"
+      guidance_scale: 1.0
+      negative_applied: "{{ generation.negative_applied }}"
+
+  - name: "seed_generator"
+    enabled: true
+    configuration:
+      seed: "{{ form.seed }}"
+      quantity: "{{ form.quantity }}"
+
+  - name: "dynamic_prompts_renderer"
+    id: "dynamic_prompts_renderer"
+    enabled: true
+    configuration:
+      pairs: "{{ generation.prompts.pairs }}"
+      quantity: "{{ form.quantity }}"
+
+  - name: "from_iotype"
+    id: "from_iotype"
+    enabled: true
+    input:
+      - ["seed", "seed_generator", "seed"]
+    configuration:
+      from: "seed"
+
+  - name: "param_emitter"
+    id: "param_emitter"
+    enabled: true
+    input:
+      - ["seed", "from_iotype", "seed"]
+    configuration:
+      quantity: "{{ form.quantity }}"
+      parameters:
+        - ["model", "{{ form.diffusion_model }}"]
+        - ["model", "{{ form.text_encoder }}"]
+        - ["model", "{{ form.vae }}"]
+        - "@loop":
+            items: "{{ form.loras | default([], true) | active_loras }}"
+            template: ["model", "{{ item.model }}"]
+        - ["positive_prompt", "{{ generation.prompts.positives }}"]
+        - ["steps", "{{ preset.vars.steps }}"]
+        - ["sampler", "euler"]
+        - ["schedule", "ideogram_logit_normal"]
+        - ["resolution", "{{ 'auto' if form.match_image_1 else form.resolution }}"]
+
+  - name: "generator/ideogram4"
+    input:
+      - ["model", "model_loader/ideogram4", "model"]
+      - ["conditioning", "prompt_encoder", "conditioning"]
+      - ["seed", "seed_generator", "seed"]
+      - ["reference_images", "references", "image"]
+    enabled: true
+    configuration:
+      mode: "edit"
+      steps: "{{ preset.vars.steps }}"
+      resolution: "{{ 'auto' if form.match_image_1 else form.resolution }}"
+      quantity: "{{ form.quantity }}"
+      preview: "{{ form.preview }}"
+      snapback: "{{ form.snapback }}"
+
+  - name: "gallery"
+    input:
+      - ["image", "generator/ideogram4", "image"]
+      - ["seed", "seed_generator", "seed"]
+    enabled: true

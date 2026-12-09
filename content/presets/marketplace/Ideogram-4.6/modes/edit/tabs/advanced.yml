@@ -1,0 +1,11 @@
+fields:
+  - name: "preview"
+    type: "checkbox"
+    label: "Live preview"
+    default: true
+
+  - name: "snapback"
+    type: "checkbox"
+    label: "Keep unchanged pixels"
+    default: true
+    ai_hint: "On: where the edit left image 1 alone, its pixels are copied back exactly, so repeated edits do not drift. Turn it off for a subtle restyle of the whole picture, which it can partly undo."

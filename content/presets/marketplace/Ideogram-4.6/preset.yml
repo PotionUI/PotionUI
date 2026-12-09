@@ -1,0 +1,112 @@
+########
+## Ideogram 4.6 dev (native engine)
+##
+## Text to image and editing with one or more reference images. The model is
+## distilled to 12 steps without classifier-free guidance, so steps, sampler
+## and guidance are fixed: no CFG scale and no negative prompt.
+##
+## Three components, each its own file: the DiT, the Qwen3-VL-8B text encoder
+## (the same file Qwen-Image 2.1 uses) and the FLUX 2 VAE (the same file
+## MOSS-Image and FLUX 2 use).
+##
+## WEIGHTS LICENSE: the Ideogram 4.6 weights are published under the Ideogram
+## 4.6 Non-Commercial Model Agreement. Non-commercial use is allowed;
+## commercial use only while your annual revenue, with affiliates, is under
+## US$1 million. Offering the model to others as an API or hosted service is
+## not covered and needs a separate agreement with Ideogram. Read
+## description.md before enabling this preset.
+##
+## Authoring reference: docs/presets.md
+########
+schema: 1
+id: "01M9DZWZJNKH64XTXPSHHZAVX1"
+name: "Ideogram 4.6"
+category: "image"
+version: "1.0.0"
+engine: "native"
+tags: ["ideogram", "ideogram-4.6", "image", "edit", "flow-matching", "local", "experimental"]
+
+requires:
+  min_vram_gb: 12
+  recommended_vram_gb: 24
+
+configuration:
+  checkpoint_tags:
+    type: "model_tags"
+    label: "Checkpoint tags"
+    description: "Only models with any of these tags appear in the Ideogram 4.6 DiT picker."
+  text_encoder_tags:
+    type: "model_tags"
+    label: "Text encoder tags"
+    description: "Only models with any of these tags appear in the Text Encoder picker."
+  vae_tags:
+    type: "model_tags"
+    label: "VAE tags"
+    description: "Only models with any of these tags appear in the VAE picker."
+  lora_tags:
+    type: "model_tags"
+    label: "LoRA tags"
+    description: "Only LoRAs with any of these tags appear in the LoRA picker."
+
+vars:
+  supports_prompt_weights: false
+  literal_json_prompts: true
+  steps: 12
+
+llm:
+  guide: |
+    Rewrite the request as one JSON object and output only that object, with no text around it.
+    Keys, in this exact order:
+    "high_level_description": one or two sentences that sum up the whole picture.
+    "style_description": an object with, in order, "aesthetics" (a few mood and composition words),
+    "lighting", then EITHER "photo" (camera, lens, depth of field) for a photograph OR, for anything
+    drawn, painted or rendered, "medium" first and then "art_style". For a photograph the order is
+    aesthetics, lighting, photo, medium; otherwise aesthetics, lighting, medium, art_style. "medium"
+    is one word such as photograph, illustration, painting, 3d_render or graphic_design. An optional
+    last key "color_palette" lists up to 16 colours as uppercase #RRGGBB strings, background
+    colours included.
+    "compositional_deconstruction": an object with "background" (the setting, described on its own)
+    and then "elements", a list. Each element is {"type": "obj", "desc": ...} for a thing or person,
+    or {"type": "text", "text": ..., "desc": ...} for lettering. An element may carry "bbox" right
+    after "type": [top, left, bottom, right] on a 0-1000 grid from the top-left corner. Give every
+    object the user asked for its own element, with colour, material, pose and where it sits.
+    Lettering goes in "text" exactly as it must appear, in its own language; "desc" says font,
+    size, colour and placement.
+    Keep everything the user fixed: names, counts, wording, layout, orientation. Add only what can
+    be seen. There is no negative prompt and no guidance scale.
+  modes:
+    edit:
+      guide: |
+        Write the edit as one JSON object and output only that object, with no text around it.
+        The reference images are numbered by their order: image 1 is the one being edited unless the
+        user says otherwise. The object has a single key "instruction_caption" holding five keys in
+        this order:
+        "high_level_instruction": one sentence on how the result relates to the images.
+        "content_change_instructions": a list holding each requested change to what is shown, one item each.
+        "content_that_stay_the_same": a list of the things carried over unchanged.
+        "style_change_instructions": a list of requested changes to light, colour, material or art
+        style; it may be empty.
+        "style_that_stay_the_same": a list of the style kept from an image; it may be empty.
+        Every entry is {"type": ..., "desc": ...}. Good types include object_add, object_remove,
+        object_modify, background_variation, text_reference:text_modify,
+        character_reference:character_same, object_reference:object_same, background_reference,
+        style_transfer, color_palette and style_reference.
+        Write each "desc" as a direct instruction and name the image a thing comes from ("the woman
+        from image 2, in a green wool coat"). Say what anything new is made of and what colour it is; place it
+        in words (top left, centre, behind the table) because there are no boxes here; quote lettering
+        exactly in double quotes; and for a change of look state the starting look and the target look
+        ("the chair goes from black lacquer to raw walnut"). Change only what was asked; everything else
+        goes in the stay-the-same lists. There is no negative prompt and no guidance scale.
+
+formulas:
+  groups:
+    size:   { label: "Size" }
+    loras:  { label: "LoRAs" }
+    models: { label: "Models", preselect: false }
+
+negative_prompt:
+  applies_when: false
+
+modes:
+  - txt2img
+  - edit

@@ -1,0 +1,62 @@
+fields:
+- name: diffusion_model
+  type: model
+  label: Ideogram 4.6 DiT
+  required: true
+  configuration:
+    model_type: diffusion_model
+    families: [ideogram4]
+    placeholder: ideogram_4.6_int8_convrot...
+    filter_tags: '@config:checkpoint_tags'
+    recommendations:
+    - name: ideogram_4.6_int8_convrot.safetensors
+      link: https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors
+      size: 9.59 GB
+      size_bytes: 9588217306
+      precision: "int8"
+      description: Ideogram 4.6 dev, int8 ConvRot - stays resident on a 16 GB card. Gated on Hugging Face - accept the licence on the model page and add a Hugging Face token first.
+    - name: ideogram_4.6_bf16.safetensors
+      link: https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_bf16.safetensors
+      size: 18.56 GB
+      size_bytes: 18563372656
+      precision: "bf16"
+      recommended_for: [{min_vram_gb: 24}]
+      description: Ideogram 4.6 dev, full bf16 - streams from system RAM on smaller cards. Gated on Hugging Face like the int8 file.
+- name: text_encoder
+  type: model
+  label: Text Encoder (Qwen3-VL-8B)
+  required: true
+  configuration:
+    model_type: text_encoder
+    placeholder: Select the Qwen3-VL-8B encoder...
+    filter_tags: '@config:text_encoder_tags'
+    recommendations:
+    - name: qwen3vl_8b_int8_convrot.safetensors
+      link: https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors
+      size: 9.35 GB
+      size_bytes: 9350798360
+      precision: "int8"
+      sha256: 8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f
+      description: Qwen3-VL-8B encoder, int8 ConvRot - the same file Ideogram ships, linked from Qwen-Image 2.1.
+    - name: qwen3vl_8b_bf16.safetensors
+      link: https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors
+      size: 17.53 GB
+      size_bytes: 17534334616
+      precision: "bf16"
+      sha256: 68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9
+      description: Qwen3-VL-8B encoder, bf16 - the same file Qwen-Image 2.1 uses.
+- name: vae
+  type: model
+  label: VAE
+  required: true
+  configuration:
+    model_type: vae
+    placeholder: Select the flux2-vae.safetensors VAE...
+    filter_tags: '@config:vae_tags'
+    recommendations:
+    - name: flux2-vae.safetensors
+      link: https://huggingface.co/Comfy-Org/vae-text-encorder-for-flux-klein-9b/resolve/main/split_files/vae/flux2-vae.safetensors
+      size: 320.6 MB
+      size_bytes: 336211292
+      sha256: 868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3
+      description: FLUX 2 VAE - the same file MOSS-Image and FLUX 2 use. Ideogram applies its own latent statistics on top.

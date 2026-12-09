@@ -252,6 +252,8 @@ instead.
 A preset whose text encoder ignores `(word:1.3)` prompt weights sets `vars.supports_prompt_weights: false`;
 the Generate page then shows a notice under the prompt, only while the prompt contains weight syntax.
 
+A preset whose model reads whole JSON captions sets `vars.literal_json_prompts: true`: a positive prompt that parses as a JSON object or array then skips dynamic-prompt expansion and reaches the model exactly as typed, braces included. Any other prompt in that preset expands as usual, and presets without the flag are unchanged (Ideogram 4.6 sets it).
+
 ## Elixir contract
 
 Elixirs chain preset modes together ([Elixirs](elixirs.md)), so every mode needs a contract:

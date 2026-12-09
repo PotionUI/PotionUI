@@ -1,0 +1,148 @@
+########
+## Setup recipe: Ideogram 4.6 on the native engine
+##
+## WEIGHTS LICENSE: the Ideogram 4.6 Non-Commercial Model Agreement allows
+## non-commercial use, and commercial use only while annual revenue (with
+## affiliates) is under US$1 million. Offering the model as an API or hosted
+## service needs a separate agreement with Ideogram. The DiT download is gated:
+## accept the agreement on the Hugging Face model page and add a token first.
+## See content/presets/marketplace/Ideogram-4.6/description.md and
+## docs/models/ideogram4.md before enabling this recipe.
+##
+## See src/features/recipes/schema.py for the schema this file is
+## validated against (scripts/recipe_lint.py).
+########
+schema_version: 1
+id: "ideogram46-starter"
+version: 1
+name: "Ideogram 4.6 Starter"
+engine: "native"
+category: "image"
+summary: "Get a working Ideogram 4.6 setup on your local GPU and produce a first image."
+description: >
+  Installs the bundled Ideogram 4.6 preset on the native (in-process)
+  engine, makes sure its three model files are available, and proves the
+  pipeline is wired up correctly before handing you a ready-to-use preset
+  (see docs/models/ideogram4.md). The recipe pins the int8 ConvRot DiT,
+  the int8 ConvRot Qwen3-VL-8B text encoder (the same file Qwen-Image 2.1
+  uses) and the FLUX 2 VAE (the same file MOSS-Image uses). The three files
+  together are about 19.3 GB; a 16 GB GPU and 32 GB of system RAM are
+  recommended.
+
+  The DiT is gated on Hugging Face: open
+  https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy, accept the
+  agreement, and add a Hugging Face access token in Admin, Plugins,
+  huggingface-provider before running this recipe.
+
+  WEIGHTS LICENSE: Ideogram 4.6 is published under the Ideogram 4.6
+  Non-Commercial Model Agreement. It allows non-commercial use, and
+  commercial use (including of the generated images) only while your annual
+  revenue together with your affiliates is under US$1,000,000. Offering the
+  model or its functionality to others as an API, hosting or inference
+  service, or selling access to the weights, is not covered and needs a
+  separate written agreement with Ideogram. Outputs may not be used to train
+  a competing model, AI-generated outputs must be disclosed where the law
+  requires it, and redistributing the weights requires the agreement and the
+  NOTICE line "Ideogram 4.6 is provided under and subject to the Ideogram
+  Non-Commercial Model Agreement available at
+  https://github.com/ideogram-oss/ideogram4.6/blob/main/model_licenses/LICENSE-IDEOGRAM-4-6-NON-COMMERCIAL.
+  All rights reserved. Copyright © Ideogram, Inc." Ideogram claims no rights
+  over the outputs you generate.
+
+plugins:
+  - id: "huggingface-provider"
+    reason: >
+      Resolves the diffusion model, text encoder and VAE from HuggingFace
+      (Ideogram's gated ComfyUI release, and Comfy-Org's Qwen-Image 2.1 and
+      FLUX 2 releases) by exact repo path, sending your HuggingFace token for
+      the gated DiT.
+
+backend:
+  engine: "native"
+
+artifacts: []
+presets:
+  - preset_id: "01M9DZWZJNKH64XTXPSHHZAVX1"
+    path_hint: "marketplace/Ideogram-4.6"
+    assign_to_owner: true
+
+smoke:
+  preset_id: "01M9DZWZJNKH64XTXPSHHZAVX1"
+  mode: "txt2img"
+  prompt: "a small red boat on a calm lake at sunset, photograph"
+  seed: 12345
+  form:
+    resolution: "1024x1024"
+
+steps:
+  - key: "plugins.ensure"
+    kind: "plugins.ensure"
+    title: "Enable required plugins"
+    params:
+      plugin_ids: ["huggingface-provider"]
+
+  - key: "backend.ensure"
+    kind: "backend.ensure"
+    title: "Prepare the native backend"
+    params:
+      engine: "native"
+
+  - key: "models.index"
+    kind: "models.index"
+    title: "Find models you already have"
+    params:
+      engine: "native"
+
+  - key: "modes.plan"
+    kind: "modes.plan"
+    title: "Pick modes and review downloads"
+    params:
+      preset_id: "01M9DZWZJNKH64XTXPSHHZAVX1"
+      modes: "all"
+      selected: ["txt2img"]
+      locked: ["txt2img"]
+      extras: "offer"
+
+  - key: "artifacts.fetch"
+    kind: "artifacts.fetch"
+    title: "Download the files"
+    params:
+      plan: "modes.plan"
+
+  - key: "models.index.downloads"
+    kind: "models.index"
+    title: "Register downloaded models"
+    params:
+      engine: "native"
+
+  - key: "preset.ensure"
+    kind: "preset.ensure"
+    title: "Install and assign the Ideogram 4.6 preset"
+    params:
+      preset_id: "01M9DZWZJNKH64XTXPSHHZAVX1"
+
+  - key: "preset.defaults"
+    kind: "preset.defaults"
+    title: "Use the downloaded files by default"
+    params:
+      plan: "modes.plan"
+
+  - key: "pipeline.render"
+    kind: "pipeline.render"
+    title: "Validate the pipeline"
+    params:
+      preset_id: "01M9DZWZJNKH64XTXPSHHZAVX1"
+      plan: "modes.plan"
+
+  - key: "generation.smoke"
+    kind: "generation.smoke"
+    title: "Run a first real generation"
+    params:
+      preset_id: "01M9DZWZJNKH64XTXPSHHZAVX1"
+      mode: "txt2img"
+
+  - key: "workspace.activate"
+    kind: "workspace.activate"
+    title: "Finish onboarding"
+    onboarding_only: true
+    params: {}

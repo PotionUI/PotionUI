@@ -240,6 +240,16 @@ CORE_SCHEDULES = (
         description="MiniMax-H3-Image's distilled grid: six steps land exactly on it, other counts "
                     "interpolate linearly between its points.",
     ),
+    ScheduleDefinition(
+        "ideogram_logit_normal", _schedule("_build_ideogram_logit_normal_schedule"), "Ideogram logit-normal",
+        families=("ideogram4",), requires_image_seq_len=True,
+        options=(
+            OptionSpec("mu", "float", 1.25, "Schedule mean before the resolution adjustment."),
+            OptionSpec("std", "float", 2.25, "Schedule spread.", min_value=0.01),
+            OptionSpec("alpha", "float", 0.25, "Strength of the resolution adjustment of the mean."),
+        ),
+        description="Ideogram 4.6's resolution-aware logit-normal schedule; the defaults are its 12-step preset.",
+    ),
 )
 
 for _definition in CORE_SAMPLERS:

@@ -491,6 +491,39 @@ def _build_h3_image_pdd_schedule(ctx: ScheduleContext) -> Tensor:
     return h3_image_pdd_sigmas(ctx.steps, grid)
 
 
+IDEOGRAM_SCHEDULE_MU = 1.25
+IDEOGRAM_SCHEDULE_STD = 2.25
+IDEOGRAM_SCHEDULE_ALPHA = 0.25
+IDEOGRAM_KNOWN_TOKENS = 1024
+IDEOGRAM_LOGSNR_MIN = -15.0
+IDEOGRAM_LOGSNR_MAX = 18.0
+
+
+def ideogram_logit_normal_sigmas(
+    steps: int, image_seq_len: int, mu: float = IDEOGRAM_SCHEDULE_MU, std: float = IDEOGRAM_SCHEDULE_STD,
+    alpha: float = IDEOGRAM_SCHEDULE_ALPHA,
+) -> Tensor:
+    if steps < 1 or image_seq_len < 1 or std <= 0.0:
+        raise ValueError("ideogram_logit_normal needs at least one step, a positive token count and a positive std")
+    mean = mu + alpha * math.log(image_seq_len / IDEOGRAM_KNOWN_TOKENS)
+    intervals = torch.linspace(0.0, 1.0, steps + 1, dtype=torch.float32).to(torch.float64)
+    t = 1.0 - torch.special.expit(mean + std * torch.special.ndtri(intervals))
+    t_min = 1.0 / (1.0 + math.exp(0.5 * IDEOGRAM_LOGSNR_MAX))
+    t_max = 1.0 / (1.0 + math.exp(0.5 * IDEOGRAM_LOGSNR_MIN))
+    t = t.clamp(t_min, t_max).to(torch.float32).to(torch.float64)
+    return (1.0 - t).flip(0).to(torch.float32)
+
+
+def _build_ideogram_logit_normal_schedule(ctx: ScheduleContext) -> Tensor:
+    options = ctx.options or {}
+    return ideogram_logit_normal_sigmas(
+        ctx.steps,
+        int(ctx.image_seq_len),
+        float(options.get("mu", IDEOGRAM_SCHEDULE_MU)),
+        float(options.get("std", IDEOGRAM_SCHEDULE_STD)),
+        float(options.get("alpha", IDEOGRAM_SCHEDULE_ALPHA)),
+    )
+
 def _build_ltx_dynamic_schedule(ctx: ScheduleContext) -> Tensor:
     base_shift = float(ctx.options.get("base_shift", 0.95))
     max_shift = float(ctx.options.get("max_shift", 2.05))

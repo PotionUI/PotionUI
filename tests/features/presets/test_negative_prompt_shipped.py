@@ -39,6 +39,7 @@ EXPECTED = {
     ("QwenImage-2.1", "img2img"), ("QwenImage-2.1", "refine_faces"), ("QwenImage-2.1", "upscale"),
     ("ZImage", "img2img"), ("ZImage", "refine_faces"), ("ZImage", "upscale"),
     ("MiniMax-H3-Image", "txt2img"), ("MiniMax-H3-Image", "edit"),
+    ("Ideogram-4.6", "txt2img"), ("Ideogram-4.6", "edit"),
     ("MiniMax-H3", "txt2video"), ("MiniMax-H3", "img2video"), ("MiniMax-H3", "first_last"), ("MiniMax-H3", "video"),
     ("MiniMax-H3", "refs"), ("MiniMax-H3", "upscale"), ("MiniMax-H3", "refine_faces"), ("MiniMax-H3", "extend"),
     ("MiniMax-H3", "remix"), ("MiniMax-H3", "talk"), ("MiniMax-H3", "motion_transfer"), ("MiniMax-H3", "loop"),

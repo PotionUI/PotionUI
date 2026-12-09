@@ -75,7 +75,7 @@ from src.features.generation.routing.health import BackendHealthTracker
 from src.features.generation.routing.load import BackendLoadLedger
 from src.features.generation.queue_dispatcher import CancelledBeforeStart, QueueDispatcher
 from src.features.generation.scheduling import FAIR, SchedulingPolicy
-from src.features.generation.prompt_expansion import PromptExpander
+from src.features.generation.prompt_expansion import LITERAL_JSON_PROMPTS_VAR, PromptExpander
 from src.features.generation.fixed_prompt import FixedPromptRun, apply_fixed_prompt, fixed_prompt_applies
 from src.features.generation.parameter_meta import ParamMetaStamp
 from src.features.generation.notifier import GenerationNotifier
@@ -1722,8 +1722,22 @@ class GenerationOrchestrator:
                 self._notifier.notify_warning(generation_id, user_id, message)
 
         return self._prompt_expander.expand_per_image(
-            generation_id, request, prompts, on_warning=on_warning
+            generation_id, request, prompts, on_warning=on_warning,
+            literal_json=self._preset_takes_literal_json(request),
         )
+
+    def _preset_takes_literal_json(self, request) -> bool:
+        loader = getattr(self, "preset_template_loader", None)
+        preset_id = getattr(request, "preset_id", None)
+        if loader is None or not preset_id:
+            return False
+        try:
+            template = loader.load_preset_by_id(preset_id)
+        except Exception:
+            logger.debug("literal JSON prompt lookup failed for preset %s", preset_id, exc_info=True)
+            return False
+        preset_vars = getattr(template, "vars", None)
+        return isinstance(preset_vars, dict) and preset_vars.get(LITERAL_JSON_PROMPTS_VAR) is True
 
     def _fixed_prompt_run(
         self,

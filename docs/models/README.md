@@ -15,6 +15,7 @@ Every family below except SDXL and RIFE runs on the native engine ([Native Engin
 
 - [Flux1 / Flux2 (Klein)](flux.md) — text-to-image, image-to-image
 - [FLUX 3 Image Klein](flux3.md) — text-to-image, multi-reference edit
+- [Ideogram 4.6](ideogram4.md) — text-to-image, edit with reference images (non-commercial weights, gated download)
 - [Krea-2](krea2.md) — text-to-image, image-to-image
 - [MOSS-Image](moss_image.md) — text-to-image, inpaint
 - [Qwen-Image](qwen_image.md) — text-to-image, image-to-image

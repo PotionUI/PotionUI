@@ -1,0 +1,21 @@
+fields:
+  - type: "section"
+    label: "Image"
+    children:
+      - type: "row"
+        children: "{{ paths._shared }}/native/seed_quantity.yml"
+
+      - name: "resolution"
+        type: "resolution"
+        formula: "size"
+        label: "Resolution"
+        ai_hint: "Any size up to 4096x4096 pixels in total, sides in steps of 16 and at least 256, aspect up to 6:1. 1 MP is the default; 4 MP takes about five times longer and 16 MP about forty times."
+        configuration:
+          files:
+            - { path: "{{ paths._shared }}/resolutions/ideogram4.yml", group: "Ideogram 4.6" }
+        default: "1024x1024"
+
+  - type: "section"
+    label: "Models"
+    formula: "models"
+    children: "{{ paths.preset }}/files/form/models.yml"

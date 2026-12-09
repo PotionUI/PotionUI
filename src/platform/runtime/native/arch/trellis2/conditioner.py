@@ -95,6 +95,18 @@ def _transformer_blocks(model):
     return blocks
 
 
+def _rope_module(model):
+    rope = getattr(model, "rotary_emb", None)
+    if rope is None:
+        rope = getattr(model, "rope_embeddings", None)
+    if rope is None:
+        raise RuntimeError(
+            "The installed transformers version lays DINOv3 out differently than "
+            "this module expects: neither model.rotary_emb nor model.rope_embeddings exists."
+        )
+    return rope
+
+
 def load_dino_v3(
     path: str | Path,
     config: DinoV3Config = DINO_V3_VIT_L16,
@@ -226,7 +238,7 @@ class DinoV3ImageConditioner:
 
         with torch.no_grad():
             hidden = self.model.embeddings(pixels, bool_masked_pos=None)
-            position_embeddings = self.model.rope_embeddings(pixels)
+            position_embeddings = _rope_module(self.model)(pixels)
             for block in _transformer_blocks(self.model):
                 hidden = block(hidden, position_embeddings=position_embeddings)
             return F.layer_norm(hidden, hidden.shape[-1:])

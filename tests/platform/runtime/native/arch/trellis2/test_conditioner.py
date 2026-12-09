@@ -14,6 +14,7 @@ Coverage:
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -23,6 +24,7 @@ from src.platform.runtime.native.arch.trellis2.conditioner import (
     IMAGENET_MEAN,
     IMAGENET_STD,
     DinoV3ImageConditioner,
+    _rope_module,
     build_dino_v3,
     load_dino_v3,
     remap_dino_checkpoint,
@@ -240,3 +242,16 @@ def test_encode_follows_the_conditioners_dtype_and_negative_matches_the_shape():
     assert negative.shape == out.shape
     assert negative.dtype == out.dtype
     assert not negative.any()
+
+
+def test_rope_module_is_found_under_rotary_emb_or_rope_embeddings():
+    renamed = SimpleNamespace(rotary_emb="rotary")
+    legacy = SimpleNamespace(rope_embeddings="rope")
+
+    assert _rope_module(renamed) == "rotary"
+    assert _rope_module(legacy) == "rope"
+
+
+def test_rope_module_raises_when_neither_name_exists():
+    with pytest.raises(RuntimeError, match="rotary_emb nor model.rope_embeddings"):
+        _rope_module(SimpleNamespace())

@@ -191,6 +191,18 @@ def test_summary_counts_ready_modes_and_bytes(tmp_path):
     assert planner.summary("missing") is None
 
 
+def test_summary_with_no_planned_modes_reports_no_sizes(tmp_path):
+    planner = _planner(tmp_path)
+
+    summary = planner.summary("VID")
+    assert summary["total_bytes"] is None
+    assert summary["missing_bytes"] is None
+
+    planned = planner.summary("VID", selected=["video"], locked=["video"])
+    assert planned["total_bytes"] == 35 * GIB
+    assert planned["missing_bytes"] == 35 * GIB
+
+
 class _Registry:
     def __init__(self, websites):
         self.websites = websites

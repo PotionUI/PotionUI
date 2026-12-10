@@ -637,13 +637,14 @@ class ModePlanner:
             if chosen:
                 planned_files.append(self.file_entry(state, chosen))
         missing = [f["size_bytes"] for f in default_files]
+        planned = bool(default_modes)
         return {
             "preset_id": assessment.slot_plan.preset_id,
             "modes_total": len(assessment.offered),
             "modes_ready": ready_count,
             "installed_bytes": installed_bytes,
-            "missing_bytes": sum(missing) if all(m is not None for m in missing) else None,
-            "total_bytes": sum(total_needed) if all(t is not None for t in total_needed) else None,
+            "missing_bytes": sum(missing) if planned and all(m is not None for m in missing) else None,
+            "total_bytes": sum(total_needed) if planned and all(t is not None for t in total_needed) else None,
             "sources": self._source_hosts(planned_files),
             "modes": modes,
         }

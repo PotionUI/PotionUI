@@ -157,6 +157,7 @@ class RecipePresetLinks:
     def _recipe_view(self, recipe: Recipe, cache: Dict[str, PresetLinkedRecipeView]) -> PresetLinkedRecipeView:
         view = cache.get(recipe.id)
         if view is None:
+            summary = self.modes_summary(recipe)
             view = PresetLinkedRecipeView(
                 id=recipe.id,
                 name=recipe.name,
@@ -165,7 +166,9 @@ class RecipePresetLinks:
                     if self.recipe_runner.get_latest_completed_run(recipe.id) is not None
                     else READINESS_AVAILABLE
                 ),
-                total_download_bytes=(self.modes_summary(recipe) or {}).get("total_bytes", recipe_total_download_bytes(recipe)),
+                total_download_bytes=(
+                    (summary.get("missing_bytes") or None) if summary else recipe_total_download_bytes(recipe)
+                ),
             )
             cache[recipe.id] = view
         return view

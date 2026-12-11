@@ -601,13 +601,16 @@ RTX 4070 Ti: never an `OutOfMemoryError`. Every OOM fallback in the engine and t
 unchanged. `cuda_allocator.record_driver_oom`, which that function calls, is the one place the damage
 below is recorded; `is_cuda_oom` and `cuda_allocator.needs_gpu_restart` only read it.
 
-`cuda_env.py` turns expandable segments on outside Windows, WSL2 included, and only when none of
+`cuda_env.py` turns expandable segments on under WSL2 only, and only when none of
 `PYTORCH_CUDA_ALLOC_CONF`, `PYTORCH_HIP_ALLOC_CONF` and `PYTORCH_ALLOC_CONF` is set: torch reads
 the first of the three that exists, so a default written into the first would hide the user's own
 setting in the last. They stay on under WSL2 because the default allocator is worse there: with
 driver 617.42 an exhausted card raises nothing and spills into Windows shared memory instead (a
 SeedVR2 1080p encode reached 47.9 GB of shared memory without finishing, on a 12 GB card), so no
-fallback ever runs.
+fallback ever runs. Native Linux gets no allocator default: with expandable segments on, torch 2.12
+leaks about 36 GiB of virtual address space on every CUDA OOM and never returns it, so after enough
+OOMs a large `mmap` (a 20 GB safetensors file) fails with `ENOMEM`. Set one of the variables
+yourself to opt in.
 
 A driver-error OOM under expandable segments damages the process, though. When an expandable
 segment grows, torch 2.12 rolls the new pages back only if `cuMemCreate` returns

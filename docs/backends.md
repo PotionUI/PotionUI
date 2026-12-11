@@ -784,9 +784,11 @@ Set `POTIONUI_CUDA_DRIVER_OOM=retry` to keep retrying in the same process, as be
 fallbacks run, and an allocation that later grows over the damaged range can fail on the assertion
 `!handles_.at(i)`, until the process restarts, with nothing to tell you why.
 `POTIONUI_CUDA_DRIVER_OOM=fatal` applies the fatal path outside WSL2 too. With expandable segments
-off, a driver-error OOM is always retried: PotionUI turns them on outside native Windows unless one
+off, a driver-error OOM is always retried: PotionUI turns them on under WSL2 only, and only unless one
 of `PYTORCH_CUDA_ALLOC_CONF`, `PYTORCH_HIP_ALLOC_CONF` or `PYTORCH_ALLOC_CONF` is already set, and
-it never overrides a value you set there. Native Linux and native Windows retry by default; only
+it never overrides a value you set there. Native Linux gets no default: torch 2.12 leaks about
+36 GiB of virtual address space per CUDA OOM under expandable segments, until large `mmap`s fail
+with `ENOMEM`. Native Linux and native Windows retry by default; only
 the error's classification differs from before. The mechanism is in
 [Native Engine → Memory tiers & low-VRAM](/admin?tab=docs&doc=dev/native-engine).
 

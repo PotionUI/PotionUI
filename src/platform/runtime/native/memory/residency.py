@@ -279,7 +279,7 @@ class GpuResidencyRegistry:
 
         weakref.finalize(model, _on_finally_released)
 
-    def _reclaim(self, model: Any, entry: "_Entry") -> None:
+    def _reclaim(self, model: Any, entry: "_Entry", *, guard_host_ram: bool = False) -> bool:
         """Free ``model``'s GPU residency: fully ``unload()`` an orphaned
         entry whose stale holder has (by now) actually released it, otherwise
         ``offload()`` to host RAM as before (a live holder may still need the
@@ -292,6 +292,10 @@ class GpuResidencyRegistry:
         measured empirically alongside the caller's own local reference during
         iteration. Never raises: a failed unload attempt falls back to the
         always-safe offload path.
+
+        With ``guard_host_ram``, an offload that would need a host copy the box
+        cannot afford first evicts idle cache entries; when that still leaves no
+        room the model stays on the GPU and ``False`` is returned.
         """
         if entry.orphaned:
             refcount = sys.getrefcount(model)
@@ -305,7 +309,7 @@ class GpuResidencyRegistry:
                         "residency: orphaned %s (~%.1fGB) fully unloaded - stale holder had "
                         "released (refcount=%d)", type(model).__name__, entry.size_gb, refcount,
                     )
-                    return
+                    return True
                 except Exception:  # pragma: no cover - best-effort eviction
                     logger.debug("residency: orphaned unload failed; falling back to offload", exc_info=True)
             else:
@@ -313,7 +317,10 @@ class GpuResidencyRegistry:
                     "residency: orphaned %s still referenced (refcount=%d); offloading, not unloading",
                     type(model).__name__, refcount,
                 )
+        if guard_host_ram and not _host_copy_affordable(entry.size_gb):
+            return False
         model.offload()
+        return True
 
     def resident_gb(self, device: str | torch.device | None = None, *, exclude: Iterable[Any] = ()) -> float:
         idx = device_index(device) if device is not None else None
@@ -376,27 +383,34 @@ class GpuResidencyRegistry:
                  if device_index(e.device) == idx and key not in exclude_ids),
                 key=lambda k: self._entries[k].last_used,
             )
-            freed = 0.0
-            for key in keys:
-                if current_free_gb + freed >= need_gb:
-                    break
+        freed = 0.0
+        for key in keys:
+            if current_free_gb + freed >= need_gb:
+                break
+            with self._lock:
                 entry = self._entries.pop(key, None)
                 if entry is None:
                     continue
                 model = entry.model_ref()
-                if model is None:
-                    continue
-                try:
-                    self._reclaim(model, entry)
-                except Exception:  # pragma: no cover - best-effort eviction
-                    logger.debug("residency: reclaim of %r failed", model, exc_info=True)
-                offloaded.append(model)
-                freed += entry.size_gb
-                logger.debug(
-                    "residency: reclaimed %s (~%.1fGB) to free room (need %.1fGB, had %.1fGB free)",
-                    type(model).__name__, entry.size_gb, need_gb, current_free_gb,
-                )
+            if model is None:
+                continue
+            reclaimed = True
+            try:
+                reclaimed = self._reclaim(model, entry, guard_host_ram=True)
+            except Exception:  # pragma: no cover - best-effort eviction
+                logger.debug("residency: reclaim of %r failed", model, exc_info=True)
+            if not reclaimed:
+                with self._lock:
+                    self._entries.setdefault(key, entry)
                 del model
+                continue
+            offloaded.append(model)
+            freed += entry.size_gb
+            logger.debug(
+                "residency: reclaimed %s (~%.1fGB) to free room (need %.1fGB, had %.1fGB free)",
+                type(model).__name__, entry.size_gb, need_gb, current_free_gb,
+            )
+            del model
         return offloaded
 
     def offload_all(self, device: str | torch.device, *, exclude: Iterable[Any] = ()) -> "OffloadResult":
@@ -554,6 +568,26 @@ def _ram_has_room(size_gb: float) -> bool:
         size_gb, mem.available_gb, reserve_gb, "offload" if room else "unload",
     )
     return room
+
+
+def _host_copy_affordable(size_gb: float) -> bool:
+    if _ram_has_room(size_gb):
+        return True
+    _make_room_in_ram(size_gb)
+    if _ram_has_room(size_gb):
+        return True
+    from src.platform.runtime.model_lifecycle.lifecycle import host_ram_reserve_gb
+
+    try:
+        mem = get_system_memory()
+        available_gb, reserve_gb = mem.available_gb, host_ram_reserve_gb(mem.total_gb)
+    except Exception:
+        available_gb = reserve_gb = float("nan")
+    logger.info(
+        "residency: ~%.1fGB component kept on GPU, no host RAM for a copy (%.1fGB available, %.1fGB reserve)",
+        size_gb, available_gb, reserve_gb,
+    )
+    return False
 
 
 def _keeps_in_ram(mode: ClearVramMode, size_gb: float) -> bool:

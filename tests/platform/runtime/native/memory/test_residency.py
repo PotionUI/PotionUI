@@ -12,6 +12,7 @@ import pytest
 import torch
 
 from src.platform.runtime.native.memory import residency
+from src.platform.runtime.system_memory import SystemMemory
 from src.platform.settings import runtime_flags
 from src.platform.runtime.native.memory.residency import (
     _BYTES_PER_GB,
@@ -23,6 +24,14 @@ from src.platform.runtime.native.memory.residency import (
     run_text_encode,
     run_text_encode_batch,
 )
+
+
+@pytest.fixture(autouse=True)
+def _roomy_host_ram(monkeypatch):
+    monkeypatch.setattr(
+        residency, "get_system_memory",
+        lambda: SystemMemory(total=512 * _BYTES_PER_GB, available=500 * _BYTES_PER_GB),
+    )
 
 
 # --- helpers ------------------------------------------------------------------

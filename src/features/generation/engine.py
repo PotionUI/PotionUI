@@ -21,6 +21,7 @@ from src.platform.observability.logger import logger
 from src.platform.security.redaction import mask_secret_value, redact_mapping
 from src.pipelines.catalog import PipeCatalog
 from src.pipelines.contracts import BasePipe
+from src.pipelines.pipes._shared.generation.batch_layout import PromptBatchLayout
 from src.platform.settings.settings import Settings
 from src.pipelines.contracts import PipeInput, IOType, resolve_display_title
 from src.pipelines.outputs import Icon
@@ -44,6 +45,15 @@ def deep_update(original: Dict[Any, Any], updates: Dict[Any, Any]) -> Dict[Any, 
             # Otherwise just overwrite/assign.
             original[k] = v
     return original
+
+
+def _range_checked_value(param_name: str, value: Any, config: Dict[str, Any]) -> Any:
+    if param_name != "quantity":
+        return value
+    layout = PromptBatchLayout.from_config(config)
+    if layout is None or value != layout.per_prompt * layout.count:
+        return value
+    return layout.per_prompt
 
 
 def validate_pipe_configuration(pipe_class: type, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -151,7 +161,7 @@ def validate_pipe_configuration(pipe_class: type, config: Dict[str, Any]) -> Dic
                     f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be >= {spec.min_value}, "
                     f"but got: {validated_value}"
                 )
-            if spec.max_value is not None and validated_value > spec.max_value:
+            if spec.max_value is not None and _range_checked_value(param_name, validated_value, config) > spec.max_value:
                 raise ValueError(
                     f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be <= {spec.max_value}, "
                     f"but got: {validated_value}"

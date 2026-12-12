@@ -29,10 +29,15 @@ QK_NORM_EPS = 1e-5
 _SPLIT_QKV = ("to_q", "to_k", "to_v")
 _FLOAT_DTYPES = (torch.bfloat16, torch.float16, torch.float32)
 _DROPPED_KEYS = frozenset({"rotary_emb.inv_freq"})
+_DROPPED_SUFFIXES = (".comfy_attention.config",)
 
 
 def convert_ideogram4_state_dict(sd: dict[str, Tensor]) -> dict[str, Tensor]:
-    out = {key: value for key, value in sd.items() if key not in _DROPPED_KEYS}
+    out = {
+        key: value
+        for key, value in sd.items()
+        if key not in _DROPPED_KEYS and not key.endswith(_DROPPED_SUFFIXES)
+    }
     suffix = ".attention.to_q.weight"
     for base in sorted(key[: -len(suffix)] for key in out if key.endswith(suffix)):
         parts = [out.pop(f"{base}.attention.{name}.weight") for name in _SPLIT_QKV]

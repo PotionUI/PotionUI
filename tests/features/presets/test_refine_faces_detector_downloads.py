@@ -57,3 +57,24 @@ def test_refine_faces_requires_its_detectors(preset):
 ])
 def test_the_optional_refine_pass_of_other_modes_still_skips(preset, mode):
     assert "require_detectors" not in _detailer_config(preset, mode)
+
+
+@pytest.mark.parametrize(
+    ("preset", "field_name"),
+    [
+        ("Krea2", "fix_mediapipe_model"),
+        ("Anima", "fix_face_model"),
+        ("ZImage", "face_model"),
+        ("Flux1", "face_model"),
+        ("Flux2", "face_model"),
+        ("QwenImage", "face_model"),
+        ("QwenImage-2.1", "face_model"),
+        ("MOSS-Image", "face_model"),
+    ],
+)
+def test_a_refine_faces_form_without_a_detector_fallback_requires_the_detector_model(preset, field_name):
+    tab = yaml.safe_load(
+        (PRESETS / preset / "modes/refine_faces/tabs/generation.yml").read_text(encoding="utf-8"))
+    field = _field(tab, field_name)
+    assert field is not None
+    assert field.get("required") is True

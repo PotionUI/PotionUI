@@ -42,6 +42,7 @@ fields:
       - name: "fix_face_model"
         type: "model"
         label: "Face Detection Model"
+        required: true
         configuration:
           model_type: "mediapipe"
           filter_tags: "@config:mediapipe_tags"

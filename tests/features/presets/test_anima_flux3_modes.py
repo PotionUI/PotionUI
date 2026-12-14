@@ -92,7 +92,10 @@ def test_flux3_lora_tab_uses_the_shared_fragment(mode):
 
 @pytest.mark.parametrize("mode", ANIMA_MODES)
 def test_anima_picked_loras_reach_the_loader(templates, mode):
-    pipes = _process(templates["Anima"], mode, {**ANIMA_FORM, "loras": PICKED})
+    pipes = _process(
+        templates["Anima"], mode,
+        {**ANIMA_FORM, "loras": PICKED, "fix_face_model": "/models/face_landmarker.task"},
+    )
     loras = _pipe(pipes, "model_loader/anima")["config"]["loras"]
     assert [(l["file_path"], float(l["weight"])) for l in loras] == [
         ("/models/loras/style.safetensors", 0.7),

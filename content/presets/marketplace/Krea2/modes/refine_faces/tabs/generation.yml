@@ -53,6 +53,7 @@ fields:
       - name: "fix_mediapipe_model"
         type: "model"
         label: "Face Detection Model"
+        required: true
         visible: true
         configuration:
           model_type: "mediapipe"

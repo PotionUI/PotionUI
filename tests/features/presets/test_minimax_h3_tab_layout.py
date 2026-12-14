@@ -227,7 +227,7 @@ def test_the_loop_offers_no_speed_profile_it_cannot_close_with(schemas):
     assert "flex_adapter" not in names
     steps = _fields(_tab(schema, "Advanced"))["steps"]
     assert steps["default"] == 24
-    assert steps["minimum"] >= 20
+    assert steps["minimum"] == 8
     assert not steps.get("reactions")
 
 

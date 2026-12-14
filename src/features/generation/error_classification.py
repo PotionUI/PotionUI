@@ -432,6 +432,7 @@ _EXCEPTION_CHECKS: Tuple[Tuple[str, Callable[[BaseException], bool]], ...] = (
     ("cuda_oom", _is_cuda_oom),
     ("host_ram_oom", _is_host_ram_exhausted),
     ("missing_model_file", _is_missing_model_file),
+    ("model_not_selected", _is_model_not_selected),
     ("disk_full", _is_disk_full),
     ("corrupt_weights", _is_corrupt_weights),
     ("auth_required", _is_auth_required),

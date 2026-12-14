@@ -144,14 +144,16 @@ def _close_database_pool():
 @pytest.fixture(autouse=True)
 def _plentiful_host_ram(monkeypatch):
     from src.platform.runtime.model_lifecycle import lifecycle
+    from src.platform.runtime.native.memory import residency
     from src.platform.runtime.system_memory import SystemMemory
 
     gb = 1024**3
-    monkeypatch.setattr(
-        lifecycle,
-        "get_system_memory",
-        lambda: SystemMemory(total=int(256 * gb), available=int(200 * gb)),
-    )
+
+    def plentiful() -> SystemMemory:
+        return SystemMemory(total=int(256 * gb), available=int(200 * gb))
+
+    monkeypatch.setattr(lifecycle, "get_system_memory", plentiful)
+    monkeypatch.setattr(residency, "get_system_memory", plentiful)
 
 
 @pytest.fixture(scope="session", autouse=True)

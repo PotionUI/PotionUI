@@ -96,7 +96,7 @@ def test_list_and_detail_show_mode_counts_and_bytes(file_db, tmp_path):
 
     row = next(r for r in client.get("/api/recipes").json()["recipes"] if r["id"] == RECIPE)
     assert (row["source"], row["preset_id"], row["modes_total"], row["modes_ready"]) == ("derived", "VID", 5, 1)
-    assert row["missing_bytes"] == 0
+    assert row["missing_bytes"] is None
     detail = client.get(f"/api/recipes/{RECIPE}").json()
     assert [m["id"] for m in detail["modes"]] == ["video", "cinemagraph", "add_water", "restore", "motion"]
     assert detail["modes"][0]["ready"] is True

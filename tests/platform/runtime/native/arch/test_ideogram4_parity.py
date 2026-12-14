@@ -228,6 +228,14 @@ def test_the_diffusers_layout_is_fused_into_the_comfy_layout():
     torch.testing.assert_close(out["layers.0.attention.o.weight"], o)
 
 
+def test_a_comfy_file_with_attention_hints_loads(oracle):
+    config = _config()
+    sd = dict(oracle.state_dict())
+    sd["layers.0.attention.comfy_attention.config"] = torch.zeros(4, dtype=torch.uint8)
+    model = Ideogram4DiT.from_config(config, pick_operations(torch.float32, torch.float32))
+    load_into_module(model, convert_ideogram4_state_dict(sd), match_model_spec(config))
+
+
 def test_split_quantised_qkv_is_refused():
     sd = {f"layers.0.attention.{name}.weight": torch.zeros(4, 4, dtype=torch.int8) for name in ("to_q", "to_k", "to_v")}
     with pytest.raises(NativeEngineUnsupportedError, match="separate quantised"):

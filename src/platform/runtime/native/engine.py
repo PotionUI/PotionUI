@@ -1382,7 +1382,10 @@ class NativeGenerator:
         return headroom
 
     def _dit_spatial_patch(self) -> int:
-        patch = getattr(getattr(self.dit, "module", None), "patch_size", None)
+        module = getattr(self.dit, "module", None)
+        patch = getattr(module, "sampling_headroom_patch", None)
+        if patch is None:
+            patch = getattr(module, "patch_size", None)
         if isinstance(patch, (tuple, list)):
             patch = patch[-1] if patch else None
         try:
@@ -2022,7 +2025,7 @@ class NativeGenerator:
                     is_cancelled=is_cancelled,
                     seed_noise=seed_noise,
                     denoise_strength=denoise_strength,
-                    cfg_zero_star=opts.get("cfg_zero_star", True),
+                    cfg_zero_star=opts.get("cfg_zero_star", self.spec.sampling_settings.get("cfg_zero_star", True)),
                     zero_init_steps=opts.get("zero_init_steps", 0),
                     sampler_options=sampler_options,
                     step_cache_options=step_cache_options,

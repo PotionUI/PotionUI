@@ -4,87 +4,136 @@ import pytest
 from PIL import Image
 
 from src.platform.filesystem.active_content import (
-    has_active_bytes,
-    has_active_content_type,
+    admit_upload,
     has_active_extension,
-    is_active_content,
+    is_active_media_type,
+    is_active_upload,
+    is_script_or_pdf_media_type,
+    starts_with_markup,
 )
 
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 
-def _encoded(fmt: str) -> bytes:
+BOM = "\N{ZERO WIDTH NO-BREAK SPACE}"
+
+
+def _png() -> bytes:
     buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), color="red").save(buffer, format=fmt)
+    Image.new("RGB", (4, 4), "red").save(buffer, format="PNG")
     return buffer.getvalue()
 
 
-SVG = b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'
-MP4 = b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2mp41" + b"\x00" * 32
-
-
-@pytest.mark.parametrize("name", [
-    "a.svg", "a.SVGZ", "a.htm", "a.html", "a.shtml", "a.xht", "a.xhtml",
-    "a.xml", "a.xsl", "a.xslt", "a.js", "a.mjs", "a.pdf", "dir/a.Svg",
-    "a.svg.", "a.svg ", "C:\\x\\a.html",
+@pytest.mark.parametrize("filename", [
+    "evil.svg", "EVIL.SVG", "evil.svgz", "page.html", "page.HTM", "page.xhtml", "data.xml", "style.xsl",
+    "dir/evil.svg", "evil.svg.", " evil.svg ", " .svg", "dir\\evil.svg", "evil.svg. . ",
+    "evil.svg\\", "x:.svg", "app.js", "APP.MJS", "doc.pdf", "doc.pdf.",
 ])
-def test_active_extension_is_refused(name):
-    assert has_active_extension(name)
-    assert is_active_content(name, "image/png", _encoded("PNG"))
+def test_an_active_extension_is_refused_whatever_the_declared_type_and_bytes(filename):
+    assert has_active_extension(filename)
+    assert is_active_upload(filename, "image/png", _png())
 
 
-@pytest.mark.parametrize("name", ["a.png", "a.jpg", "a.webp", "a.mp4", "a.svg.png", "", None, "noext"])
-def test_media_extension_is_allowed(name):
-    assert not has_active_extension(name)
-
-
-@pytest.mark.parametrize("declared", [
-    "image/svg+xml", "IMAGE/SVG+XML; charset=utf-8", "text/html", "application/xhtml+xml",
-    "text/xml", "application/xml", "application/rss+xml", "application/javascript",
-    "text/javascript", "application/ecmascript", "application/pdf",
+@pytest.mark.parametrize("content_type", [
+    "image/svg+xml", "IMAGE/SVG+XML", "image/svg+xml; charset=utf-8", "text/html", "application/xhtml+xml",
+    "text/xml", "application/xml", "application/atom+xml", "application/pdf", "text/javascript",
+    "application/javascript; charset=utf-8", "application/ecmascript",
 ])
-def test_active_declared_type_is_refused(declared):
-    assert has_active_content_type(declared)
-    assert is_active_content("a.png", declared, _encoded("PNG"))
+def test_an_active_declared_type_is_refused_whatever_the_name_and_bytes(content_type):
+    assert is_active_upload("photo.png", content_type, _png())
 
 
-@pytest.mark.parametrize("declared", ["image/png", "image/jpeg", "image/webp", "video/mp4", "audio/mpeg", "", None])
-def test_media_declared_type_is_allowed(declared):
-    assert not has_active_content_type(declared)
-
-
-@pytest.mark.parametrize("data", [
+@pytest.mark.parametrize("content", [
     SVG,
-    b"\xef\xbb\xbf" + SVG,
-    b"  \r\n\t" + SVG,
-    b"\xef\xbb\xbf \n" + SVG,
-    b"<?xml version='1.0'?>" + SVG,
-    b"<!DOCTYPE html><script>alert(1)</script>",
-    b"\xff\xfe" + SVG.decode().encode("utf-16-le"),
-    b"\xfe\xff" + SVG.decode().encode("utf-16-be"),
-    SVG.decode().encode("utf-16-le"),
-    SVG.decode().encode("utf-16-be"),
-    b"\xff\xfe\x00\x00" + SVG.decode().encode("utf-32-le"),
-    b"%PDF-1.7\n1 0 obj",
-    b"\n\n%PDF-1.4",
+    b'<?xml version="1.0"?>' + SVG,
+    BOM.encode("utf-8") + SVG,
+    b"\n\t  \r\n" + SVG,
+    b"<!DOCTYPE html><html><script>alert(1)</script></html>",
+    (BOM + "<svg/>").encode("utf-16-le"),
+    (BOM + " \n<svg/>").encode("utf-16-be"),
+    "<svg/>".encode("utf-16-be"),
+    "<svg/>".encode("utf-16-le"),
+    " \n<svg/>".encode("utf-16-le"),
+    pytest.param(b" " * 70000 + SVG, id="70000-blanks"),
 ])
-def test_markup_or_pdf_bytes_are_refused_whatever_the_name_and_type(data):
-    assert has_active_bytes(data)
-    assert is_active_content("photo.png", "image/png", data)
+def test_markup_bytes_are_refused_under_a_raster_name_and_type(content):
+    assert starts_with_markup(content)
+    assert is_active_upload("photo.png", "image/png", content)
 
 
-def test_svg_renamed_png_and_declared_png_is_refused():
-    assert is_active_content("photo.png", "image/png", SVG)
-
-
-@pytest.mark.parametrize("name,declared,data", [
-    ("a.png", "image/png", _encoded("PNG")),
-    ("a.jpg", "image/jpeg", _encoded("JPEG")),
-    ("a.webp", "image/webp", _encoded("WEBP")),
-    ("a.mp4", "video/mp4", MP4),
-    ("a.glb", "model/gltf-binary", b"glTF\x02\x00\x00\x00" + b"\x00" * 32),
-    ("a.wav", "audio/wav", b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32),
-    ("a.mp3", "audio/mpeg", b"ID3\x03\x00" + b"\x00" * 32),
-    ("a.gif", "image/gif", b"GIF89a" + b"\x00" * 32),
-    ("a.bin", "image/png", b""),
+@pytest.mark.parametrize("content", [
+    bytes.fromhex("0000003c") + b"ftypisom" + bytes.fromhex("00000200") + b"isomiso2avc1mp41",
+    bytes.fromhex("0000001c") + b"ftypqt  ",
+    bytes.fromhex("1f8b0800"),
+    b"RIFF" + bytes(4) + b"WEBPVP8 ",
 ])
-def test_real_media_passes(name, declared, data):
-    assert not is_active_content(name, declared, data)
+def test_binary_media_headers_are_not_markup(content):
+    assert not starts_with_markup(content)
+
+
+@pytest.mark.parametrize("filename,content_type", [
+    ("photo.png", "image/png"), ("photo.jpg", "image/jpeg"), ("clip.mp4", "video/mp4"), ("song.mp3", "audio/mpeg"),
+    (None, "image/png"), ("photo", None), (".svg.png", "image/png"),
+])
+def test_ordinary_media_is_accepted(filename, content_type):
+    assert not is_active_upload(filename, content_type, _png())
+
+
+def test_empty_content_is_not_markup():
+    assert not starts_with_markup(b"")
+    assert not starts_with_markup(b"   \n")
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("image/svg+xml", True), ("text/html; charset=utf-8", True), ("application/rss+xml", True),
+    ("image/png", False), ("application/json", False), ("text/plain", False), (None, False), ("", False),
+])
+def test_active_media_types(value, expected):
+    assert is_active_media_type(value) is expected
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("application/pdf", True), ("APPLICATION/X-PDF", True), ("text/javascript; charset=utf-8", True),
+    ("application/ecmascript", True), ("image/png", False), ("application/json", False), (None, False),
+])
+def test_script_or_pdf_media_types(value, expected):
+    assert is_script_or_pdf_media_type(value) is expected
+
+
+@pytest.mark.parametrize("value", ["model/vnd.collada+xml", "model/x3d+xml"])
+def test_a_non_document_xml_type_is_not_active(value):
+    assert is_active_media_type(value) is False
+
+
+@pytest.mark.parametrize("name", ["a.svg::$DATA", "a.html:$DATA", "a.js::$DATA "])
+def test_an_alternate_data_stream_name_keeps_its_active_extension(name):
+    assert has_active_extension(name) is True
+
+
+SVG_BYTES = b'<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><script>x</script><rect/></svg>'
+
+
+@pytest.mark.parametrize("name,declared", [("a.svg", "image/png"), ("a.png", "image/svg+xml"), ("A.SVG", None)])
+def test_an_svg_upload_is_admitted_sanitized(name, declared):
+    admitted = admit_upload(name, declared, SVG_BYTES)
+
+    assert admitted.is_vector is True
+    assert admitted.content_type == "image/svg+xml"
+    assert b"script" not in admitted.content and b"<rect" in admitted.content
+
+
+@pytest.mark.parametrize("name,declared,content", [
+    ("a.png", "image/png", SVG_BYTES),
+    ("a.svg", "image/svg+xml", b"<html/>"),
+    ("a.svg", "image/svg+xml", b"\xff\xfe<\x00"),
+    ("a.svgz", "image/png", b"\x1f\x8b"),
+])
+def test_an_upload_that_is_not_a_sanitizable_svg_is_refused(name, declared, content):
+    with pytest.raises(ValueError):
+        admit_upload(name, declared, content)
+
+
+def test_a_raster_upload_is_admitted_unchanged():
+    data = b"\x89PNG\r\n\x1a\n"
+    admitted = admit_upload("a.png", "image/png", data)
+
+    assert (admitted.content, admitted.content_type, admitted.is_vector) == (data, "image/png", False)

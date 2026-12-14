@@ -60,3 +60,14 @@ describe('foldedIds', () => {
 		expect(foldedIds({ ...input(300), widths: {} }).size).toBe(0);
 	});
 });
+
+describe('notes toggle', () => {
+	const withNotes = { widths: { ...widths, notes: 74 }, notes: true };
+
+	it('is never folded and keeps its width in the budget', () => {
+		const all = [78, 94, BAR_DIVIDER, 80, 66, BAR_DIVIDER, 118, 124, BAR_SPACER, 74, 100, 62];
+		expect(foldedIds(input(total(all), withNotes)).size).toBe(0);
+		expect([...foldedIds(input(total(all) - 1, withNotes))]).toEqual(['download']);
+		expect(foldedIds(input(10, withNotes)).has('notes')).toBe(false);
+	});
+});

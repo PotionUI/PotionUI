@@ -17,6 +17,7 @@ from datetime import datetime
 
 from src.platform.filesystem import audio_formats
 from src.platform.filesystem.mesh_formats import mesh_format_registry
+from src.platform.filesystem.vector_formats import vector_format_registry
 from src.platform.filesystem.storage_driver import (
     FileStorageDriver,
     LocalFileStorageDriver,
@@ -30,7 +31,7 @@ from src.platform.util.ids import generate_ulid
 
 logger = logging.getLogger(__name__)
 
-FileType = Literal['IMAGE', 'VIDEO', 'AUDIO', 'MESH']
+FileType = Literal['IMAGE', 'VIDEO', 'AUDIO', 'MESH', 'VECTOR']
 StorageType = Literal['generations', 'tmp', 'models']
 
 
@@ -83,6 +84,8 @@ class FileStore:
             return 'AUDIO'
         elif mesh_format_registry.is_registered(f'.{ext}'):
             return 'MESH'
+        elif vector_format_registry.is_registered(ext):
+            return 'VECTOR'
         else:
             # Default to IMAGE for unknown extensions
             return 'IMAGE'

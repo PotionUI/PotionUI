@@ -71,6 +71,7 @@ async def test_the_push_route_hands_the_digest_service_to_the_bundle_builder():
     digests = object()
     container = SimpleNamespace(
         model_repository="repository", model_locator="locator", model_index_manager=SimpleNamespace(digests=digests),
+        remote_push_tracker="tracker",
     )
     captured = {}
 
@@ -86,6 +87,7 @@ async def test_the_push_route_hands_the_digest_service_to_the_bundle_builder():
 
     assert response.success is True
     assert captured["digests"] is digests
+    assert (captured["push_tracker"], captured["backend_id"]) == ("tracker", "backend-1")
     assert (captured["model_ids"], captured["model_repository"], captured["model_locator"], captured["transport"]) == (
         ["m1"], "repository", "locator", "transport",
     )

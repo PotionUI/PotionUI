@@ -222,3 +222,15 @@ def test_per_image_variable_changes_between_images():
     expanded = expand_prompts("${light}", "", count=60, base_seed=3, variables={"light": "{a|b|c|d}"})
 
     assert len({item.positive for item in expanded}) == 4
+
+
+def test_literal_json_keeps_a_json_document_and_only_a_json_document():
+    from src.features.prompt.expander import expand_prompts, is_json_document
+
+    caption = '{"a": {"b": [1, "x|y"]}}'
+    assert is_json_document(caption) and is_json_document(" [1, 2] ")
+    assert not is_json_document("{a|b}") and not is_json_document("plain") and not is_json_document("")
+    kept = expand_prompts(caption, "", count=2, base_seed=3, literal_json=True)
+    assert [e.positive for e in kept] == [caption, caption]
+    assert expand_prompts(caption, "", count=1, base_seed=3)[0].positive != caption
+    assert expand_prompts("{a|a}", "", count=1, base_seed=3, literal_json=True)[0].positive == "a"

@@ -92,6 +92,7 @@ class SessionOverrides(BaseModel):
     seed: Optional[int] = None
     count: Optional[int] = Field(default=None, ge=1)
     form: Dict[str, Any] = Field(default_factory=dict)
+    backend: Optional[str] = Field(default=None, max_length=200)
 
 
 class GenerateFromSessionRequest(BaseModel):

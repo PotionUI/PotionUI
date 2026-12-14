@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -203,3 +205,166 @@ async def test_get_catalog_keys_the_cache_by_api_key():
     await get_catalog("key-two", transport=_transport(handler))
 
     assert len(calls) == 2
+
+
+SPEC_PAYLOAD = {
+    "data": {
+        "gpuTypes": [
+            {
+                "id": "NVIDIA GeForce RTX 4090",
+                "all": {"minMemory": 31, "minVcpu": 8},
+                "dc0": {"minMemory": 62, "minVcpu": 16},
+                "dc1": None,
+            },
+            {"id": "NVIDIA RTX A4500", "all": None, "dc0": None, "dc1": None},
+        ]
+    }
+}
+
+
+async def test_fetch_gpu_specs_maps_ram_and_vcpu_per_data_center():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=SPEC_PAYLOAD)
+
+    specs = await catalog_client.fetch_gpu_specs(
+        "k", ["EU-NL-1", "US-TX-3"], transport=httpx.MockTransport(handler)
+    )
+
+    assert specs == {
+        ("NVIDIA GeForce RTX 4090", None): catalog_client.GpuSpec(ram_gb=31, vcpu=8),
+        ("NVIDIA GeForce RTX 4090", "EU-NL-1"): catalog_client.GpuSpec(ram_gb=62, vcpu=16),
+    }
+    assert calls[0].headers["authorization"] == "Bearer k"
+    assert 'dataCenterId: "EU-NL-1"' in json.loads(calls[0].content)["query"]
+
+
+async def test_fetch_gpu_specs_raises_a_catalog_error_on_http_failure():
+    transport = httpx.MockTransport(lambda request: httpx.Response(500, json={"error": "boom"}))
+
+    with pytest.raises(RunPodCatalogError):
+        await catalog_client.fetch_gpu_specs("k", ["EU-NL-1"], transport=transport)
+
+
+async def test_fetch_catalog_reads_the_secure_price():
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=CATALOG_PAYLOAD))
+
+    data_centers = await fetch_catalog("k", transport=transport)
+
+    rtx = next(g for dc in data_centers for g in dc.gpus if g.gpu_type_id == "NVIDIA GeForce RTX 4090")
+    assert rtx.price_per_hr == 0.44
+
+
+async def test_fetch_catalog_keeps_a_gpu_with_no_data_centers_as_unplaced_out_of_stock():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=CATALOG_PAYLOAD)
+
+    result = await fetch_catalog("key", transport=_transport(handler))
+
+    assert [g.gpu_type_id for g in catalog_client.unplaced_gpus(result)] == ["NVIDIA RTX A4500"]
+    a4500 = catalog_client.unplaced_gpus(result)[0]
+    assert (a4500.stock_status, a4500.memory_gb, a4500.price_per_hr) == ("None", 20, 0.19)
+    assert all(g.gpu_type_id != "NVIDIA RTX A4500" for dc in result for g in dc.gpus)
+
+
+async def test_fetch_catalog_accepts_a_catalog_where_every_gpu_is_unplaced():
+    payload = {"gpus": [{"id": "g", "name": "G", "memory": 24, "availability": "NONE"}]}
+
+    result = await fetch_catalog("key", transport=_transport(lambda request: httpx.Response(200, json=payload)))
+
+    assert list(result) == []
+    assert [g.gpu_type_id for g in catalog_client.unplaced_gpus(result)] == ["g"]
+
+
+async def test_get_catalog_cache_keeps_the_unplaced_gpus():
+    payload = CATALOG_PAYLOAD
+
+    first = await get_catalog("key", transport=_transport(lambda request: httpx.Response(200, json=payload)))
+    second = await get_catalog("key", transport=_transport(lambda request: httpx.Response(500)))
+
+    assert [g.gpu_type_id for g in catalog_client.unplaced_gpus(second)] == ["NVIDIA RTX A4500"]
+    assert first is second
+
+
+def _gpu(gpu_id, **extra):
+    return {"id": gpu_id, "name": gpu_id, "memory": 24, "availability": "NONE", **extra}
+
+
+async def test_fetch_catalog_follows_the_cursor_and_merges_every_page():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.url.params))
+        if "cursor" not in request.url.params:
+            return httpx.Response(
+                200,
+                json={
+                    "gpus": [_gpu("a", dataCenters=[{"id": "DC-1", "availability": "HIGH"}])],
+                    "pagination": {"hasNextPage": True, "nextCursor": "c2"},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "gpus": [_gpu("b", dataCenters=[{"id": "DC-1", "availability": "LOW"}])],
+                "pagination": {"hasNextPage": False, "nextCursor": None},
+            },
+        )
+
+    result = await fetch_catalog("key", transport=_transport(handler))
+
+    assert [g.gpu_type_id for g in result[0].gpus] == ["a", "b"]
+    assert len(seen) == 2
+    assert seen[0]["limit"] == "100" and "cursor" not in seen[0]
+    assert seen[1]["cursor"] == "c2"
+
+
+async def test_fetch_catalog_stops_at_the_page_cap_when_the_server_never_finishes():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(
+            200,
+            json={
+                "gpus": [_gpu(f"g{len(calls)}", secure=True)],
+                "pagination": {"hasNextPage": True, "nextCursor": "again"},
+            },
+        )
+
+    result = await fetch_catalog("key", transport=_transport(handler))
+
+    assert len(calls) == catalog_client.MAX_CATALOG_PAGES
+    assert len(catalog_client.unplaced_gpus(result)) == catalog_client.MAX_CATALOG_PAGES
+
+
+async def test_fetch_catalog_raises_when_a_later_page_fails():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "cursor" in request.url.params:
+            return httpx.Response(500, json={"error": "boom"})
+        return httpx.Response(
+            200,
+            json={"gpus": [_gpu("a", secure=True)], "pagination": {"hasNextPage": True, "nextCursor": "c2"}},
+        )
+
+    with pytest.raises(RunPodCatalogError):
+        await fetch_catalog("key", transport=_transport(handler))
+
+
+async def test_fetch_catalog_skips_gpus_that_cannot_be_rented_on_secure_cloud():
+    payload = {
+        "gpus": [
+            _gpu("community", secure=False, maxCount={"community": 6, "secure": 0}),
+            _gpu("no-secure-capacity", maxCount={"community": 6, "secure": 0}),
+            _gpu("a5000", secure=True, maxCount={"community": 4, "secure": 10}),
+            _gpu("b300-pc", secure=True, availability="LOW", maxCount={"secure": 8}),
+        ]
+    }
+
+    result = await fetch_catalog("key", transport=_transport(lambda request: httpx.Response(200, json=payload)))
+
+    unplaced = catalog_client.unplaced_gpus(result)
+    assert [g.gpu_type_id for g in unplaced] == ["a5000", "b300-pc"]
+    assert {g.stock_status for g in unplaced} == {"None"}

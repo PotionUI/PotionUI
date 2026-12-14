@@ -20,6 +20,11 @@ def _stage(tmp_path: Path) -> Path:
     root = tmp_path / "tree"
     (root / "scripts").mkdir(parents=True)
     (root / "frontend").mkdir()
+    for name in ("package.json", "tailwind.config.js"):
+        shutil.copy(REPO_ROOT / "frontend" / name, root / "frontend" / name)
+    host_modules = REPO_ROOT / "frontend" / "node_modules"
+    if host_modules.is_dir():
+        (root / "frontend" / "node_modules").symlink_to(host_modules, target_is_directory=True)
     for module in sorted(SCRIPT.parent.glob("*.mjs")):
         shutil.copy(module, root / "scripts" / module.name)
     plugins = root / "content" / "plugins"

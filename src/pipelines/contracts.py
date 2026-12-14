@@ -40,6 +40,7 @@ class IOType(Enum):
     VIDEO = "VIDEO"
     AUDIO = "AUDIO"  # Audio files for text-to-audio generation
     MESH = "MESH"  # 3D mesh (.glb) for text/image-to-3D generation
+    VECTOR = "VECTOR"
     MODEL = "MODEL"
     TEXT_ENCODER = "TEXT_ENCODER"
     VAE = "VAE"
@@ -196,6 +197,7 @@ class BasePipe(ABC):
     # unknown-parameter passthrough in `validate_pipe_configuration`), which
     # `resolve_display_title` also checks.
     display_title: ClassVar[Optional[str]] = None
+    gallery_mirrors_result: ClassVar[bool] = False
 
     def __init__(self, config: Dict[str, Any]):
         self.config = config

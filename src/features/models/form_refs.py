@@ -59,18 +59,38 @@ def model_id_of(value: str) -> str:
     return value[len(MODEL_REF_PREFIX):]
 
 
-def resolve_installed_model_filename(value: str, model_types: List[str]) -> Optional[str]:
+def resolve_installed_model_filename(
+    value: str, model_types: List[str], recommendations: Optional[List[Any]] = None
+) -> Optional[str]:
     from src.features.models.repository import model_repo
 
     filename = value.replace("\\", "/").rsplit("/", 1)[-1]
     if not filename:
         return None
-    matches = [
-        model
-        for model in model_repo.get_by_filename(filename)
-        if getattr(model, "is_available", True) and (not model_types or model.model_type in model_types)
-    ]
-    return make_model_ref(matches[0].id) if len(matches) == 1 else None
+
+    def usable(models: List[Any]) -> List[Any]:
+        return [
+            model
+            for model in models
+            if getattr(model, "is_available", True) and (not model_types or model.model_type in model_types)
+        ]
+
+    matches = usable(model_repo.get_by_filename(filename))
+    if len(matches) == 1:
+        return make_model_ref(matches[0].id)
+    if matches:
+        return None
+    for entry in recommendations or []:
+        if not isinstance(entry, dict) or entry.get("name") != filename:
+            continue
+        sha256 = str(entry.get("sha256") or "").strip().lower()
+        if sha256:
+            same_weights = usable(model_repo.get_all_by_sha256(sha256))
+            if len(same_weights) == 1:
+                return make_model_ref(same_weights[0].id)
+        break
+    return None
+
 
 def collect_model_ids(form_data: Any) -> List[str]:
     """Every model referenced anywhere in the form, in first-seen order.
@@ -212,7 +232,11 @@ def resolve_form_model_refs(form_data: Any, backend: Any, locator: ModelLocator)
             except ModelFileUnavailable as exc:
                 raise ModelRefNotAvailableError(_describe_unavailable(model_id, exc)) from exc
         elif indexed:
-            missing.append(model_id)
+            obtainable = _obtainable_ref(model_id, backend)
+            if obtainable is None:
+                missing.append(model_id)
+            else:
+                refs[model_id] = obtainable
         else:
             fallback = _fallback_ref(model_id, locator)
             if fallback is None:
@@ -254,6 +278,20 @@ def resolve_form_model_refs(form_data: Any, backend: Any, locator: ModelLocator)
         f"[FORM_REFS] Resolved {len(refs)} model reference(s) for backend '{backend_id}'"
     )
     return resolved
+
+
+def _obtainable_ref(model_id: str, backend: Any) -> Optional[str]:
+    can_obtain = getattr(backend, "can_obtain_models", None)
+    if can_obtain is None or can_obtain([model_id]) is not True:
+        return None
+
+    from src.features.models.repository import model_repo
+    from src.features.remote_execution.model_bundle_builder import depot_relative_path
+
+    model = model_repo.get_by_id(model_id, include_providers=False, include_tags=False)
+    if model is None:
+        return None
+    return backend.resolve_model(model_id, depot_relative_path(model.model_type or "unknown", model.filename))
 
 
 def _describe_conflict(model_id: str, row) -> str:

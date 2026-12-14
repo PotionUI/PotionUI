@@ -89,14 +89,14 @@ def _resolve_upsampler(bundle: Any, mode: str) -> Any:
 
 
 def _unload_idle_te(bundle: Any, models: Any) -> float:
-    return release_idle_te(bundle, models, "LTX_UPSCALE")
+    return release_idle_te(bundle, models, "LTX_UPSCALE").freed_ram_gb
 
 
 def _free_room_for_upscale(bundle: Any, device: str, models: Any = None) -> None:
     """Evict a resident DiT and every other foreign GPU-resident component
     before this pipe's own VAE-encode/upsampler-forward GPU work (see the module
-    docstring), plus fully unload the idle TE's HOST RAM via
-    :func:`_unload_idle_te`.
+    docstring), plus release the idle TE's HOST RAM via
+    :func:`_unload_idle_te` (evicted, or kept cached in RAM when the host has room).
 
     Unconditional except for the DiT's own move: ``bundle.dit`` is only
     offloaded when it's actually GPU-resident right now (``dit_restore.py``
@@ -110,7 +110,7 @@ def _free_room_for_upscale(bundle: Any, device: str, models: Any = None) -> None
     GPU eviction is a no-op on a non-CUDA device
     (mirrors ``place_dit_for_sequence``'s identical early return) so
     CPU-configured tests/deploys never touch the residency manager at all --
-    but the TE unload is HOST-RAM work, independent of ``device``, so it still
+    but the TE release is HOST-RAM work, independent of ``device``, so it still
     runs even in that branch (a CPU-configured pipe still benefits from
     freeing 22GB of idle RAM).
     """

@@ -10,7 +10,7 @@ from src.features.library.dto import LibraryItem
 from src.features.library.mappers import upload_key, upload_to_item
 from src.features.library.operations.guards import get_owned_or_raise
 from src.features.media.records import Upload
-from src.platform.filesystem.active_content import has_active_extension
+from src.platform.filesystem.active_content import VECTOR_MEDIA_TYPE, has_active_extension, sanitize_svg_bytes
 from src.platform.plugins.limit_kinds import AdmissionRequest
 from src.platform.util.video_stream import audio_presence
 
@@ -24,6 +24,7 @@ _FILE_TYPE_TO_MEDIA_TYPE = {
     "IMAGE": "image",
     "VIDEO": "video",
     "AUDIO": "audio",
+    "VECTOR": VECTOR_MEDIA_TYPE,
 }
 
 
@@ -67,10 +68,11 @@ def copy_generation_file(collaborators: LibraryCollaborators, file_id: str, user
     media_type = _FILE_TYPE_TO_MEDIA_TYPE.get((file_record.file_type or "").upper())
     if not media_type:
         raise ValueError(f"Cannot add a {file_record.file_type} file to the library")
-    if has_active_extension(file_record.file_path):
-        raise ValueError("Scripted or markup files such as SVG, HTML, XML and PDF cannot be added to the library")
 
     source = Path(collaborators.file_store.get_full_path(file_record.file_path))
+    is_vector = media_type == VECTOR_MEDIA_TYPE
+    if is_vector != (source.suffix.lower() == ".svg") or (not is_vector and has_active_extension(source.name)):
+        raise ValueError("SVG, HTML, XML, JavaScript and PDF files cannot be added to the library")
     storage_root = Path(collaborators.file_store.base_storage_dir)
     if not collaborators.file_resolver.validate_path_security(source, storage_root):
         logger.warning(f"Refused library copy of out-of-tree file path: {file_record.file_path}")
@@ -87,7 +89,10 @@ def copy_generation_file(collaborators: LibraryCollaborators, file_id: str, user
 
     filename = f"{uuid.uuid4()}{source.suffix}"
     key = upload_key(filename)
-    written = collaborators.storage_driver.put_file(key, source)
+    if is_vector:
+        written = collaborators.storage_driver.put_bytes(key, sanitize_svg_bytes(source.read_bytes()))
+    else:
+        written = collaborators.storage_driver.put_file(key, source)
 
     # The source generation file already paid for its thumbnails - copy those
     # bytes alongside it rather than regenerating them.
@@ -113,6 +118,7 @@ def copy_generation_file(collaborators: LibraryCollaborators, file_id: str, user
         has_alpha=file_record.has_alpha if media_type == 'image' else None,
         has_audio=_sound_of(source, media_type),
         source_generation_id=collaborators.file_repository.get_generation_id(file_record.id),
+        source_output_id=file_record.id,
         thumbnail_small=thumbnail_paths.get('small'),
         thumbnail_medium=thumbnail_paths.get('medium'),
         thumbnail_large=thumbnail_paths.get('large'),

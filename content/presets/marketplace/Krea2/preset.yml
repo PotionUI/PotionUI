@@ -38,6 +38,11 @@ speed_profiles:
   # with the fixed_mu schedule every non-`base` profile keeps.
   custom:   { steps: 8,  guidance: 1.0, sampler: "euler" }
 
+vars:
+  prompt_weights_ignored_with_images:
+    - mode: "edit"
+      fields: ["source_image", "source_image_b"]
+
 # Admin-set values (Admin -> Presets -> Configuration). Model pickers reference
 # these via `filter_tags: "@config:<key>"`; unset = no filtering (all models shown).
 configuration:
@@ -69,6 +74,10 @@ configuration:
     type: "model_tags"
     label: "Mediapipe tags"
     description: "Only models with any of these tags appear in the Mediapipe picker."
+  mediapipe_hand_tags:
+    type: "model_tags"
+    label: "Mediapipe hand tags"
+    description: "Only models with any of these tags appear in the Hand Detection Model picker."
 
 llm:
   guide: |
@@ -97,3 +106,9 @@ modes:
   - enhance
   - upscale
   - edit
+  - inpaint
+  - refine_faces
+
+modes_unvalidated:
+  - inpaint
+  - refine_faces

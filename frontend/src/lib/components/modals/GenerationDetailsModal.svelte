@@ -5,9 +5,10 @@
 	import { formatBytes } from '$lib/utils/format';
 	import { tagChips, saveGenerationTags } from '$lib/workbench/generationTags';
 	import { modelDisplayName } from '$lib/utils/modelDisplay';
-	import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+	import { afterUpdate, createEventDispatcher, onDestroy, onMount } from 'svelte';
 	import { loadPresetNameMap } from '$lib/stores/presetsCatalog';
 	import { resolveReusePresetLabel } from '$lib/utils/historyReuse';
+	import { modeLabel } from '$lib/utils/modeLabel.svelte';
 	import { formatHumanDuration, formatRunLine, formatShortDay, generationQueueLabel } from '$lib/utils/generationTime';
 	import type { GenerationHistoryItem } from '$lib/types/history';
 	import { api } from '$lib/services/api/index';
@@ -42,7 +43,12 @@
 	import MediaDetailsHeader from '$lib/components/media-details/MediaDetailsHeader.svelte';
 	import { libraryItemIcon } from '$lib/library/libraryItemMeta';
 	import MediaStage from '$lib/components/media-details/MediaStage.svelte';
-	import { audioTracksFor, isAudioFile, isMeshFile, isVideoFile, resolveAudioFormat } from '$lib/components/media-details/mediaFile';
+	import NotesPanel from '$lib/components/notes/NotesPanel.svelte';
+	import NotesStage from '$lib/components/notes/NotesStage.svelte';
+	import NotesTimeline from '$lib/components/notes/NotesTimeline.svelte';
+	import { NotesSession, allNotes, summaryOf } from '$lib/notes/session';
+	import { loadNoteTags } from '$lib/stores/notes';
+	import { audioTracksFor, isAudioFile, isMeshFile, isVectorFile, isVideoFile, resolveAudioFormat } from '$lib/components/media-details/mediaFile';
 	import ParametersView from '$lib/components/generation/ParametersView.svelte';
 	import GenerationOriginChip from '$lib/components/GenerationOriginChip.svelte';
 	import { describeOrigin, offersOpenInTab } from '$lib/generation/origin';
@@ -56,7 +62,8 @@
 	import FoldedList from '$lib/components/generation/FoldedList.svelte';
 	import { countParameters } from '$lib/components/generation/parametersModel';
 	import { loadDetailsPrefs } from '$lib/components/generation/detailsPrefs';
-	import type { GenerationParameterMeta } from '$lib/types/generation';
+	import type { GenerationParameterMeta, GenerationReference } from '$lib/types/generation';
+	import ReferencesSection from '$lib/components/generation/ReferencesSection.svelte';
 	import LiveStage from '$lib/components/generation/LiveStage.svelte';
 	import LiveActionBar from '$lib/components/generation/LiveActionBar.svelte';
 	import { liveWatcher, liveClock } from '$lib/generation/live/liveDefault';
@@ -193,6 +200,7 @@
 	let currentParams: Record<string, any> = {};
 	$: shownParams = withAxisParams(currentParams, axisTags, axisValues);
 	let currentModels: any[] = [];
+	let currentReferences: GenerationReference[] = [];
 	let currentParamMeta: Record<string, GenerationParameterMeta> | null = null;
 	let currentParamOrder: string[] | null = null;
 	$: shownParamMeta = mergeParamMeta(axisParamMeta, currentParamMeta);
@@ -281,6 +289,88 @@
 			fileId: typeof currentFile?.id === 'number' ? currentFile.id : null
 		});
 	}
+	let notesSession: NotesSession | null = null;
+	let notesSessionFor = '';
+	let notesToggle: boolean | null = null;
+	let detailVideo: HTMLVideoElement | undefined;
+
+	function fileForOutput(index: number): any {
+		const group = notesSession?.snapshot().outputs.find((o) => o.output_index === index);
+		return mediaFiles.find((file) => String(file.id) === group?.output_id);
+	}
+
+	async function syncNotesSession(id: string) {
+		if (id === notesSessionFor) return;
+		notesSession?.detach();
+		notesSessionFor = id;
+		notesToggle = null;
+		if (!id) {
+			notesSession = null;
+			return;
+		}
+		const session = new NotesSession({ kind: 'generation', generationId: id });
+		session.hooks.viewOutput = (index) => {
+			const target = mediaFiles.indexOf(fileForOutput(index));
+			if (target >= 0) currentFileIndex = target;
+		};
+		notesSession = session;
+		session.attach();
+		void loadNoteTags();
+		await session.load();
+		const noteId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('note') : null;
+		const linked = noteId ? allNotes(session.snapshot()).find((n) => n.id === noteId) : undefined;
+		if (linked && notesSession === session) {
+			session.selectNote(linked);
+			session.openThread(linked.id);
+			notesToggle = true;
+		}
+	}
+
+	let appliedNotesView = '';
+
+	afterUpdate(() => {
+		if (!notesSession || !currentFile) return;
+		const type = isVideoFile(currentFile) ? 'video' : isAudioFile(currentFile) ? 'audio' : 'image';
+		const key = `${notesSessionFor}:${currentFile.id}:${type}`;
+		if (key === appliedNotesView) return;
+		appliedNotesView = key;
+		notesSession.setCurrentFile(String(currentFile.id), type);
+	});
+
+	function toggleNotes() {
+		notesToggle = !showNotes;
+	}
+
+	function notesThumb(index: number): string | null {
+		const file = fileForOutput(index);
+		return file ? mediaFileThumbnailUrl(file) || getImageUrl(file) : null;
+	}
+
+	function notesThumbBlur(index: number): boolean {
+		const file = fileForOutput(index);
+		return !!file && shouldBlurFile(file, $nsfwFilterStore.mode, $nsfwRevealStore.has(revealKey(activeGenerationId, file)));
+	}
+
+	function openLinkedGeneration(generationId: string) {
+		void goto(`/history?generation=${encodeURIComponent(generationId)}`);
+	}
+
+	$: notesEligible = !!activeGeneration && !liveStage && ['completed', 'failed', 'cancelled'].includes(activeGeneration.status) && mediaFiles.length > 0 && !isMeshFile(currentFile);
+	$: void syncNotesSession(isOpen && notesEligible ? activeGenerationId : '');
+	$: notesStore = notesSession?.state;
+	$: notesState = notesStore ? $notesStore : null;
+	$: notesSummary = notesState ? summaryOf(notesState) : null;
+	$: showNotes = !!notesSession && !!notesState && (notesToggle ?? (notesState.loaded && (notesSummary?.total ?? 0) > 0));
+	$: notesBar =
+		notesSession && notesState
+			? { active: showNotes, count: notesSummary?.total ?? 0, unread: notesSummary?.unread ?? false, onToggle: toggleNotes }
+			: null;
+	$: notesPinnable = !!currentFile && !isAudioFile(currentFile) && !isMeshFile(currentFile);
+	$: notesMedia = currentFile?.width && currentFile?.height ? { w: currentFile.width, h: currentFile.height } : null;
+	$: notesVideo = showNotes && isVideoFile(currentFile);
+
+	onDestroy(() => notesSession?.detach());
+
 	$: canGoPrev = currentFileIndex > 0;
 	$: canGoNext = currentFileIndex < mediaFiles.length - 1;
 	$: currentFileAlphaCheckerboard = currentFile ? showAlphaCheckerboard(currentFile) : false;
@@ -522,6 +612,7 @@
 			if (response.success && response.data) {
 				currentParams = response.data.parameters || {};
 				currentModels = response.data.models || [];
+				currentReferences = response.data.references || [];
 				currentParamMeta = response.data.parameter_meta ?? null;
 				currentParamOrder = response.data.parameter_order ?? null;
 			}
@@ -529,6 +620,7 @@
 			logger.error('Failed to load parameters:', error);
 			currentParams = {};
 			currentModels = [];
+			currentReferences = [];
 			currentParamMeta = null;
 			currentParamOrder = null;
 		} finally {
@@ -631,6 +723,16 @@
 
 	function handleKeyDown(event: KeyboardEvent) {
 		if (!isOpen) return;
+		if (event.key === 'Escape' && notesSession?.snapshot().composer && showNotes) {
+			event.preventDefault();
+			event.stopPropagation();
+			event.stopImmediatePropagation();
+			notesSession.cancelComposer();
+			return;
+		}
+		if ((event.target as HTMLElement | null)?.closest?.('[data-timeline-track], [data-notes-panel], [data-pin-capture]')) {
+			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') return;
+		}
 		const letter = plainLetter(event);
 		if (letter && windowOwnsKeys(event, detailsRoot) && actionBar?.triggerShortcut(letter)) {
 			event.preventDefault();
@@ -744,6 +846,8 @@
 			? 'mp4'
 			: isMeshFile(currentFile)
 				? resolveMeshFormat(currentFile)
+				: isVectorFile(currentFile)
+					? 'svg'
 				: isAudioFile(currentFile)
 					? resolveAudioFormat(currentFile)
 					: 'png';
@@ -836,15 +940,19 @@
 		}
 	] satisfies BarAction[];
 
-	$: moreActions = [
-		{
-			id: 'publish',
-			label: 'Publish to Inspirations',
-			icon: 'lightbulb',
-			onclick: () => (showPublishModal = true)
-		},
-		{ id: 'open-new-tab', label: 'Open in new tab', icon: 'external-link', onclick: openCurrentFileInTab }
-	] satisfies BarAction[];
+	$: moreActions = (
+		isVectorFile(currentFile)
+			? []
+			: [
+					{
+						id: 'publish',
+						label: 'Publish to Inspirations',
+						icon: 'lightbulb',
+						onclick: () => (showPublishModal = true)
+					},
+					{ id: 'open-new-tab', label: 'Open in new tab', icon: 'external-link', onclick: openCurrentFileInTab }
+				]
+	) satisfies BarAction[];
 
 	$: pluginActionContext =
 		activeGeneration && currentFile
@@ -862,8 +970,8 @@
 	}
 
 	function openCurrentFileInTab() {
-		if (!currentFile) return;
-		window.open(getImageUrl(currentFile), '_blank');
+		if (!currentFile || isVectorFile(currentFile)) return;
+		window.open(getImageUrl(currentFile), '_blank', 'noopener,noreferrer');
 	}
 
 	function openModelInTab(model: any) {
@@ -909,9 +1017,7 @@
 	{#snippet headerRight()}
 		{#if activeGeneration}
 			<MediaDetailsHeader title={hostTitle ? title : presetLabel}>
-				{#snippet version()}
-					{#if !hostTitle && activeGeneration.preset_version}<span class="font-normal text-fg-muted">{' v'}{activeGeneration.preset_version}</span>{/if}
-				{/snippet}
+				{#snippet version()}{#if !hostTitle && activeGeneration.preset_version}<span class="font-normal text-fg-muted">{' v'}{activeGeneration.preset_version}</span>{/if}{#if !hostTitle && modeLabel(activeGeneration.mode)}<span class="ml-2 inline-flex items-center align-middle" data-details-mode><Badge variant="neutral" size="sm">{modeLabel(activeGeneration.mode)}</Badge></span>{/if}{/snippet}
 				{#snippet rating()}
 					{#if !recordLive}<StarRating value={activeGeneration.rating} onChange={handleRatingChange} />{/if}
 				{/snippet}
@@ -969,6 +1075,7 @@
 						{/if}
 					{#if hostTitle && presetLabel}
 						<span class="max-w-[40%] shrink-0 truncate font-medium text-fg max-sm:hidden">{presetLabel}</span>
+						{#if modeLabel(activeGeneration.mode)}<span class="ml-2 inline-flex shrink-0 items-center max-sm:hidden" data-details-mode><Badge variant="neutral" size="sm">{modeLabel(activeGeneration.mode)}</Badge></span>{/if}
 					{/if}
 					<button
 						type="button"
@@ -1023,6 +1130,7 @@
 				context={rowContext}
 				scope="history"
 				favorite={{ active: !!activeGeneration.is_favorite, onToggle: handleFavoriteToggle }}
+				notes={notesBar}
 				tags={{ selectedIds: selectedTagIds, onChange: handleBarTagsChange }}
 				pageActions={generationActions}
 				{downloadActions}
@@ -1073,14 +1181,48 @@
 				onImageSettled={() => (loadedStageSrc = stageImageSrc ?? undefined)}
 				audioTracks={audioTracksFor(currentFile, getImageUrl(currentFile))}
 				tagNames={selectedTags.map((tag) => tag.name)}
-			/>
+				bind:videoEl={detailVideo}
+				nativeControls={!notesVideo}
+			>
+				{#snippet overlay()}
+					{#if showNotes && notesSession && notesState && notesPinnable}
+						<NotesStage session={notesSession} s={notesState} media={notesMedia} el={notesVideo ? detailVideo : detailImg} toolbarClass={notesVideo ? 'right-[3.25rem]' : 'right-4'} />
+					{/if}
+				{/snippet}
+			</MediaStage>
 		{:else}
 			<slot name="stageEmpty" />
 		{/if}
 	{/snippet}
 
+	{#snippet stageFooter()}
+		{#if notesVideo && notesSession && notesState && !liveStage}
+			<NotesTimeline session={notesSession} s={notesState} video={detailVideo} fps={currentFile?.fps ?? null} />
+		{/if}
+	{/snippet}
+
 	{#snippet columnContent()}
 		{#if activeGeneration}
+			{#if showNotes && notesSession && notesState}
+				<div class="md:flex md:h-full md:flex-col" data-notes-column>
+				{#if failure && !endedInPlace}
+					<div class="px-4 pt-4" data-notes-failure>
+						<GenerationFailureAlert notice={failure} />
+					</div>
+				{/if}
+				<div class="md:min-h-0 md:flex-1">
+				<NotesPanel
+					session={notesSession}
+					s={notesState}
+					thumbFor={notesThumb}
+					thumbBlur={notesThumbBlur}
+					stageUrl={currentFile && !detailBlur && !isVideoFile(currentFile) ? getImageUrl(currentFile) : null}
+					stageAspect={notesMedia ? notesMedia.w / notesMedia.h : 1}
+					onOpenGeneration={openLinkedGeneration}
+				/>
+				</div>
+				</div>
+			{:else}
 				<div class="pb-4">
 					{#if failure && !endedInPlace}
 						<div class="px-4 pb-4 pt-4">
@@ -1222,6 +1364,10 @@
 							{/if}
 						</DetailsSection>
 
+						{#if !paramsLoading && currentReferences.length > 0}
+							<ReferencesSection references={currentReferences} />
+						{/if}
+
 						{#each extraSections as section (section.id)}
 							<div data-extra-section={section.id}>
 								<DetailsSection id="x-{section.id}" title={section.title} icon={section.icon ?? 'plug'}>
@@ -1274,6 +1420,7 @@
 					</div>
 					<div class="mx-4 mt-4 empty:hidden"><ProvenanceLine itemType="generation" itemId={activeGenerationId} /></div>
 				</div>
+			{/if}
 		{/if}
 	{/snippet}
 </MediaDetailsShell>

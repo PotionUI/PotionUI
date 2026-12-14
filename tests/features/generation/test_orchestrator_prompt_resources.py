@@ -1,4 +1,4 @@
-from tests.fixtures.kits import inert_kit_expander
+from tests.fixtures.kits import inert_kit_expander, inert_pins
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -54,7 +54,7 @@ def orchestrator(backend):
         connection_hub=hub,
         settings=settings,
         output_processor=Mock(spec=OutputProcessor),
-        preset_template_loader=loader, kit_expander=inert_kit_expander(),
+        preset_template_loader=loader, kit_expander=inert_kit_expander(), backend_pins=inert_pins(),
     )
 
 

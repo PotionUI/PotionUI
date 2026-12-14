@@ -30,14 +30,21 @@ export interface ComputeStatusMessage {
 	row: ProvisionedCompute;
 }
 
+export interface ComputeRemovedMessage {
+	rowId: string;
+	backendId: string | null;
+}
+
 type PipeInstallCallback = (status: PipeInstallStatus) => void;
 type ComputeStatusCallback = (status: ComputeStatusMessage) => void;
+type ComputeRemovedCallback = (removed: ComputeRemovedMessage) => void;
 type IndexingStatusCallback = (status: IndexingStatus) => void;
 type ConnectedCallback = () => void;
 
 class AdminWebSocketService extends StatefulWebSocket {
 	private pipeInstallCallbacks: Set<PipeInstallCallback> = new Set();
 	private computeStatusCallbacks: Set<ComputeStatusCallback> = new Set();
+	private computeRemovedCallbacks: Set<ComputeRemovedCallback> = new Set();
 	private indexingStatusCallbacks: Set<IndexingStatusCallback> = new Set();
 	private connectedCallbacks: Set<ConnectedCallback> = new Set();
 
@@ -69,6 +76,15 @@ class AdminWebSocketService extends StatefulWebSocket {
 				this.computeStatusCallbacks.forEach((cb) => cb({ row: message.row as ProvisionedCompute }));
 				break;
 
+			case 'compute_removed':
+				this.computeRemovedCallbacks.forEach((cb) =>
+					cb({
+						rowId: message.row_id as string,
+						backendId: (message.backend_id as string | null) ?? null
+					})
+				);
+				break;
+
 			case 'indexing_status':
 				this.indexingStatusCallbacks.forEach((cb) => cb(message.status as IndexingStatus));
 				break;
@@ -86,6 +102,11 @@ class AdminWebSocketService extends StatefulWebSocket {
 	onComputeStatus(callback: ComputeStatusCallback): () => void {
 		this.computeStatusCallbacks.add(callback);
 		return () => this.computeStatusCallbacks.delete(callback);
+	}
+
+	onComputeRemoved(callback: ComputeRemovedCallback): () => void {
+		this.computeRemovedCallbacks.add(callback);
+		return () => this.computeRemovedCallbacks.delete(callback);
 	}
 
 	onIndexingStatus(callback: IndexingStatusCallback): () => void {

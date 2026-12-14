@@ -16,6 +16,7 @@
 	import { api } from '$lib/services/api/index';
 	import LibraryToolbar from './components/LibraryToolbar.svelte';
 	import LibraryTagsBar from './components/LibraryTagsBar.svelte';
+	import LibraryNotesSummary from './components/LibraryNotesSummary.svelte';
 	import LibrarySidebar from './components/LibrarySidebar.svelte';
 	import LibrarySelectionToolbar from './components/LibrarySelectionToolbar.svelte';
 	import LibraryGrid from './components/LibraryGrid.svelte';
@@ -321,7 +322,7 @@
 		</aside>
 	{/if}
 
-	<div class="flex flex-col flex-1 min-w-0 min-h-0 overflow-y-auto dot-grid bg-canvas" data-library-scroll>
+	<div class="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-y-auto dot-grid bg-canvas" data-library-scroll>
 		{#if kitsState.active}
 			{#if kitsState.kitId}
 				{#key kitsState.kitId}
@@ -346,6 +347,7 @@
 				onOpenDeleteByCriteria={() => (showDeleteByCriteriaModal = true)}
 			/>
 			<LibraryTagsBar />
+			<LibraryNotesSummary />
 		</div>
 
 		<LibrarySelectionToolbar

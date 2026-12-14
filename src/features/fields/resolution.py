@@ -137,6 +137,7 @@ class Resolution(BaseField):
     # custom entries lives client-side only (resolutionPicker.ts).
     MIN_DIMENSION = 64
     MAX_DIMENSION = 8192
+    AUTO_VALUE = "auto"
 
     def input(self, field_name: str, value: Any, validation_rules: Optional[Dict[str, Any]] = None) -> Any:
         """Process resolution field input - validate format/bounds and pass through as string"""
@@ -145,6 +146,9 @@ class Resolution(BaseField):
 
         # Keep as string for pipeline compatibility
         if isinstance(value, str):
+            if value == self.AUTO_VALUE:
+                return value
+
             # Validate format
             parts = value.split('x')
             if len(parts) != 2:

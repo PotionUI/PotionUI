@@ -154,6 +154,12 @@ The first three reads never write or spend. `cancel_generation` and `upload_medi
 write, so they are off by default for a user and a key until turned on, like every
 other tool that writes.
 
+## Telling an agent when a generation finishes
+
+An agent that starts a generation does not have to keep asking whether it is done. Two small programs in `scripts/agent/` listen for you: a waiter that exits when a generation finishes (an agent session started it in the background and wakes up), and a channel server that pushes a message into a running Claude Code session for every finished generation. Both use an API key with the `read` permission and see only your own generations; the messages carry the status and preset, never your prompt. The README next to the programs has the exact commands.
+
+The push program needs a switch in PotionUI: **Push to agent sessions** under API keys → Agent sessions → Push to agent sessions. It is off until you turn it on. An administrator can forbid push for the whole instance under Admin → Access → Agent sessions → Allow push to agent sessions; while forbidden, your switch cannot be turned on and a running channel server waits quietly, checking again every minute.
+
 ## More of PotionUI over MCP
 
 Besides generating, a client can reach the same areas the app and its HTTP API have. Every tool
@@ -164,6 +170,7 @@ does exactly what the matching HTTP route allows for the same account, and nothi
 | Elixirs | `list_elixirs`, `describe_elixir`, `run_elixir`, `get_elixir_run` | your own elixirs |
 | Sessions | `list_sessions` (also describes one session; start from it with `start_generation`'s `session_id`) | your own saved forms |
 | Notifications | `list_notifications`, `mark_notifications_read` | your own |
+| Review notes | `list_notes`, `get_note`, `reply_to_note`, `resolve_note`, `add_note` (see [Review notes](review-notes.md)) | your own |
 | Sharing | `list_inspirations`, `publish_inspiration` | the Inspirations feed |
 | Deletes | `delete_generation`, `delete_library_item` | your own, permanent |
 | Automation | `list_automations`, `run_automation`, `get_automation_status` | administrators only |

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from src.features.backends.routes import build_router
 from src.platform.security.current_user import get_current_active_user
 from src.platform.security.user import User, AccountType
+from tests.fixtures.kits import inert_pins
 
 
 def _user(account_type):
@@ -35,6 +36,7 @@ def _make_client(user, raise_server_exceptions=True):
         backend_registry=registry,
         model_lifecycle=Mock(),
         model_index_manager=Mock(),
+        backend_pins=inert_pins(),
     )
     app = FastAPI()
     app.include_router(build_router(container))

@@ -16,8 +16,14 @@
 		updateBackend,
 		deleteBackend as deleteBackendRequest,
 		setDefaultBackend,
-		testBackend
+		testBackend,
+		listProvisionedCompute,
+		getComputeSpend,
+	getComputeProviders
 	} from '$lib/services/admin-api';
+	import { createVisiblePoll } from '$lib/utils/visiblePoll';
+	import { costCell, shortGpuName, spendStrip, type SpendTotals } from './computeCost';
+	import ComputeSpendStrip from './ComputeSpendStrip.svelte';
 	import { toasts } from '$lib/stores/toast';
 	import { confirmDialog } from '$lib/stores/confirm';
 	import { adminWebSocket } from '$lib/services/adminWebsocket';
@@ -35,7 +41,7 @@
 	import LibraryFilterBar from '$lib/components/library/LibraryFilterBar.svelte';
 	import { PaneRow } from '$lib/components/pane';
 	import { adminSectionIcon } from '../adminSections';
-	import type { Backend, BackendHealth } from '$lib/services/admin-api';
+	import type { Backend, BackendHealth, ComputeProvider, ProvisionedCompute } from '$lib/services/admin-api';
 	import type { IndexingStatus } from '$lib/services/api/models';
 	import {
 		BACKENDS_SORT_OPTIONS,
@@ -63,10 +69,32 @@
 		isNativeLocalBackend
 	} from './backendIndexing';
 	import BackendInfrastructureSection from './BackendInfrastructureSection.svelte';
+	import {
+		computeRowActions,
+		confirmMessage,
+		confirmTitle,
+		statusVariant,
+		canClone,
+		canChangeBid,
+		cloneConfirmMessage,
+		CLONE_CONFIRM_TITLE,
+		RENT_NO_PROVIDERS_HINT,
+		type ComputeActionKind
+	} from './provisionedComputeView';
+	import { startCompute, stopCompute, terminateCompute, cloneCompute, changeBid } from './provisionedComputeActions';
+	import ChangeBidDialog from './ChangeBidDialog.svelte';
+	import RentComputeDialog from './RentComputeDialog.svelte';
 	import BackendModelsSection from './BackendModelsSection.svelte';
 	import CloudCatalogSection from './CloudCatalogSection.svelte';
 	import { backendDetailTabsFor, backendDetailTabHasFooter, isBackendDetailTab, type BackendDetailTabId } from './backendDetailTabs';
-	import { readAddBackendDriver, readBackendsUrlState, writeBackendsUrlState } from './backendsUrlState';
+	import {
+		readAddBackendDriver,
+		readBackendsSection,
+		readBackendsUrlState,
+		writeBackendsSection,
+		writeBackendsUrlState
+	} from './backendsUrlState';
+	import ModelPackagesPanel from './ModelPackagesPanel.svelte';
 	import { carrySharedBackendFields } from './backendFormDraft';
 	import { BACKENDS_LIBRARY_SECTIONS, type BackendLibrarySection } from './backends/backendsLibrarySections';
 
@@ -83,6 +111,19 @@
 
 	let backends = $state<Backend[]>([]);
 	let backendsHealth = $state<BackendHealth[]>([]);
+	let computeByBackend = $state<Record<string, ProvisionedCompute>>({});
+	let spendTotals = $state<SpendTotals | null>(null);
+	let clockNow = $state(Date.now());
+	const SPEND_POLL_MS = 60000;
+	const CLOCK_TICK_MS = 20000;
+	let computeBusyId = $state<string | null>(null);
+	let computePending = $state<{ kind: ComputeActionKind; row: ProvisionedCompute } | null>(null);
+	let cloneTarget = $state<ProvisionedCompute | null>(null);
+	let bidTarget = $state<ProvisionedCompute | null>(null);
+	let bidBusy = $state(false);
+	let cloneBusy = $state(false);
+	let rentProviders = $state<ComputeProvider[] | null>(null);
+	let showRentDialog = $state(false);
 	let engines = $state<EngineDescriptor[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
@@ -183,7 +224,15 @@
 		return value.length ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 	}
 
-	const section: BackendLibrarySection = 'all';
+	const section: BackendLibrarySection = $derived(readBackendsSection($page.url.searchParams));
+
+	function selectSection(next: BackendLibrarySection) {
+		void goto(writeBackendsSection($page.url, next), { keepFocus: true, noScroll: true });
+	}
+
+	$effect(() => {
+		if (section === 'packages') showRentDialog = false;
+	});
 
 	const creatableEngines = $derived(
 		engines
@@ -281,6 +330,163 @@
 		await loadBackendsHealth();
 	});
 
+	onMount(loadCompute);
+	onMount(loadRentProviders);
+
+	const spendPoll = createVisiblePoll(loadSpend, SPEND_POLL_MS);
+	const clockPoll = createVisiblePoll(() => {
+		clockNow = Date.now();
+	}, CLOCK_TICK_MS);
+	onMount(() => {
+		void loadSpend();
+		spendPoll.start();
+		clockPoll.start();
+	});
+	onDestroy(() => {
+		spendPoll.stop();
+		clockPoll.stop();
+	});
+
+	async function loadSpend() {
+		try {
+			const response = await getComputeSpend();
+			if (response.success && response.data) spendTotals = response.data;
+		} catch (e: unknown) {
+			logger.warn('Failed to load compute spend:', getErrorMessage(e));
+		}
+	}
+
+	function providerLabelFor(providerId: string): string {
+		return rentProviders?.find((provider) => provider.provider_id === providerId)?.label ?? providerId;
+	}
+
+	function computeSubtitle(compute: ProvisionedCompute): string {
+		const gpu = shortGpuName(compute.gpu_type_id);
+		const provider = providerLabelFor(compute.provider_id);
+		return gpu ? `${gpu} · ${provider}` : provider;
+	}
+
+	let strip = $derived(spendStrip(Object.values(computeByBackend), spendTotals));
+
+	async function loadRentProviders() {
+		try {
+			const response = await getComputeProviders();
+			rentProviders = response.success ? (response.data?.providers ?? []) : [];
+		} catch (e: unknown) {
+			rentProviders = [];
+			logger.warn('Failed to load compute providers:', getErrorMessage(e));
+		}
+	}
+
+	let rentTooltip = $derived(
+		rentProviders === null
+			? 'Checking compute providers…'
+			: rentProviders.length === 0
+				? RENT_NO_PROVIDERS_HINT
+				: 'Rent a GPU and add it as a backend'
+	);
+
+	function refreshAfterRent() {
+		loadBackends();
+		loadBackendsHealth();
+	}
+
+	function handleRented(row: ProvisionedCompute) {
+		setCompute(row);
+		showRentDialog = false;
+		refreshAfterRent();
+	}
+
+	async function confirmClone() {
+		const target = cloneTarget;
+		if (!target) return;
+		cloneBusy = true;
+		try {
+			const created = await cloneCompute(target);
+			if (created) {
+				setCompute(created);
+				refreshAfterRent();
+			}
+		} finally {
+			cloneBusy = false;
+			cloneTarget = null;
+		}
+	}
+
+	async function confirmBid(price: number) {
+		const target = bidTarget;
+		if (!target) return;
+		bidBusy = true;
+		try {
+			const updated = await changeBid(target, price);
+			if (updated) {
+				setCompute(updated);
+				bidTarget = null;
+			}
+		} finally {
+			bidBusy = false;
+		}
+	}
+
+	async function loadCompute() {
+		try {
+			const response = await listProvisionedCompute();
+			if (!response.success) return;
+			const next: Record<string, ProvisionedCompute> = {};
+			for (const item of response.data?.items ?? []) {
+				if (item.backend_id) next[item.backend_id] = item;
+			}
+			computeByBackend = next;
+		} catch (e: unknown) {
+			logger.warn('Failed to load provisioned compute:', getErrorMessage(e));
+		}
+	}
+
+	function setCompute(row: ProvisionedCompute) {
+		if (row.backend_id) computeByBackend = { ...computeByBackend, [row.backend_id]: row };
+	}
+
+	function dropCompute(row: ProvisionedCompute) {
+		if (!row.backend_id) return;
+		computeByBackend = Object.fromEntries(
+			Object.entries(computeByBackend).filter(([id]) => id !== row.backend_id)
+		);
+	}
+
+	async function startRowCompute(row: ProvisionedCompute) {
+		computeBusyId = row.id;
+		try {
+			const updated = await startCompute(row);
+			if (updated) setCompute(updated);
+		} finally {
+			computeBusyId = null;
+		}
+	}
+
+	async function confirmComputeAction() {
+		const pending = computePending;
+		if (!pending) return;
+		computeBusyId = pending.row.id;
+		try {
+			if (pending.kind === 'stop') {
+				const updated = await stopCompute(pending.row);
+				if (updated) {
+					setCompute(updated);
+					loadBackends();
+					loadBackendsHealth();
+				}
+			} else if (await terminateCompute(pending.row)) {
+				removedComputeIds.add(pending.row.id);
+				dropCompute(pending.row);
+				loadBackends();
+				loadBackendsHealth();
+			}
+		} finally {
+			computeBusyId = null;
+			computePending = null;
+		}
+	}
+
 	async function restoreFromUrl() {
 		const addDriver = readAddBackendDriver($page.url.searchParams);
 		if (addDriver && creatableEngines.some((e) => e.driver === addDriver)) {
@@ -297,11 +503,26 @@
 		}
 	}
 
-	const unsubscribeComputeStatus = adminWebSocket.onComputeStatus(() => {
+	const removedComputeIds = new Set<string>();
+	const unsubscribeComputeStatus = adminWebSocket.onComputeStatus(({ row }) => {
+		if (row.backend_id && !removedComputeIds.has(row.id)) computeByBackend = { ...computeByBackend, [row.backend_id]: row };
 		loadBackends();
 		loadBackendsHealth();
 	});
 	onDestroy(unsubscribeComputeStatus);
+
+	const unsubscribeComputeRemoved = adminWebSocket.onComputeRemoved(({ rowId, backendId }) => {
+		removedComputeIds.add(rowId);
+		if (backendId && computeByBackend[backendId]?.id === rowId) {
+			computeByBackend = Object.fromEntries(
+				Object.entries(computeByBackend).filter(([id]) => id !== backendId)
+			);
+		}
+		loadBackends();
+		loadBackendsHealth();
+		void loadSpend();
+	});
+	onDestroy(unsubscribeComputeRemoved);
 
 	async function loadEngines() {
 		try {
@@ -402,6 +623,7 @@
 	}
 
 	async function handleInfrastructureTerminated() {
+		loadCompute();
 		await loadBackends();
 		await loadBackendsHealth();
 		if (selectedBackendId) {
@@ -670,13 +892,15 @@
 	}
 
 	const columns: DataTableColumn<Backend>[] = $derived.by(() => [
-		{ key: 'name', label: 'Name', width: 'minmax(160px,2fr)', cell: nameCell },
-		{ key: 'engine', label: 'Engine', width: '110px', accessor: (b) => formatEngineName(b.engine) },
-		{ key: 'driver', label: 'Driver', width: '160px', accessor: (b) => formatDriverLabel(b.driver) },
-		{ key: 'hostPort', label: 'Host:port', width: '150px', mono: true, priority: 1, accessor: hostPortLabel },
-		{ key: 'health', label: 'Health', width: '110px', cell: healthCell },
-		{ key: 'enabled', label: 'Enabled', width: '100px', priority: 1, cell: enabledCell },
-		{ key: 'actions', label: '', width: '112px', align: 'right', cell: rowActions }
+		{ key: 'name', label: 'Name', width: 'minmax(104px,2fr)', cell: nameCell },
+		{ key: 'engine', label: 'Engine', width: '76px', accessor: (b) => formatEngineName(b.engine) },
+		{ key: 'driver', label: 'Driver', width: '120px', accessor: (b) => formatDriverLabel(b.driver) },
+		{ key: 'hostPort', label: 'Host:port', width: '64px', mono: true, priority: 1, accessor: hostPortLabel },
+		{ key: 'health', label: 'Health', width: '70px', cell: healthCell },
+		{ key: 'enabled', label: 'Enabled', width: '70px', priority: 1, cell: enabledCell },
+		{ key: 'compute', label: 'Compute', width: 'minmax(120px,1.4fr)', priority: 1, cell: computeCell },
+		{ key: 'cost', label: 'Cost', width: 'minmax(84px,1fr)', priority: 1, cell: costCellView },
+		{ key: 'actions', label: '', width: '124px', align: 'right', cell: rowActions }
 	]);
 </script>
 
@@ -713,19 +937,69 @@
 	<StatusCell tone={backend.enabled ? 'success' : 'muted'} label={backend.enabled ? 'Enabled' : 'Disabled'} />
 {/snippet}
 
+{#snippet computeCell(backend: Backend)}
+	{@const compute = computeByBackend[backend.id]}
+	{#if compute}
+		<div class="min-w-0">
+			<Badge variant={statusVariant(compute.status)} size="sm" dot class="uppercase">{compute.status}</Badge>
+			<div class="mt-1 truncate text-xs text-fg-subtle">{computeSubtitle(compute)}</div>
+		</div>
+	{:else}
+		<span class="text-fg-subtle">—</span>
+	{/if}
+{/snippet}
+
+{#snippet costCellView(backend: Backend)}
+	{@const compute = computeByBackend[backend.id]}
+	{@const cell = compute ? costCell(compute, clockNow) : null}
+	{#if cell && (cell.primary || cell.secondary)}
+		<div class="min-w-0">
+			<div class="truncate font-mono text-sm font-semibold tabular-nums text-fg">{cell.primary ?? '—'}</div>
+			{#if cell.secondary}
+				<div class="mt-1 truncate text-xs text-fg-subtle">{cell.secondary}</div>
+			{/if}
+		</div>
+	{:else}
+		<span class="text-fg-subtle">—</span>
+	{/if}
+{/snippet}
+
 {#snippet rowCard(backend: Backend)}
 	<div class="truncate text-sm font-semibold text-fg">{backend.name}</div>
 	<div class="mt-1 flex items-center gap-2">
 		<StatusCell tone={healthStatusCellTone(healthStatusFor(backend))} label={healthLabelFor(backend)} />
 		<span class="font-mono text-2xs text-fg-subtle">{formatEngineName(backend.engine)}</span>
 	</div>
+	{@const compute = computeByBackend[backend.id]}
+	{#if compute}
+		{@const cell = costCell(compute, clockNow)}
+		<div class="mt-2 flex items-center gap-2 min-w-0">
+			<Badge variant={statusVariant(compute.status)} size="sm" dot class="uppercase">{compute.status}</Badge>
+			<span class="truncate text-xs text-fg-subtle">{computeSubtitle(compute)}</span>
+		</div>
+		{#if cell.primary || cell.secondary}
+			<div class="mt-1 flex items-center gap-2 min-w-0">
+				<span class="font-mono text-sm font-semibold tabular-nums text-fg">{cell.primary ?? '—'}</span>
+				{#if cell.secondary}<span class="truncate text-xs text-fg-subtle">{cell.secondary}</span>{/if}
+			</div>
+		{/if}
+	{/if}
 	<div class="mt-2">
 		{@render rowActions(backend)}
 	</div>
 {/snippet}
 
 {#snippet rowActions(backend: Backend)}
+	{@const compute = computeByBackend[backend.id]}
 	<BackendRowActions
+		compute={compute
+			? { ...computeRowActions(compute.status), busy: computeBusyId === compute.id, canClone: canClone(compute), canChangeBid: canChangeBid(compute) }
+			: null}
+		onComputeStart={() => compute && startRowCompute(compute)}
+		onComputeStop={() => compute && (computePending = { kind: 'stop', row: compute })}
+		onComputeClone={() => compute && (cloneTarget = compute)}
+		onComputeChangeBid={() => compute && (bidTarget = compute)}
+		onComputeTerminate={() => compute && (computePending = { kind: 'terminate', row: compute })}
 		size="sm"
 		testing={testCalls[backend.id] === true}
 		indexing={indexBusyFor(backend)}
@@ -736,13 +1010,16 @@
 	/>
 {/snippet}
 
+{#if section === 'packages'}
+	<ModelPackagesPanel sections={BACKENDS_LIBRARY_SECTIONS} {section} onSelectSection={selectSection} />
+{:else}
 <LibraryShell
 	title="Backends"
 	persistKey="admin-backends-library"
 	heightClass="h-full"
 	sections={BACKENDS_LIBRARY_SECTIONS}
 	{section}
-	onSelectSection={() => {}}
+	onSelectSection={selectSection}
 	sectionCounts={{ all: backends.length }}
 	count={filteredBackends.length}
 	{detailOpen}
@@ -783,6 +1060,17 @@
 	{/snippet}
 
 	{#snippet primary()}
+		<Tooltip text={rentTooltip}>
+			<Button
+				variant="secondary"
+				size="sm"
+				icon="cpu"
+				disabled={!rentProviders || rentProviders.length === 0}
+				onclick={() => (showRentDialog = true)}
+			>
+				Rent GPU
+			</Button>
+		</Tooltip>
 		<Button variant="primary" size="sm" icon="plus" onclick={openCreateModal}>Add backend</Button>
 	{/snippet}
 
@@ -996,6 +1284,7 @@
 											}}
 											onProvisioned={handleInfrastructureProvisioned}
 											onTerminated={handleInfrastructureTerminated}
+											onCloned={refreshAfterRent}
 											onEnableBackend={() => activeBackend && toggleEnabled(activeBackend)}
 										/>
 									{/key}
@@ -1107,6 +1396,10 @@
 				</Alert>
 			{/if}
 
+			{#if strip}
+				<ComputeSpendStrip {strip} />
+			{/if}
+
 			<DataTable
 				{columns}
 				rows={filteredBackends}
@@ -1139,6 +1432,7 @@
 		</div>
 	{/if}
 </LibraryShell>
+{/if}
 
 <ConfirmDialog
 	isOpen={showModal}
@@ -1175,4 +1469,33 @@
 	variant="danger"
 	on:confirm={deleteBackend}
 	on:cancel={closeDeleteModal}
+/>
+
+{#if showRentDialog}
+	<RentComputeDialog onRented={handleRented} onCancel={() => (showRentDialog = false)} />
+{/if}
+
+{#if bidTarget}
+	<ChangeBidDialog row={bidTarget} busy={bidBusy} onConfirm={confirmBid} onCancel={() => (bidTarget = null)} />
+{/if}
+
+<ConfirmModal
+	isOpen={cloneTarget !== null}
+	title={CLONE_CONFIRM_TITLE}
+	message={cloneTarget ? cloneConfirmMessage(cloneTarget) : ''}
+	confirmLabel="Rent another"
+	variant="warning"
+	busy={cloneBusy}
+	on:confirm={confirmClone}
+	on:cancel={() => (cloneTarget = null)}
+/>
+
+<ConfirmModal
+	isOpen={computePending !== null}
+	title={computePending ? confirmTitle(computePending.kind) : ''}
+	message={computePending ? confirmMessage(computePending.kind, computePending.row) : ''}
+	variant={computePending?.kind === 'terminate' ? 'danger' : 'warning'}
+	busy={computeBusyId !== null}
+	on:confirm={confirmComputeAction}
+	on:cancel={() => (computePending = null)}
 />

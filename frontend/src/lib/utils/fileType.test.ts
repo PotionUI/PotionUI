@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeFileType, isFileType, isImageFileType, isVideoFileType, isAudioFileType, isMeshFileType } from './fileType';
+import {
+	normalizeFileType,
+	isFileType,
+	isImageFileType,
+	isVideoFileType,
+	isAudioFileType,
+	isMeshFileType,
+	isVectorFileType
+} from './fileType';
 
 describe('normalizeFileType', () => {
 	it('lowercases a DB-row-shaped UPPERCASE value', () => {
@@ -55,5 +63,18 @@ describe('isFileType', () => {
 	it('is the shared primitive every isXFileType helper is built on', () => {
 		expect(isFileType('MESH', 'mesh')).toBe(true);
 		expect(isFileType('mesh', 'image')).toBe(false);
+	});
+});
+
+describe('isVectorFileType', () => {
+	it('matches both the WebSocket and the history casing', () => {
+		expect(isVectorFileType('vector')).toBe(true);
+		expect(isVectorFileType('VECTOR')).toBe(true);
+	});
+
+	it('is never an image', () => {
+		expect(isImageFileType('VECTOR')).toBe(false);
+		expect(isVectorFileType('image')).toBe(false);
+		expect(isVectorFileType(undefined)).toBe(false);
 	});
 });

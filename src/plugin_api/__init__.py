@@ -113,12 +113,16 @@ from src.plugin_api.cloud import (
 from src.plugin_api.compute import (
     COMPUTE_HOOKS,
     ComputeFieldDescriptorV1,
+    ComputeFieldBadgeV1,
     ComputeFieldOptionV1,
     ComputeProvisioner,
     ComputeProvisionerError,
     ComputeStatus,
     ProvisionRequest,
     ProvisionResult,
+    WorkerTls,
+    generate_worker_tls,
+    worker_ssl_context,
 )
 
 # Contributing a pipe, and the outputs it emits while it runs.
@@ -146,6 +150,7 @@ from src.plugin_api.pipes import (
     SerializeContext,
     TextArtifactAction,
     TextGenerationOutput,
+    VectorGenerationOutput,
     VideoGenerationOutput,
     output_type_registry,
 )
@@ -225,6 +230,7 @@ from src.plugin_api.media import (
     VideoTranscodeError,
     convert_image_to_base64,
     copy_media_file,
+    delete_user_media,
     extract_frame,
     find_ffmpeg,
     media_local_path,
@@ -463,12 +469,16 @@ __all__ = [
     # Compute provisioning
     "COMPUTE_HOOKS",
     "ComputeFieldDescriptorV1",
+    "ComputeFieldBadgeV1",
     "ComputeFieldOptionV1",
     "ComputeProvisioner",
     "ComputeProvisionerError",
     "ComputeStatus",
     "ProvisionRequest",
     "ProvisionResult",
+    "WorkerTls",
+    "generate_worker_tls",
+    "worker_ssl_context",
     # Pipes
     "AudioGenerationOutput",
     "BasePipe",
@@ -493,6 +503,7 @@ __all__ = [
     "ModelFileGenerationOutput",
     "TextArtifactAction",
     "TextGenerationOutput",
+    "VectorGenerationOutput",
     "VideoGenerationOutput",
     "output_type_registry",
     # Native engine generation
@@ -569,6 +580,7 @@ __all__ = [
     "VideoProbe",
     "VideoTranscodeError",
     "copy_media_file",
+    "delete_user_media",
     "extract_frame",
     "find_ffmpeg",
     "media_local_path",

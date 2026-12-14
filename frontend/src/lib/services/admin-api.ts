@@ -1599,10 +1599,36 @@ export interface ComputeProvider {
 }
 
 /** One choice in a `select`-typed `ComputeField`. */
+export type ComputeBadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'signal';
+
+export interface ComputeFieldBadge {
+	label: string;
+	tone: ComputeBadgeTone;
+}
+
+export type ComputeColumnKind = 'text' | 'gb' | 'money_hr' | 'stock' | 'chips' | 'percent' | 'rate';
+
+export type ComputeCellValue = string | number | boolean | string[] | null;
+
+export interface ComputeFieldColumn {
+	key: string;
+	label: string;
+	kind: ComputeColumnKind;
+}
+
+export interface ComputeFieldGroup {
+	key: string;
+	label: string;
+	detail: string | null;
+}
+
 export interface ComputeFieldOption {
 	value: string;
 	label: string;
 	detail: string | null;
+	badges?: ComputeFieldBadge[];
+	cells?: Record<string, ComputeCellValue>;
+	group?: string;
 }
 
 /** One field a provider declares for its own `provision()` inputs — the
@@ -1611,7 +1637,7 @@ export interface ComputeFieldOption {
 export interface ComputeField {
 	key: string;
 	label: string;
-	type: 'text' | 'number' | 'select';
+	type: 'text' | 'number' | 'select' | 'boolean';
 	required: boolean;
 	default: string | number | boolean | null;
 	help_text: string | null;
@@ -1620,6 +1646,13 @@ export interface ComputeField {
 	 * (e.g. `gpu_type_id` depends on `data_center_id`) — re-POST `fields`
 	 * with the current `values` whenever one of these changes. */
 	depends_on: string[];
+	visible_when?: { key: string; equals: unknown } | null;
+	min?: number | null;
+	unit?: string | null;
+	display?: 'offers';
+	columns?: ComputeFieldColumn[];
+	groups?: ComputeFieldGroup[];
+	group?: 'mode' | 'filter' | 'storage' | 'advanced' | 'summary';
 }
 
 /** One entry in a `ProvisionedCompute` row's bring-up timeline (newest last, max 50). */
@@ -1628,6 +1661,25 @@ export interface ProvisionProgressEntry {
 	message: string;
 	percent: number | null;
 	at: string;
+}
+
+export interface ComputeFileProgress {
+	name: string;
+	state: 'pending' | 'active' | 'done' | 'failed';
+	downloaded_bytes: number;
+	total_bytes: number | null;
+	speed_bytes_per_sec: number | null;
+}
+
+export interface ComputePackageProgress {
+	total: number;
+	finished: number;
+	failed: number;
+	downloaded_bytes: number;
+	total_bytes: number | null;
+	speed_bytes_per_sec: number | null;
+	complete: boolean;
+	files: ComputeFileProgress[];
 }
 
 export interface ProvisionedCompute {
@@ -1647,8 +1699,21 @@ export interface ProvisionedCompute {
 	status_checked_at: string | null;
 	/** Bring-up timeline, newest last, max 50. */
 	progress: ProvisionProgressEntry[];
+	package_ids?: string[];
 	created_at: string | null;
 	updated_at: string | null;
+	rental_type?: string | null;
+	bid_price?: number | null;
+	price_per_hour?: number | null;
+	stopped_price_per_hour?: number | null;
+	billing_rate?: number | null;
+	started_at?: string | null;
+	billed_since?: string | null;
+	accrued_cost?: number | null;
+	idle_stop_minutes?: number | null;
+	idle_since?: string | null;
+	idle_stop_at?: string | null;
+	package_progress?: ComputePackageProgress | null;
 }
 
 export interface ProvisionComputeRequest {
@@ -1660,6 +1725,8 @@ export interface ProvisionComputeRequest {
 	/** Defaults server-side to the target backend's own name. */
 	name?: string;
 	values: Record<string, unknown>;
+	package_ids?: string[];
+	idle_stop_minutes?: number;
 }
 
 export async function getComputeProviders(): Promise<APIResponse<{ providers: ComputeProvider[] }>> {
@@ -1679,6 +1746,31 @@ export async function getProviderFields(
 	return response.data;
 }
 
+export interface ComputeConnectionTest {
+	ok: boolean;
+	summary: string;
+}
+
+export async function testProviderConnection(providerId: string): Promise<APIResponse<ComputeConnectionTest>> {
+	const response = await api.getClient().post(`/api/admin/provisioning/providers/${providerId}/test-connection`);
+	return response.data;
+}
+
+export async function getProviderSettingOptions(
+	providerId: string,
+	settingName: string
+): Promise<APIResponse<{ options: ComputeFieldOption[] }>> {
+	const response = await api
+		.getClient()
+		.get(`/api/admin/provisioning/providers/${providerId}/settings/${encodeURIComponent(settingName)}/options`);
+	return response.data;
+}
+
+export async function listProvisionedCompute(): Promise<APIResponse<{ items: ProvisionedCompute[] }>> {
+	const response = await api.getClient().get('/api/admin/provisioning');
+	return response.data;
+}
+
 /** 200 with the linked row, or a real 404 (no provisioned infrastructure for this backend) — callers
  * distinguish "not provisioned" from an error by catching the 404, not by `response.success`. */
 export async function getProvisionedComputeByBackend(backendId: string): Promise<APIResponse<ProvisionedCompute>> {
@@ -1690,6 +1782,102 @@ export async function provisionCompute(
 	request: ProvisionComputeRequest
 ): Promise<APIResponse<ProvisionedCompute>> {
 	const response = await api.getClient().post('/api/admin/provisioning', request);
+	return response.data;
+}
+
+export interface RentComputeRequest {
+	provider_id: string;
+	name?: string;
+	values: Record<string, unknown>;
+	package_ids?: string[];
+	idle_stop_minutes?: number;
+}
+
+export async function rentCompute(request: RentComputeRequest): Promise<APIResponse<ProvisionedCompute>> {
+	const response = await api.getClient().post('/api/admin/provisioning/rent', request);
+	return response.data;
+}
+
+export type ModelPackageItem =
+	| { kind: 'mode'; preset_id: string; modes: string[] }
+	| { kind: 'model'; model_id: string; url?: string }
+	| { kind: 'link'; url: string; model_type: string; filename?: string; sha256?: string };
+
+export interface PackageSizeTotals {
+	size_bytes: number | null;
+	files: number;
+	complete: boolean;
+}
+
+export interface PackageItemSize extends PackageSizeTotals {
+	by_gpu: Record<string, number | null>;
+}
+
+export interface PackageSizes extends PackageSizeTotals {
+	by_gpu: Record<string, PackageSizeTotals>;
+	item_sizes: PackageItemSize[];
+}
+
+export interface PackageRental {
+	id: string;
+	backend_id: string | null;
+	profile_name: string;
+	status: string;
+}
+
+export interface PackageSummary extends PackageSizes {
+	used_by: PackageRental[];
+}
+
+export interface ModelPackage extends Partial<PackageSizes> {
+	id: string;
+	name: string;
+	description: string;
+	items: ModelPackageItem[];
+	created_at: string | null;
+	updated_at: string | null;
+}
+
+export interface ModelPackageInput {
+	name: string;
+	description?: string;
+	items: ModelPackageItem[];
+}
+
+function unwrapEnvelope<T>(body: unknown): T {
+	const record = body as { success?: boolean; data?: unknown };
+	return (record && record.success !== undefined && record.data !== undefined ? record.data : body) as T;
+}
+
+export async function listModelPackages(): Promise<ModelPackage[]> {
+	const response = await api.getClient().get('/api/admin/model-packages');
+	return unwrapEnvelope<{ packages: ModelPackage[] }>(response.data).packages ?? [];
+}
+
+export async function createModelPackage(input: ModelPackageInput): Promise<ModelPackage> {
+	const response = await api.getClient().post('/api/admin/model-packages', input);
+	return unwrapEnvelope<ModelPackage>(response.data);
+}
+
+export async function updateModelPackage(packageId: string, input: ModelPackageInput): Promise<ModelPackage> {
+	const response = await api.getClient().put(`/api/admin/model-packages/${encodeURIComponent(packageId)}`, input);
+	return unwrapEnvelope<ModelPackage>(response.data);
+}
+
+export async function getModelPackageSummary(packageId: string): Promise<PackageSummary> {
+	const response = await api.getClient().get(`/api/admin/model-packages/${encodeURIComponent(packageId)}/summary`);
+	return unwrapEnvelope<PackageSummary>(response.data);
+}
+
+export async function deleteModelPackage(packageId: string): Promise<void> {
+	await api.getClient().delete(`/api/admin/model-packages/${encodeURIComponent(packageId)}`);
+}
+
+export async function cloneProvisionedCompute(
+	rowId: string,
+	name?: string
+): Promise<APIResponse<ProvisionedCompute>> {
+	const response = await api.getClient().post(`/api/admin/provisioning/${rowId}/clone`, name ? { name } : {});
 	return response.data;
 }
 
@@ -1709,6 +1897,35 @@ export async function stopProvisionedCompute(rowId: string): Promise<APIResponse
  * startable (running, still being brought up, missing) is a real 409. */
 export async function startProvisionedCompute(rowId: string): Promise<APIResponse<ProvisionedCompute>> {
 	const response = await api.getClient().post(`/api/admin/provisioning/${rowId}/start`);
+	return response.data;
+}
+
+export async function changeProvisionedComputeBid(
+	rowId: string,
+	price: number
+): Promise<APIResponse<ProvisionedCompute>> {
+	const response = await api.getClient().post(`/api/admin/provisioning/${rowId}/bid`, { price });
+	return response.data;
+}
+
+export interface ComputeSpendTotals {
+	today: number;
+	month: number;
+	currency: string;
+}
+
+export async function getComputeSpend(): Promise<APIResponse<ComputeSpendTotals>> {
+	const response = await api.getClient().get('/api/admin/provisioning/spend');
+	return response.data;
+}
+
+export async function setComputeIdleStop(
+	rowId: string,
+	minutes: number | null
+): Promise<APIResponse<ProvisionedCompute>> {
+	const response = await api
+		.getClient()
+		.put(`/api/admin/provisioning/${rowId}/idle-stop`, { idle_stop_minutes: minutes });
 	return response.data;
 }
 

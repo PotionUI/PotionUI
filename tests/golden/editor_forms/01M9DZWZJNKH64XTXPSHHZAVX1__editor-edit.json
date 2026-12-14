@@ -1,0 +1,49 @@
+{
+  "editor_mode": "edit",
+  "from": "edit",
+  "preset_id": "01M9DZWZJNKH64XTXPSHHZAVX1",
+  "preset_name": "Ideogram 4.6",
+  "shown": [
+    {
+      "label": "Seed",
+      "name": "seed",
+      "type": "seed"
+    },
+    {
+      "label": "Quantity",
+      "name": "quantity",
+      "type": "stepper"
+    },
+    {
+      "label": "Ideogram 4.6 DiT",
+      "name": "diffusion_model",
+      "type": "model"
+    },
+    {
+      "label": "Text Encoder (Qwen3-VL-8B)",
+      "name": "text_encoder",
+      "type": "model"
+    },
+    {
+      "label": "VAE",
+      "name": "vae",
+      "type": "model"
+    },
+    {
+      "label": "LoRAs",
+      "name": "loras",
+      "type": "lora_picker"
+    },
+    {
+      "label": "Live preview",
+      "name": "preview",
+      "type": "checkbox"
+    },
+    {
+      "label": "Keep unchanged pixels",
+      "name": "snapback",
+      "type": "checkbox"
+    }
+  ],
+  "task": "edit_region"
+}

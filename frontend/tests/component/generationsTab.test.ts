@@ -6,6 +6,7 @@ vi.mock('$lib/services/admin-api', async (importOriginal) => {
 	return {
 		...actual,
 		getAdminGenerationQueue: vi.fn(async () => ({ success: true, data: { running: [], pending: [] } })),
+		getBackends: vi.fn(async () => ({ success: true, data: [{ id: 'b1', name: 'Local GPU' }] })),
 		getUsers: vi.fn(async () => ({ success: true, data: [{ id: 'user-1', username: 'alice' }] })),
 		getAdminGenerations: vi.fn(async () => ({
 			success: true,
@@ -25,10 +26,30 @@ vi.mock('$lib/services/admin-api', async (importOriginal) => {
 						user_id: 'user-1',
 						has_run_report: true,
 						preset_name: 'SDXL',
-						mode: 'txt2img'
+						mode: 'txt2img',
+						backend_id: 'b1',
+						pinned_backend_id: 'b1'
+					},
+					{
+						id: 'gen-2',
+						form_data: {},
+						status: 'completed',
+						progress: 1,
+						created_at: '2026-08-14T00:00:00Z',
+						completed_at: '2026-08-14T00:00:05Z',
+						updated_at: '2026-08-14T00:00:05Z',
+						files: [],
+						rating: 0,
+						is_favorite: false,
+						user_id: 'user-1',
+						has_run_report: true,
+						preset_name: 'Flux',
+						mode: 'txt2img',
+						backend_id: 'deleted-backend',
+						pinned_backend_id: null
 					}
 				],
-				total: 1
+				total: 2
 			}
 		}))
 	};
@@ -75,6 +96,18 @@ describe('GenerationsTab', () => {
 		expect(text).toContain('alice');
 		expect(text).toContain('Text to Image');
 		expect(text).not.toContain('txt2img');
+	});
+
+	it('shows the backend name, a removed fallback and the pinned badge', async () => {
+		target = document.createElement('div');
+		document.body.appendChild(target);
+		component = mount(GenerationsTab, { target });
+		await settle();
+
+		const text = target.textContent ?? '';
+		expect(text).toContain('Local GPU');
+		expect(text).toContain('Removed backend');
+		expect(text.match(/Pinned/g)?.length).toBe(1);
 	});
 
 	it('fetches the paged list for a history section', async () => {

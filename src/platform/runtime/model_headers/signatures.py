@@ -25,11 +25,29 @@ SEEDVR2_SIG2 = "blocks.0.ada.vid.attn_shift"
 MINIMAX_H3_SIG = "video_patch_proj.weight"
 MINIMAX_H3_SIG2 = "audio_patch_proj.weight"
 MINIMAX_H3_IMAGE_SIG2 = "condition_proj.weight"
+IDEOGRAM4_SIG = "embed_image_indicator.weight"
+IDEOGRAM4_SIG2 = "llm_cond_proj.weight"
+IDEOGRAM46_SIG = "ref_latent_proj.weight"
 MINIMAX_MUSIC3_SIG = "cond_layer_logits"
 MINIMAX_MUSIC3_SIG2 = "latent_conditioners.0.weight"
 MINIMAX_MUSIC3_SIG3 = "diffusion_transformer.transformer.layers.0.self_attn.to_qkv.weight"
 YUE2_SIG = "vae2llm.weight"
 YUE2_SIG2 = "model.layers.0.nar_self_attn.q_proj.weight"
+DEEPSEEK_OCR_SIG = "model.sam_model.patch_embed.proj.weight"
+DEEPSEEK_OCR_SIG2 = "model.projector.layers.weight"
+DEEPSEEK_OCR_SIGNATURE_KEYS = (
+    DEEPSEEK_OCR_SIG,
+    "model.vision_model.embeddings.class_embedding",
+    DEEPSEEK_OCR_SIG2,
+    "model.view_seperator",
+    "model.embed_tokens.weight",
+)
+
+
+def is_deepseek_ocr_signature(keys: Collection[str]) -> bool:
+    return all(key in keys for key in DEEPSEEK_OCR_SIGNATURE_KEYS)
+
+
 TRELLIS2_STRUCTURE_PREFIX = "model.structure_model."
 TRELLIS2_SHAPE_PREFIX = "model.img2shape."
 TRELLIS2_SHAPE_512_PREFIX = "model.img2shape_512."
@@ -69,6 +87,7 @@ TRANSFORMER_EXTRACTABLE_FAMILIES = frozenset(
         "seedvr2",
         "minimax_h3",
         "minimax_h3_image",
+        "ideogram4",
     }
 )
 BNB_QUANT_SUFFIXES = (".absmax", ".quant_map")
@@ -164,6 +183,9 @@ def family_from_keys(keys: Collection[str], shape_of: ShapeOf) -> FamilyMatch | 
     if MOSS_IMAGE_SIG in keys and MOSS_IMAGE_SIG2 in keys:
         return FamilyMatch("moss_image")
 
+    if IDEOGRAM4_SIG in keys and IDEOGRAM4_SIG2 in keys:
+        return FamilyMatch("ideogram4", "ideogram46" if IDEOGRAM46_SIG in keys else "ideogram4")
+
     if QWEN_IMAGE21_SIG in keys and QWEN_IMAGE21_SIG2 in keys:
         return FamilyMatch("qwen_image21")
 
@@ -197,6 +219,9 @@ def family_from_keys(keys: Collection[str], shape_of: ShapeOf) -> FamilyMatch | 
 
     if YUE2_SIG in keys and YUE2_SIG2 in keys:
         return FamilyMatch("yue2")
+
+    if is_deepseek_ocr_signature(keys):
+        return FamilyMatch("deepseek_ocr")
 
     if FLUX_SIG not in keys or "img_in.weight" not in keys:
         return None

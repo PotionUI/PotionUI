@@ -36,6 +36,7 @@ UNET_FAMILY_KEEP: dict[str, tuple[str, ...]] = {
     "flux": DIT_IO_KEEP,
     "flux3": DIT_IO_KEEP,
     "krea2": DIT_IO_KEEP,
+    "ideogram4": DIT_IO_KEEP + (r"^input_proj\.", r"^llm_cond_proj\.", r"^ref_latent_proj\.", r"^reference_latent_indicator\."),
     "moss_image": DIT_IO_KEEP + (r"^final_linear",),
     "anima": DIT_IO_KEEP + (r"^llm_adapter\.",),
     "qwen_image": DIT_IO_KEEP + (r"^time_text_embed", r"^norm_out"),

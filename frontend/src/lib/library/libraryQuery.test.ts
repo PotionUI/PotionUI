@@ -94,3 +94,15 @@ describe('clampLibraryPage', () => {
 		expect(clampLibraryPage(4, 0, 24)).toBe(1);
 	});
 });
+
+describe('open notes filter', () => {
+	it('sends has_open_notes only when on', () => {
+		expect(buildLibraryQuery(filters({ hasOpenNotes: true }), 1, 24).has_open_notes).toBe(true);
+		expect(buildLibraryQuery(filters({ hasOpenNotes: false }), 1, 24)).not.toHaveProperty('has_open_notes');
+	});
+
+	it('counts as an active filter', () => {
+		expect(hasActiveLibraryFilters(filters({ hasOpenNotes: true }))).toBe(true);
+		expect(hasActiveLibraryFilters(filters())).toBe(false);
+	});
+});

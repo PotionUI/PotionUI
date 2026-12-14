@@ -1,0 +1,64 @@
+id: "storyline"
+name: "Storyline"
+version: "0.1.0"
+description: "A review board where you and an AI agent plan a video as blocks, frames and clips, pin comments on any picture or clip, and approve what is ready."
+author: "M4-S4"
+license: "GPL-3.0"
+type: "full-stack"
+category: "tools"
+
+api:
+  module: "backend/api.py"
+
+hooks:
+  backend:
+    - hook: "plugin.lifecycle.boot"
+      handler: "hooks.lifecycle_hooks.on_boot"
+    - hook: "notification_type.register"
+      handler: "hooks.notification_hooks.register_types"
+    - hook: "generation.after_complete"
+      handler: "hooks.generation_hooks.on_after_complete"
+
+pages:
+  - route: "storyline"
+    component: "StorylinePage.js"
+    label: "Storyline"
+sidebar:
+  - label: "Storyline"
+    route: "storyline"
+    icon: "M3 5h5v10H3zM9.5 5h5v10h-5zM16 5h5v10h-5zM3 19h18"
+    order: 82
+
+tools:
+  - class: "backend.tools:StorylineListTool"
+    mcp: true
+  - class: "backend.tools:StorylineGetTool"
+    mcp: true
+  - class: "backend.tools:StorylineCreateTool"
+    mcp: true
+  - class: "backend.tools:StorylineUpdateTool"
+    mcp: true
+  - class: "backend.tools:StorylineBlockAddTool"
+    mcp: true
+  - class: "backend.tools:StorylineBlockUpdateTool"
+    mcp: true
+  - class: "backend.tools:StorylineBlockRemoveTool"
+    mcp: true
+  - class: "backend.tools:StorylineFrameSetTool"
+    mcp: true
+  - class: "backend.tools:StorylineFrameCandidatesTool"
+    mcp: true
+  - class: "backend.tools:StorylineClipGroupTool"
+    mcp: true
+  - class: "backend.tools:StorylineClipSetTool"
+    mcp: true
+  - class: "backend.tools:StorylineFeedbackTool"
+    mcp: true
+  - class: "backend.tools:StorylineCommentAddTool"
+    mcp: true
+
+docs:
+  - path: "README.md"
+    title: "Storyline"
+    audience: "user"
+    order: 10

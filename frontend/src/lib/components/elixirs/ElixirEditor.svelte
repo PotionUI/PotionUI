@@ -18,6 +18,7 @@
 	import { elixirsApi, type ElixirResult } from '$lib/services/api/elixirs';
 	import { elixirChanged, elixirRenamed, type ElixirChange } from '$lib/elixirs/events';
 	import { remoteAction } from '$lib/elixirs/remote';
+	import { whenPageVisible } from '$lib/elixirs/pageVisibility';
 	import { tabsStore } from '$lib/stores/tabs';
 	import { embeddedTabFor, findGenerationTab } from '$lib/types/tabs';
 	import { createStepLive, stepGenerations, type StepLive } from '$lib/elixirs/stepLive';
@@ -49,7 +50,8 @@
 	import { findInstalledModel, loadPresetFormSchema, searchAutopickSlot } from '$lib/form/formSources';
 	import { directorIssues } from '$lib/elixirs/director';
 	import { FOLLOW_ISSUE_CODES, cardMarker, effectiveSettings, sessionHashes, sessionMode, staleReasonText, uniqueSessionName } from '$lib/elixirs/follow';
-	import { brewName, isActive, isCurrentRun, isPolling, newIdempotencyKey, nodeRunView, runLabel } from '$lib/elixirs/runs';
+	import { brewName, indexInvocations, isActive, isCurrentRun, isPolling, newIdempotencyKey, nodeRunView, runLabel } from '$lib/elixirs/runs';
+	import { createDataSharer } from '$lib/elixirs/shareData';
 	import { drawnKeys, pickLine } from '$lib/elixirs/files';
 	import { laneTakes, nodeChoice, toggled, viewerSendTo, type Lane } from '$lib/elixirs/choice';
 	import { readWidths, viewerStorage, withWidth, writeWidths } from '$lib/elixirs/columns';
@@ -261,6 +263,7 @@
 	let brewing = $state(false);
 	let runBusy = $state(false);
 	let pollTimer: ReturnType<typeof setTimeout> | undefined;
+	let cancelPollVisible: (() => void) | undefined;
 	let drafts = $state.raw<Record<string, string[]>>({});
 	let activeLanes = $state.raw<Record<string, string>>({});
 	let continuing = $state.raw(new Set<string>());
@@ -281,6 +284,7 @@
 	let errorCount = $derived(allIssues.filter((issue) => issue.severity === 'error' && !SETUP_CODES.has(issue.code)).length);
 	let settingsTab = $state('quick');
 	let settingsNode = $derived(definition && settingsFor ? definition.nodes.find((node) => node.id === settingsFor) ?? null : null);
+	let invocationsByNode = $derived(indexInvocations(run));
 	let latestId = $derived(runs[0]?.id ?? null);
 	let readOnly = $derived(!!run && !!latestId && run.id !== latestId);
 	let latestActive = $derived(isActive(runs[0]) || (!!run && run.id === latestId && isActive(run)));
@@ -665,10 +669,16 @@
 		return lane?.open ? { lane, parentId } : null;
 	}
 
+	const nodeDataSharer = createDataSharer<any>();
+
 	function nodeData(node: ElixirNode): any {
+		return nodeDataSharer.share(node.id, buildNodeData(node));
+	}
+
+	function buildNodeData(node: ElixirNode): any {
 		const issues = grouped.nodes.get(node.id) ?? [];
 		const parentId = tree?.parent.get(node.id) ?? null;
-		const view = nodeRunView(run, node, { source: parentId ? labelOf(parentId) : null });
+		const view = nodeRunView(run, node, { source: parentId ? labelOf(parentId) : null, invocations: invocationsByNode.get(node.id as string) ?? [] });
 		const waiting = waitingOf(node);
 		const base = {
 			node,
@@ -1143,13 +1153,16 @@
 
 	function schedulePoll() {
 		clearTimeout(pollTimer);
+		cancelPollVisible?.();
 		if (destroyed || !isPolling(run)) return;
 		const runId = run!.id as string;
-		pollTimer = setTimeout(async () => {
-			const result = await client.getRun(runId);
-			if (destroyed || run?.id !== runId) return;
-			if (result.ok) setRun(result.data);
-			else schedulePoll();
+		pollTimer = setTimeout(() => {
+			cancelPollVisible = whenPageVisible(async () => {
+				const result = await client.getRun(runId);
+				if (destroyed || run?.id !== runId) return;
+				if (result.ok) setRun(result.data);
+				else schedulePoll();
+			});
 		}, 2000);
 	}
 
@@ -1801,6 +1814,7 @@
 		for (const timer of draftTimers.values()) clearTimeout(timer);
 		clearTimeout(saveTimer);
 		clearTimeout(pollTimer);
+		cancelPollVisible?.();
 		if (saveState === 'dirty' && record && definition) {
 			client.updateElixir(id, { expected_revision: record.revision, name: name.trim() || 'Untitled elixir', run_mode: runMode, definition: holdUnsavableVariables(definition, lastSaved) });
 		}

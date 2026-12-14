@@ -84,6 +84,7 @@ def test_a_released_tool_keeps_its_modes_flags_and_availability(current, name):
 
 
 SESSION_ARGUMENTS = {"session_id", "seed", "count", "variables"}
+MCP_ONLY_ARGUMENTS = SESSION_ARGUMENTS | {"backend"}
 
 
 def test_start_generation_chat_schema_is_unchanged_and_the_session_arguments_are_mcp_only(current):
@@ -93,8 +94,9 @@ def test_start_generation_chat_schema_is_unchanged_and_the_session_arguments_are
     assert tool.parameters == before
     assert SESSION_ARGUMENTS.isdisjoint(tool.parameters["properties"])
     mcp = tool.mcp_parameters
-    assert SESSION_ARGUMENTS <= set(mcp["properties"])
-    assert set(mcp["properties"]) - set(before["properties"]) == SESSION_ARGUMENTS
+    assert MCP_ONLY_ARGUMENTS <= set(mcp["properties"])
+    assert set(mcp["properties"]) - set(before["properties"]) == MCP_ONLY_ARGUMENTS
+    assert "backend" not in tool.parameters["properties"]
     for name, spec in before["properties"].items():
         assert mcp["properties"][name] == spec
 

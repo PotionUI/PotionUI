@@ -23,6 +23,7 @@ def is_wsl(kernel_release: str | None = None) -> bool:
 def apply_cuda_env_defaults(
     environ: MutableMapping[str, str] | None = None,
     platform: str | None = None,
+    kernel_release: str | None = None,
 ) -> dict[str, str]:
     env = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
@@ -44,7 +45,11 @@ def apply_cuda_env_defaults(
         else:
             set_default("CUDA_CACHE_PATH", str(cache_dir))
 
-    if not platform.startswith("win") and not any(var in env for var in ALLOCATOR_CONF_VARS):
+    if (
+        not platform.startswith("win")
+        and is_wsl(kernel_release)
+        and not any(var in env for var in ALLOCATOR_CONF_VARS)
+    ):
         set_default("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
     return applied

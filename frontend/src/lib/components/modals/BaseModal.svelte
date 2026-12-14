@@ -7,8 +7,7 @@
 	import dismiss from '$lib/actions/dismiss';
 	import { IconButton } from '$lib/components/ui';
 
-	// Size presets
-	type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
+	import { MODAL_SIZE_CLASSES, type ModalSize } from './modalSizes';
 
 	export let isOpen: boolean = false;
 	export let title: string = '';
@@ -43,15 +42,7 @@
 		window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const motionDuration = prefersReducedMotion ? 0 : 150;
 
-	const sizeClasses: Record<ModalSize, string> = {
-		sm: 'md:max-w-sm md:w-full',
-		md: 'md:max-w-lg md:w-full',
-		lg: 'md:max-w-3xl md:w-full',
-		xl: 'md:max-w-5xl md:w-full',
-		full: 'md:w-[90vw] md:h-[90vh]'
-	};
-
-	$: appliedSizeClass = sizeClass || sizeClasses[size];
+	$: appliedSizeClass = sizeClass || MODAL_SIZE_CLASSES[size];
 	// If the size class sets an explicit md: height, don't also emit md:h-auto —
 	// with two same-specificity height utilities the winner depends on stylesheet
 	// order, and h-auto winning collapses every h-full descendant (huge media).

@@ -19,3 +19,11 @@ class McpTokenCreateRequest(BaseModel):
 
 class McpUserToggleRequest(BaseModel):
     enabled: bool
+
+
+class McpPushPatchRequest(BaseModel):
+    enabled: StrictBool
+
+
+class McpPushCeilingPatchRequest(BaseModel):
+    allowed: StrictBool

@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { readAddBackendDriver, readBackendsUrlState, writeBackendsUrlState } from './backendsUrlState';
+import {
+	NEW_PACKAGE_ID,
+	packagesSectionHref,
+	readAddBackendDriver,
+	readBackendsSection,
+	readBackendsUrlState,
+	readPackageParam,
+	writeBackendsSection,
+	writePackageParam,
+	writeBackendsUrlState
+} from './backendsUrlState';
 
 describe('readBackendsUrlState', () => {
 	it('reads backend and view from the query params', () => {
@@ -86,5 +96,50 @@ describe('add backend intent', () => {
 		const next = writeBackendsUrlState(url, { backendId: null, view: null });
 		expect(next.searchParams.has('add')).toBe(false);
 		expect(next.searchParams.get('tab')).toBe('backends');
+	});
+});
+
+describe('backends section param', () => {
+	it('reads the packages section and defaults to all', () => {
+		expect(readBackendsSection(new URLSearchParams('section=packages'))).toBe('packages');
+		expect(readBackendsSection(new URLSearchParams('section=nope'))).toBe('all');
+		expect(readBackendsSection(new URLSearchParams(''))).toBe('all');
+	});
+
+	it('writes and clears the section while keeping other params', () => {
+		const url = new URL('http://x/admin?tab=backends&backend=b1');
+		const withPackages = writeBackendsSection(url, 'packages');
+		expect(withPackages.searchParams.get('section')).toBe('packages');
+		expect(withPackages.searchParams.get('backend')).toBe('b1');
+		expect(writeBackendsSection(withPackages, 'all').searchParams.has('section')).toBe(false);
+	});
+
+	it('links straight to the packages section', () => {
+		expect(packagesSectionHref('/admin')).toBe('/admin?tab=backends&section=packages');
+	});
+});
+
+describe('package param', () => {
+	it('reads the open package and treats a missing or empty one as the list', () => {
+		expect(readPackageParam(new URLSearchParams('section=packages&package=p1'))).toBe('p1');
+		expect(readPackageParam(new URLSearchParams('package=new'))).toBe(NEW_PACKAGE_ID);
+		expect(readPackageParam(new URLSearchParams('section=packages'))).toBeNull();
+		expect(readPackageParam(new URLSearchParams('package='))).toBeNull();
+	});
+
+	it('writes and clears the package while keeping the section', () => {
+		const url = new URL('http://x/admin?tab=backends&section=packages');
+		const open = writePackageParam(url, 'p1');
+		expect(open.searchParams.get('package')).toBe('p1');
+		expect(open.searchParams.get('section')).toBe('packages');
+		const closed = writePackageParam(open, null);
+		expect(closed.searchParams.has('package')).toBe(false);
+		expect(closed.searchParams.get('section')).toBe('packages');
+	});
+
+	it('drops the open package when the section changes', () => {
+		const url = new URL('http://x/admin?tab=backends&section=packages&package=p1');
+		expect(writeBackendsSection(url, 'all').searchParams.has('package')).toBe(false);
+		expect(writeBackendsSection(url, 'packages').searchParams.has('package')).toBe(false);
 	});
 });

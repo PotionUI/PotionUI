@@ -12,7 +12,7 @@
  * path (mapGenerationFiles) only stamps `file_type` on audios and meshes, so an
  * image's and a video's bucket is the only thing that distinguishes them.
  */
-import type { ImageData, VideoData, MeshData } from '$lib/types/tabs';
+import type { ImageData, VideoData, MeshData, VectorData } from '$lib/types/tabs';
 import type { AudioData } from '$lib/types/audio';
 import { normalizeFileType, type MediaFileType } from '$lib/utils/fileType';
 
@@ -21,6 +21,7 @@ export interface WorkbenchBatches {
 	videos?: VideoData[] | null;
 	audios?: AudioData[] | null;
 	meshes?: MeshData[] | null;
+	vectors?: VectorData[] | null;
 }
 
 export interface GalleryEntry {
@@ -35,7 +36,8 @@ const BUCKETS: Array<{ key: keyof WorkbenchBatches; kind: MediaFileType }> = [
 	{ key: 'images', kind: 'image' },
 	{ key: 'videos', kind: 'video' },
 	{ key: 'audios', kind: 'audio' },
-	{ key: 'meshes', kind: 'mesh' }
+	{ key: 'meshes', kind: 'mesh' },
+	{ key: 'vectors', kind: 'vector' }
 ];
 
 function bucket(batches: WorkbenchBatches, key: keyof WorkbenchBatches): any[] {
@@ -135,14 +137,15 @@ export function workbenchActionsFor(fileType: unknown): WorkbenchActions {
 	const isVideo = kind === 'video';
 	const isAudio = kind === 'audio';
 	const isMesh = kind === 'mesh';
+	const isVector = kind === 'vector';
 
 	return {
 		canDownload: !isAudio,
-		canOpenInNewTab: true,
+		canOpenInNewTab: !isVector,
 		// A mesh's fullscreen expand renders through MeshPreview (its own
 		// interactive viewer), not the modal's <img>/<video> pair - see the
 		// mesh branch of Workbench.svelte's "Image/Video Preview Modal".
-		canExpand: isImage || isVideo || isMesh,
+		canExpand: isImage || isVideo || isMesh || isVector,
 		canCompare: isImage || isVideo,
 		canZoom: isImage,
 		canCopyImage: isImage,
@@ -154,7 +157,8 @@ const DEFAULT_EXTENSIONS: Record<string, string> = {
 	image: 'png',
 	video: 'mp4',
 	audio: 'wav',
-	mesh: 'glb'
+	mesh: 'glb',
+	vector: 'svg'
 };
 
 /**

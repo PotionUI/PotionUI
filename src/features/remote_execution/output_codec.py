@@ -141,6 +141,8 @@ def _encode_value(
         ref = materialize(value, temporary=temporary)
         artifacts.append(ref)
         return {"$artifact": ref.artifact_id}
+    if isinstance(value, str) and value and _hint_is_path(hint):
+        value = Path(value)
     if isinstance(value, Path):
         if not _hint_is_path(hint):
             return str(value)

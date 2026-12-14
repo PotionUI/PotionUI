@@ -480,6 +480,24 @@ def build_qwen_image21_lora_key_map(module: nn.Module) -> dict[str, tuple[str, t
     return key_map
 
 
+_IDEOGRAM4_QKV_PARTS = (("to_q", 0), ("to_k", 1), ("to_v", 2))
+
+
+def build_ideogram4_lora_key_map(module: nn.Module) -> dict[str, tuple[str, tuple | None]]:
+    key_map: dict[str, tuple[str, tuple | None]] = {}
+    hidden = module.cfg.hidden_size
+    for stem in _linear_param_stems(module):
+        param = f"{stem}.weight"
+        _register_lora_stem(key_map, stem, param, None)
+        if stem.endswith(".attention.qkv"):
+            base = stem[: -len("qkv")]
+            for part, index in _IDEOGRAM4_QKV_PARTS:
+                _register_lora_stem(key_map, f"{base}{part}", param, (0, index * hidden, hidden))
+        elif stem.endswith(".attention.o"):
+            _register_lora_stem(key_map, f"{stem[: -len('o')]}to_out.0", param, None)
+    return key_map
+
+
 def _select_key_map(module: nn.Module) -> dict[str, tuple[str, tuple | None]]:
     """Pick the per-family LoRA key map from the module's arch shape.
 
@@ -495,6 +513,8 @@ def _select_key_map(module: nn.Module) -> dict[str, tuple[str, tuple | None]]:
     if params is not None and hasattr(params, "hidden_size"):
         return build_flux_lora_key_map(module)
     cfg = getattr(module, "cfg", None)
+    if cfg is not None and hasattr(cfg, "llm_features_dim") and hasattr(cfg, "adaln_dim"):
+        return build_ideogram4_lora_key_map(module)
     if cfg is not None and hasattr(cfg, "head_dim") and hasattr(cfg, "text_dim") and hasattr(cfg, "ffn_dim"):
         return build_moss_image_lora_key_map(module)
     if cfg is not None and getattr(cfg, "fused_qkv", False):

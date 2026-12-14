@@ -50,6 +50,7 @@ configuration:
     description: "Only LoRAs with any of these tags appear in the LoRA picker."
 
 vars:
+  supports_prompt_weights: false
   steps: 6
 
 llm:
@@ -115,6 +116,9 @@ formulas:
     size:   { label: "Size" }
     loras:  { label: "LoRAs" }
     models: { label: "Models", preselect: false }
+
+negative_prompt:
+  applies_when: false
 
 modes:
   - txt2img

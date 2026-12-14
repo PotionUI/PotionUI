@@ -51,7 +51,15 @@ function merge(parts: RestoredGenerationData[]): RestoredGenerationData {
 	const videos = parts.flatMap((part) => part.videos);
 	const audios = parts.flatMap((part) => part.audios);
 	const meshes = parts.flatMap((part) => part.meshes);
-	return { images, videos, audios, meshes, totalItems: images.length + videos.length + audios.length + meshes.length };
+	const vectors = parts.flatMap((part) => part.vectors ?? []);
+	return {
+		images,
+		videos,
+		audios,
+		meshes,
+		vectors,
+		totalItems: images.length + videos.length + audios.length + meshes.length + vectors.length
+	};
 }
 
 export function createStepLive(deps: StepLiveDeps): StepLive {
@@ -65,7 +73,7 @@ export function createStepLive(deps: StepLiveDeps): StepLive {
 			const tab = deps.readTab();
 			if (!tab || tab.activeGenerationId) return false;
 			const generation = tab.generation;
-			return generation.batchImages.length + generation.batchVideos.length + generation.batchAudios.length + (generation.batchMeshes?.length ?? 0) === 0;
+			return generation.batchImages.length + generation.batchVideos.length + generation.batchAudios.length + (generation.batchMeshes?.length ?? 0) + (generation.batchVectors?.length ?? 0) === 0;
 		})();
 		const completed = items.filter((item) => item.status === 'completed' && (!attached.has(item.id) || idle));
 		const running = items.filter((item) => item.status === 'running' && !attached.has(item.id));

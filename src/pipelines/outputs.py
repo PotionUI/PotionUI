@@ -164,6 +164,17 @@ class MeshGenerationOutput(GenerationOutput):
 
 
 @dataclass
+class VectorGenerationOutput(GenerationOutput):
+    svg: str
+    temporary: bool = True
+    derived: bool = False
+    seed: int = None
+    width: float = None
+    height: float = None
+    view_box: Tuple[float, float, float, float] = None
+
+
+@dataclass
 class ProgressGenerationOutput(GenerationOutput):
     state: str
     icon: Icon = None
@@ -257,6 +268,7 @@ class GalleryGenerationOutput(GenerationOutput):
     videos: List[VideoGenerationOutput] = field(default_factory=list)
     audios: List["AudioGenerationOutput"] = field(default_factory=list)
     meshes: List[MeshGenerationOutput] = field(default_factory=list)
+    vectors: List[VectorGenerationOutput] = field(default_factory=list)
 
 @dataclass
 class CostGenerationOutput(GenerationOutput):

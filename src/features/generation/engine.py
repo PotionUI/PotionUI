@@ -7,6 +7,7 @@ from typing import Dict, Any, Mapping, Optional
 
 from src.pipelines.outputs import (
     ErrorGenerationOutput,
+    GalleryGenerationOutput,
     GenerationOutput,
     ProgressGenerationOutput,
     TimerGenerationOutput,
@@ -21,11 +22,13 @@ from src.platform.observability.logger import logger
 from src.platform.security.redaction import mask_secret_value, redact_mapping
 from src.pipelines.catalog import PipeCatalog
 from src.pipelines.contracts import BasePipe
+from src.pipelines.pipes._shared.generation.batch_layout import PromptBatchLayout
 from src.platform.settings.settings import Settings
 from src.pipelines.contracts import PipeInput, IOType, resolve_display_title
 from src.pipelines.outputs import Icon
 from src.platform.plugins.hooks import HookContext
 from src.features.generation.hooks import PIPE_HOOKS
+from src.features.generation.prompt_batch import MAX_BATCH_IMAGES
 from src.platform.observability.profiling import get_profiler
 
 def deep_update(original: Dict[Any, Any], updates: Dict[Any, Any]) -> Dict[Any, Any]:
@@ -44,6 +47,15 @@ def deep_update(original: Dict[Any, Any], updates: Dict[Any, Any]) -> Dict[Any, 
             # Otherwise just overwrite/assign.
             original[k] = v
     return original
+
+
+def _range_checked_value(param_name: str, value: Any, config: Dict[str, Any]) -> Any:
+    if param_name != "quantity":
+        return value
+    layout = PromptBatchLayout.from_config(config)
+    if layout is None or value != layout.per_prompt * layout.count or value > MAX_BATCH_IMAGES:
+        return value
+    return layout.per_prompt
 
 
 def validate_pipe_configuration(pipe_class: type, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -151,10 +163,12 @@ def validate_pipe_configuration(pipe_class: type, config: Dict[str, Any]) -> Dic
                     f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be >= {spec.min_value}, "
                     f"but got: {validated_value}"
                 )
-            if spec.max_value is not None and validated_value > spec.max_value:
+            checked_value = _range_checked_value(param_name, validated_value, config)
+            if spec.max_value is not None and checked_value > spec.max_value:
+                per_prompt = " per prompt" if checked_value != validated_value else ""
                 raise ValueError(
-                    f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be <= {spec.max_value}, "
-                    f"but got: {validated_value}"
+                    f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be <= {spec.max_value}{per_prompt}, "
+                    f"but got: {checked_value}{per_prompt}"
                 )
 
         validated_config[param_name] = validated_value
@@ -205,6 +219,36 @@ def _pipe_identifier_map(pipes: list) -> Dict[str, str]:
         if p.get('id') and p['id'] != p['name']:
             identifier_map[p['id']] = identifier
     return identifier_map
+
+
+def _input_provider(entry: Any) -> Optional[str]:
+    if isinstance(entry, dict):
+        return entry.get('provider') if entry.get('enabled', True) else None
+    return entry[1] if len(entry) > 1 else None
+
+
+def _pipes_saved_by_gallery(pipes: list) -> set:
+    identifier_map = _pipe_identifier_map(pipes)
+    saved = set()
+    for pipe in pipes:
+        if not pipe['enabled'] or pipe['name'] != 'gallery':
+            continue
+        for entry in pipe.get('input') or []:
+            provider = _input_provider(entry)
+            if provider is not None:
+                saved.add(identifier_map.get(provider, provider))
+    gallery_ids = {_pipe_identifier(pipe) for pipe in pipes if pipe['enabled'] and pipe['name'] == 'gallery'}
+    return saved - gallery_ids
+
+
+_GALLERY_MEDIA_FIELDS = ('images', 'videos', 'audios', 'meshes', 'vectors')
+
+
+def _demote_to_preview(output: GalleryGenerationOutput) -> None:
+    for field_name in _GALLERY_MEDIA_FIELDS:
+        for item in getattr(output, field_name, None) or ():
+            if hasattr(item, 'temporary'):
+                item.temporary = True
 
 
 class GenerationEngine:
@@ -492,7 +536,7 @@ class GenerationEngine:
 
         logger.info(f"[VALIDATION] Pipeline validation successful for {len(pipes)} pipes")
 
-    def hijack_pipe_generation_output(self, generation_outputs: callable, output: GenerationOutput, pipe: BasePipe, generation_id: str, pipe_id: int = None, failure_point: Optional[Dict[str, Any]] = None):
+    def hijack_pipe_generation_output(self, generation_outputs: callable, output: GenerationOutput, pipe: BasePipe, generation_id: str, pipe_id: int = None, failure_point: Optional[Dict[str, Any]] = None, saved_by_gallery: bool = False):
         """
         Process generation output through the handler system and then pass to the output callback.
 
@@ -506,6 +550,8 @@ class GenerationEngine:
         # Set pipe tracking information
         output.pipe_id = pipe_id
         output.pipe_name = pipe.name
+        if saved_by_gallery and isinstance(output, GalleryGenerationOutput):
+            _demote_to_preview(output)
 
         # Add pipe title for progress outputs. The human title is the marker
         # value shown in the status line; `pipe.name`/`pipe_id` above stay
@@ -620,6 +666,7 @@ class GenerationEngine:
             pipe_outputs = []
 
             pipe_identifier_map = _pipe_identifier_map(pipes)
+            saved_by_gallery = _pipes_saved_by_gallery(pipes)
 
             for pipe_id, pipe_config in enumerate([p for p in pipes if p['enabled']]):
                 logger.debug(f"[GENERATION] Processing pipe: name='{pipe_config['name']}', id='{pipe_config.get('id')}', enabled={pipe_config.get('enabled')}")
@@ -772,14 +819,14 @@ class GenerationEngine:
                         # Pipe supports cancellation
                         current_pipe_result = pipe.process(
                             pipe_input=PipeInput(input=pipe_input),
-                            generation_outputs=lambda _output: self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point),
+                            generation_outputs=lambda _output, _key=_pipe_identifier(pipe_config): self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point, _key in saved_by_gallery and pipe.gallery_mirrors_result),
                             is_cancelled=is_cancelled,
                         )
                     else:
                         # Legacy pipe without cancellation support
                         current_pipe_result = pipe.process(
                             pipe_input=PipeInput(input=pipe_input),
-                            generation_outputs=lambda _output: self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point),
+                            generation_outputs=lambda _output, _key=_pipe_identifier(pipe_config): self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point, _key in saved_by_gallery and pipe.gallery_mirrors_result),
                         )
 
                 profiler.mark("pipe.end", pipe_id=pipe_id, pipe_name=pipe.name, pipe_identifier=pipe_config.get('id'))

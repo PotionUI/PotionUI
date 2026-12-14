@@ -238,6 +238,7 @@ class FieldSpec(BaseModel):
     # default still submits; only rendering changes, same contract as
     # `audience`. See docs/presets.md field reference.
     hidden_when_video_director: Optional[bool] = False
+    display_only: StrictBool = False
     capability: Optional[CapabilitySpec] = None
     formula: Optional[Union[StrictStr, Literal[False]]] = None
     merge_from: Optional[List[str]] = None
@@ -960,6 +961,7 @@ class PresetManifest(BaseModel):
     speed_profiles: Optional[Dict[str, SpeedProfile]] = None
     formulas: Optional[FormulasSpec] = None
     modes: List[str]
+    modes_unvalidated: List[str] = Field(default_factory=list)
     media: Optional[PresetMedia] = None
     # Optional hardware guidance shown at preset-choice time, before a user
     # downloads the model. See docs/presets.md "Hardware requirements".

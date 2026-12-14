@@ -88,6 +88,21 @@ RUNTIME_FLAGS: tuple[RuntimeFlag, ...] = (
         "Keep the idle expert of a two-expert video model page-locked in RAM so placing it again is quick.",
     ),
     RuntimeFlag(
+        "native_model_cache_scope", "NATIVE_MODEL_CACHE_SCOPE", "choice", "preset", "live", "memory", "backend",
+        "Whether switching preset drops the previous preset's models from RAM (preset) or keeps them until RAM runs short (global).",
+        choices=("preset", "global"),
+    ),
+    RuntimeFlag(
+        "native_weight_read_mode", None, "choice", "auto", "next_load", "memory", "backend",
+        "How model files are read: auto (read into RAM on network disks and remote workers, map the file on local disks), mmap, or eager.",
+        choices=("auto", "mmap", "eager"),
+    ),
+    RuntimeFlag(
+        "native_weight_read_threads", None, "int", 0, "next_load", "memory", "backend",
+        "Parallel reads used to pull a model file into RAM. 0 picks the default.",
+        minimum=0, maximum=64,
+    ),
+    RuntimeFlag(
         "native_fp8_quantize", "NATIVE_FP8_QUANTIZE", "choice", "auto", "next_load", "memory", "backend",
         "Quantize a bf16 diffusion model to fp8 at load: auto (only when that makes it fit), off, or force.",
         choices=("auto", "off", "force"),
@@ -130,6 +145,16 @@ APP_FLAG_KEYS = frozenset(flag.key for flag in APP_FLAGS)
 _values: dict[str, Any] = {flag.key: flag.default for flag in RUNTIME_FLAGS}
 _settings: Any = None
 _warned_env: set[str] = set()
+_remote_worker = False
+
+
+def mark_remote_worker(value: bool = True) -> None:
+    global _remote_worker
+    _remote_worker = value
+
+
+def is_remote_worker() -> bool:
+    return _remote_worker
 
 
 def runtime_flag(key: str) -> Any:
@@ -269,6 +294,7 @@ def configure_runtime_flags(settings: Any) -> None:
 
 
 def reset_runtime_flags() -> None:
+    mark_remote_worker(False)
     for flag in RUNTIME_FLAGS:
         _values[flag.key] = flag.default
 

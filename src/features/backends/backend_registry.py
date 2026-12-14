@@ -57,6 +57,7 @@ class BackendRegistry:
         self.pipe_catalog = pipe_catalog
         self.model_locator = model_locator
         self.model_digests = None
+        self.model_stager = None
 
         # engine -> class. Populated by built-ins, then plugins.
         self._registered_backend_types: Dict[str, Type[BaseBackend]] = {}
@@ -262,6 +263,10 @@ class BackendRegistry:
         if model_digests is not None and hasattr(backend, "bind_model_digests"):
             backend.bind_model_digests(digests=model_digests)
 
+        model_stager = getattr(self, "model_stager", None)
+        if model_stager is not None and hasattr(backend, "bind_model_stager"):
+            backend.bind_model_stager(stager=model_stager)
+
         return backend
 
     def bind_model_digests(self, digests) -> None:
@@ -269,6 +274,12 @@ class BackendRegistry:
         for backend in list(self._backends_cache.values()):
             if hasattr(backend, "bind_model_digests"):
                 backend.bind_model_digests(digests=digests)
+
+    def bind_model_stager(self, stager) -> None:
+        self.model_stager = stager
+        for backend in list(self._backends_cache.values()):
+            if hasattr(backend, "bind_model_stager"):
+                backend.bind_model_stager(stager=stager)
 
     def get_backend(self, backend_id: str) -> Optional[BaseBackend]:
         """Get a backend by ID"""

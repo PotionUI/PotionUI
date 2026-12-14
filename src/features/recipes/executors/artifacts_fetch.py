@@ -57,7 +57,7 @@ _STALL_SECONDS = 600
 # failed because of missing/invalid credentials, not a real network/file
 # problem" - matched structurally (HTTP status, HTML-instead-of-a-file), never
 # against a provider name.
-_AUTH_FAILURE_SIGNALS = ("HTTP 401", "HTTP 403", "returned HTML instead of a file")
+AUTH_FAILURE_SIGNALS = ("HTTP 401", "HTTP 403", "returned HTML instead of a file")
 
 
 def resolve_download_url(artifact, get_registry: Callable[[], Any]) -> Tuple[Optional[str], str]:
@@ -115,7 +115,7 @@ def _status_of(download) -> str:
     return str(getattr(status, "value", status) or "")
 
 
-class _PlanSource:
+class PlanSource:
     def __init__(self, entry: Dict[str, Any]):
         self.id = entry.get("slot_id")
         self.filename = entry.get("filename")
@@ -123,12 +123,12 @@ class _PlanSource:
         self.display_name = entry.get("display_name") or self.filename
         self.size_bytes = entry.get("size_bytes")
         self.provider_hint = dict(entry.get("provider_hint") or {})
-        self.checksum = _Checksum(entry.get("sha256"))
+        self.checksum = PlanChecksum(entry.get("sha256"))
         self.gated = bool(entry.get("gated"))
         self.license_url = entry.get("license_url")
 
 
-class _Checksum:
+class PlanChecksum:
     def __init__(self, value):
         self.value = value
 
@@ -379,7 +379,7 @@ class ArtifactsFetchExecutor:
         for entry in pending:
             if context.is_cancelled():
                 break
-            source = _PlanSource(entry)
+            source = PlanSource(entry)
             url, note = self._resolve_download_url(source)
             if not url:
                 return self._fail_after_queueing(
@@ -493,7 +493,7 @@ class ArtifactsFetchExecutor:
                     queued,
                     "ARTIFACT_DOWNLOAD_FAILED",
                     message,
-                    suggested_repair=self._auth_repair_hint(_PlanSource(entry), f"{message} {technical or ''}"),
+                    suggested_repair=self._auth_repair_hint(PlanSource(entry), f"{message} {technical or ''}"),
                     technical_detail=technical,
                 )
             if files_done == len(rows):
@@ -559,13 +559,13 @@ class ArtifactsFetchExecutor:
 
     def _auth_repair_hint(self, artifact, message: str) -> Optional[str]:
         """A concrete repair suggestion when `message` looks like a missing-
-        credential failure (see `_AUTH_FAILURE_SIGNALS`) - `None` for any
+        credential failure (see `AUTH_FAILURE_SIGNALS`) - `None` for any
         other failure, since a bad URL or a flaky connection has nothing to
         do with Administration -> Plugins. Names the actual provider when it
         can be resolved from the artifact's own `provider_hint.source`
         (never a hardcoded provider id); falls back to generic wording
         otherwise."""
-        if not any(signal in message for signal in _AUTH_FAILURE_SIGNALS):
+        if not any(signal in message for signal in AUTH_FAILURE_SIGNALS):
             return None
         source = (artifact.provider_hint or {}).get("source")
         info = credential_prompt_for_provider(self._get_provider_registry(), source) if source else None

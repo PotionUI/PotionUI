@@ -43,8 +43,9 @@ class UploadRepository:
                     id, user_id, filename, original_filename, media_type, mime_type,
                     width, height, duration_seconds, fps, file_size, purpose,
                     thumbnail_small, thumbnail_medium, thumbnail_large, thumbnail_profile,
-                    content_hash, has_alpha, source_generation_id, provenance, has_audio
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    content_hash, has_alpha, source_generation_id, provenance, has_audio,
+                    source_output_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 upload.id,
                 upload.user_id,
@@ -67,6 +68,7 @@ class UploadRepository:
                 upload.source_generation_id,
                 json.dumps(upload.provenance) if upload.provenance else None,
                 None if upload.has_audio is None else int(upload.has_audio),
+                upload.source_output_id,
             ))
 
             cursor.execute("SELECT * FROM uploads WHERE id = ?", (upload.id,))

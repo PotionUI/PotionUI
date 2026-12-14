@@ -395,6 +395,9 @@ class GetGenerationResultsTool(GenerationLoopTool):
                 content.append(blocks[file_id])
             entries.append({k: v for k, v in entry.items() if v is not None})
 
+        if context.notes is not None and entries:
+            await self._attach_notes(context, entries)
+
         parameters = detail.get("parameters") or {}
         seeds = parameters.get(PARAM_SEED)
         prompts = parameters.get(PARAM_PROMPT)
@@ -415,6 +418,8 @@ class GetGenerationResultsTool(GenerationLoopTool):
                 generation_id, context.settings, context.session_metadata.get(REQUEST_ORIGIN_KEY)
             ),
         }
+        if detail.get("references"):
+            payload["references"] = detail["references"]
         if not entries:
             payload["message"] = "This generation produced no files."
         return ToolResult(
@@ -422,6 +427,17 @@ class GetGenerationResultsTool(GenerationLoopTool):
             data=json.dumps({k: v for k, v in payload.items() if v is not None}),
             mcp_content=content or None,
         )
+
+
+    @staticmethod
+    async def _attach_notes(context: ToolContext, entries: List[Dict[str, Any]]) -> None:
+        grouped = await asyncio.to_thread(
+            context.notes.summaries_for_outputs, context.user_id, [entry["file_id"] for entry in entries]
+        )
+        for entry in entries:
+            notes = grouped.get(entry["file_id"], [])
+            entry["open_notes"] = sum(1 for note in notes if note["status"] == "open")
+            entry["notes"] = notes
 
 
 def _decode_upload(encoded: str) -> bytes:

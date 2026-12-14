@@ -4,6 +4,7 @@ import { directorShotIdsFor, withDirectorRunTerminal, withoutDirectorRunLink } f
 import { isTabsCurrentGeneration, withoutQueueEntry, nextQueueCandidate, beginGenerationOwnership } from './ownership';
 import { refreshLimitsSoon } from '$lib/plans/store';
 import { peekGenerationOutputs, retireGeneration, leadOutputPatch } from './generationOutputs';
+import { releasePreviewFrame, withoutPreviewBlob } from './previewFrameUrl';
 
 generationMessageRegistry.register('generation_complete', {
 	type: 'generation_complete',
@@ -52,6 +53,7 @@ generationMessageRegistry.register('generation_complete', {
 			: targetTab.generation.totalTime;
 
 		if (isOwner) {
+			releasePreviewFrame(targetTabId);
 			Object.assign(generationPatch, {
 				isGenerating: false,
 				currentGeneration: output.file_type
@@ -62,12 +64,13 @@ generationMessageRegistry.register('generation_complete', {
 							current_video: output.current_video,
 							current_audio: output.current_audio,
 							current_mesh: output.current_mesh,
+							current_vector: output.current_vector,
 							file_type: output.file_type,
 							preview_suppressed: false,
 							preview_clip: null
 						}
 					: {
-							...targetTab.generation.currentGeneration,
+							...withoutPreviewBlob(targetTab.generation.currentGeneration),
 							status: 'completed',
 							preview_suppressed: false,
 							preview_clip: null
@@ -81,7 +84,8 @@ generationMessageRegistry.register('generation_complete', {
 				batchImages: output.batchImages,
 				batchVideos: output.batchVideos,
 				batchAudios: output.batchAudios,
-				batchMeshes: output.batchMeshes
+				batchMeshes: output.batchMeshes,
+				batchVectors: output.batchVectors
 			});
 
 			// Live adoption (see ownership.ts): the outgoing owner is gone --

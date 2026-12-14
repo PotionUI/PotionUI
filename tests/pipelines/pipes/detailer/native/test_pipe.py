@@ -8,9 +8,10 @@ from PIL import Image
 
 from src.pipelines.contracts import PipeInput
 from src.pipelines.outputs import CompareImagesGenerationOutput, ImageGenerationOutput
-from src.pipelines.pipes.detailer.native.detection import FaceDetection
+from src.pipelines.pipes.detailer.native.detection import FaceDetection, FaceFrameDetector
 from src.pipelines.pipes.detailer.native.latent_blend import LatentInpaintFilter
 from src.pipelines.pipes.detailer.native.main import DetailerNativePipe
+from src.platform.runtime.native.errors import ModelNotSelectedError
 
 
 class _FakeGen:
@@ -27,7 +28,7 @@ class _FakeGen:
         return torch.zeros(1, 16, 32, 32)
 
 
-class _FakeDetector:
+class _FakeDetector(FaceFrameDetector):
     def __init__(self, boxes, landmarks=None, confidence=None):
         self.boxes = list(boxes)
         self.landmarks = landmarks
@@ -50,7 +51,7 @@ def _solid_denoise(color):
     return _denoise
 
 
-def _run(config, image, detector, denoise_fn=None, seeds=None, generator=None):
+def _run(config, image, detector, denoise_fn=None, seeds=None, generator=None, extra_input=None):
     pipe = DetailerNativePipe(config)
     generator = generator or _FakeGen()
     outputs = []
@@ -64,6 +65,7 @@ def _run(config, image, detector, denoise_fn=None, seeds=None, generator=None):
         ),
         "conditioning": cond,
         "seed": seeds if seeds is not None else [1000],
+        **(extra_input or {}),
     })
     denoise_fn = denoise_fn or _solid_denoise((200, 200, 200))
     with patch("src.pipelines.pipes.detailer.native.main.build_native_generator", return_value=generator), \
@@ -151,7 +153,7 @@ def test_missing_selected_model_raises_instead_of_falling_back():
     img = Image.new("RGB", (256, 256), (1, 2, 3))
     detector = _FakeDetector([(100, 100, 150, 150)])
     config = _base_config(face_model=None)
-    with pytest.raises(ValueError, match="mediapipe"):
+    with pytest.raises(ModelNotSelectedError, match="mediapipe"):
         _run(config, img, detector)
 
 
@@ -159,7 +161,7 @@ def test_missing_yolo_model_raises_when_backend_is_yolo():
     img = Image.new("RGB", (256, 256), (1, 2, 3))
     detector = _FakeDetector([(100, 100, 150, 150)])
     config = _base_config(detection_backend="yolo", yolo_model=None)
-    with pytest.raises(ValueError, match="yolo"):
+    with pytest.raises(ModelNotSelectedError, match="yolo"):
         _run(config, img, detector)
 
 

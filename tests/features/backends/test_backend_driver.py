@@ -34,6 +34,7 @@ from src.features.backends.backend_config import (
 )
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.backends.routes import BackendController
+from tests.fixtures.kits import inert_pins
 
 
 class FakeEngineConfig(BaseBackendConfig):
@@ -306,7 +307,7 @@ class TestRequireLocalBackendCapabilityGating(unittest.TestCase):
         bcm.get_backend = Mock(return_value=backend_config)
         registry = Mock()
         registry.backend_config_store = bcm
-        return BackendController(Mock(), registry, Mock())
+        return BackendController(Mock(), registry, Mock(), backend_pins=inert_pins())
 
     def test_native_local_backend_passes(self):
         controller = self._controller(NativeBackendConfig(id="native", name="Local Generation"))

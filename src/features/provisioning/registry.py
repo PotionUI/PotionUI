@@ -1,8 +1,3 @@
-"""Registry of `ComputeProvisioner` implementations, collected via the
-`compute.register` hook. Built once at container-construction time,
-synchronously - not lazily rediscovered per request.
-"""
-
 from typing import Dict, List, Optional
 
 from src.platform.observability.logger import logger
@@ -11,10 +6,6 @@ from src.features.provisioning.hooks import COMPUTE_HOOKS
 
 
 class ComputeProvisionerRegistry:
-    """Central point for looking up a registered `ComputeProvisioner` by
-    `provider_id`. Core names no provider - every entry comes from a plugin's
-    `compute.register` hook handler."""
-
     def __init__(self, plugin_registry=None):
         self._plugin_registry = plugin_registry
         self._provisioners: Dict[str, ComputeProvisioner] = {}
@@ -37,20 +28,28 @@ class ComputeProvisionerRegistry:
             logger.warning("[COMPUTE_PROVISIONER_REGISTRY] Some compute.register handlers failed")
 
         registered = context.data.get("provisioners", {}) if context else {}
+        current: Dict[str, ComputeProvisioner] = {}
         for provider_id, provisioner_class in registered.items():
             if not (isinstance(provisioner_class, type) and issubclass(provisioner_class, ComputeProvisioner)):
                 logger.error(
                     f"[COMPUTE_PROVISIONER_REGISTRY] Provider '{provider_id}' does not subclass ComputeProvisioner"
                 )
                 continue
+            existing = self._provisioners.get(provider_id)
+            if existing is not None and type(existing) is provisioner_class:
+                current[provider_id] = existing
+                continue
             try:
-                self._provisioners[provider_id] = provisioner_class()
+                current[provider_id] = provisioner_class()
                 logger.info(f"[COMPUTE_PROVISIONER_REGISTRY] Registered compute provisioner: {provider_id}")
             except Exception as e:
                 logger.error(f"[COMPUTE_PROVISIONER_REGISTRY] Failed to instantiate provisioner '{provider_id}': {e}")
+        self._provisioners = current
 
     def get(self, provider_id: str) -> Optional[ComputeProvisioner]:
+        self._load_plugin_provisioners()
         return self._provisioners.get(provider_id)
 
     def list_provisioners(self) -> List[ComputeProvisioner]:
+        self._load_plugin_provisioners()
         return list(self._provisioners.values())

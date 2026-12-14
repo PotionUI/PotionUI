@@ -104,12 +104,12 @@ def test_edit_and_image_to_video_reuse_the_shared_parameter_fragments_in_the_ord
         return [field["name"] for field in block_fields(SHARED_CLOUD / "tabs" / tab) if "name" in field]
 
     image = ["seed", "count", "aspect_ratio", "resolution", "quality", "output_format", "background"]
-    assert names("image.yml") == image + ["model"]
-    assert names("image_edit.yml") == image + ["model"]
+    assert names("image.yml") == ["model"] + image
+    assert names("image_edit.yml") == ["model"] + image
     assert names("references_edit.yml") == ["references", "strength"]
     video = ["seed", "count", "aspect_ratio", "resolution", "duration", "generate_audio"]
-    assert names("video.yml") == video + ["model"]
-    assert names("img2video.yml") == video + ["model"]
+    assert names("video.yml") == ["model"] + video
+    assert names("img2video.yml") == ["model"] + video
     assert names("references_img2video.yml") == ["first_frame", "last_frame"]
 
 

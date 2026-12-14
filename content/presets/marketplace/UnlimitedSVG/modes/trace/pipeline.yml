@@ -1,0 +1,31 @@
+pipeline:
+  - name: "media_loader"
+    id: "media_loader"
+    enabled: true
+    configuration:
+      validate_files: true
+      max_file_size: 52428800
+      auto_detect_type: true
+      media:
+        - type: "image"
+          path: "{{ form.source_image }}"
+
+  - name: "param_emitter"
+    id: "param_emitter"
+    enabled: true
+    configuration:
+      quantity: 1
+      parameters:
+        - ["colors", "{{ form.colors }}"]
+        - ["curves", "{{ form.curves }}"]
+
+  - name: "vector_trace"
+    id: "tracer"
+    input:
+      - ["image", "media_loader", "image"]
+    enabled: true
+    configuration:
+      colors: "{{ form.colors }}"
+      curves: "{{ form.curves }}"
+      speckle: "{{ form.speckle }}"
+      corner_threshold: "{{ form.corner_threshold }}"

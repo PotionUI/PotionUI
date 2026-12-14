@@ -109,6 +109,7 @@ const initialFilters: GenerationHistoryFilters = {
 	usedPhrasebookLabel: undefined,
 	systemTag: undefined,
 	origin: undefined,
+	hasOpenNotes: false,
 	sortBy: 'created_at',
 	sortDir: 'desc'
 };
@@ -154,6 +155,7 @@ export function buildHistoryRequest(state: HistoryQueryState) {
 		usedPhrasebookValueId: filters.usedPhrasebookValueId || undefined,
 		systemTag: filters.systemTag || undefined,
 		origin: filters.origin || undefined,
+		hasOpenNotes: filters.hasOpenNotes || undefined,
 		minRating: filters.minRating || undefined,
 		favoritesOnly: filters.favoritesOnly || undefined,
 		sortBy: filters.sortBy,

@@ -1,0 +1,21 @@
+schema: 1
+
+cases:
+  - name: "ideogram46-txt2img"
+    mode: "txt2img"
+    seed: 12345
+    tags: ["needs-model"]
+    form:
+      prompt: "a stack of ceramic bowls on a kitchen counter, soft daylight"
+      resolution: "1024x1024"
+    models:
+      diffusion_model:
+        sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+      text_encoder:
+        sha256: "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f"
+      vae:
+        sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    checks:
+      min_outputs: 1
+      resolution: "1024x1024"
+      not_black: true

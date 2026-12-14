@@ -3,6 +3,7 @@
 	import { Input, Switch } from '$lib/components/ui';
 	import ApiKeysAccessSection from '../apikeys/ApiKeysAccessSection.svelte';
 	import McpCeilingSection from '../apikeys/McpCeilingSection.svelte';
+	import McpPushCeilingSection from '../apikeys/McpPushCeilingSection.svelte';
 	import PersonAccessSection from '../apikeys/PersonAccessSection.svelte';
 	import type { CeilingDraft } from '../apikeys/ceilingDraft.svelte';
 
@@ -55,4 +56,5 @@
 
 <ApiKeysAccessSection {settings} {savedSnapshot} {onSettingChange} />
 <McpCeilingSection {ceiling} />
+<McpPushCeilingSection />
 <PersonAccessSection />

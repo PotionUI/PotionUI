@@ -74,12 +74,14 @@ import { createRecipeModesApi } from './recipeModes';
 import { createApiKeysApi } from './apiKeys';
 import { createKitsApi } from './kits';
 import { createMcpToolsApi } from './mcpTools';
+import { createMcpPushApi } from './mcpPush';
 import { createSessionScriptsApi } from './sessionScripts';
 import { createInspirationsApi } from './inspirations';
 import { createFormulasApi } from './formulas';
 import { createFiltersApi } from './filters';
 import { createOrganizeApi } from './organize';
 import { createTabDraftsApi } from './tabDrafts';
+import { createNotesApi } from './notes';
 import { createEditsApi } from './edits';
 import { createEditorTasksApi } from './editorTasks';
 
@@ -135,12 +137,14 @@ export const api = {
 	...createApiKeysApi(apiClient.getClient()),
 	...createKitsApi(apiClient.getClient()),
 	...createMcpToolsApi(apiClient.getClient()),
+	...createMcpPushApi(apiClient.getClient()),
 	...createSessionScriptsApi(apiClient.getClient()),
 	...createInspirationsApi(apiClient.getClient()),
 	...createFormulasApi(apiClient.getClient()),
 	...createFiltersApi(apiClient.getClient()),
 	...createOrganizeApi(apiClient.getClient()),
 	...createTabDraftsApi(apiClient.getClient()),
+	...createNotesApi(apiClient.getClient()),
 	...createEditsApi(apiClient.getClient()),
 	...createEditorTasksApi(apiClient.getClient())
 };

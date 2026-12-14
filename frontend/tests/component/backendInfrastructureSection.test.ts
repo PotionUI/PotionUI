@@ -24,7 +24,8 @@ vi.mock('$lib/services/adminWebsocket', () => ({
 	adminWebSocket: {
 		isConnected: () => true,
 		connectAsync: vi.fn().mockResolvedValue(undefined),
-		onComputeStatus: () => () => {}
+		onComputeStatus: () => () => {},
+		onComputeRemoved: () => () => {}
 	}
 }));
 
@@ -124,7 +125,8 @@ describe('BackendInfrastructureSection', () => {
 		mounted = mountSection({ configured: false });
 		await settle();
 
-		expect(mounted.target.textContent).toContain('Preparing worker');
+		expect(mounted.target.textContent).toContain('Bringing up your GPU');
+		expect(mounted.target.textContent).toContain('GPU rented');
 		expect(mounted.target.textContent).toContain('Creating pod');
 		expect(mounted.target.textContent).toContain('Booting worker');
 		expect(mounted.target.querySelector('#provision-provider')).toBeFalsy();

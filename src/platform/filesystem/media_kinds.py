@@ -36,7 +36,10 @@ def media_item_kind(item: Any) -> Optional[str]:
     if not isinstance(item, dict):
         return None
     for key in ("type", "file_type", "media_type"):
-        declared = kind_from_declared(item.get(key))
+        value = item.get(key)
+        if isinstance(value, str) and value.strip().lower() == "vector":
+            return None
+        declared = kind_from_declared(value)
         if declared:
             return declared
     for key in _ITEM_NAME_KEYS:

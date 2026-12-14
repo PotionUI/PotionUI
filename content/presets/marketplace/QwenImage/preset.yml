@@ -47,6 +47,18 @@ configuration:
     type: "model_tags"
     label: "LoRA tags"
     description: "Only LoRAs with any of these tags appear in the LoRA picker."
+  upscaler_tags:
+    type: "model_tags"
+    label: "Upscaler tags"
+    description: "Only models with any of these tags appear in the Upscaler picker."
+  mediapipe_tags:
+    type: "model_tags"
+    label: "Mediapipe tags"
+    description: "Only models with any of these tags appear in the Mediapipe picker."
+  mediapipe_hand_tags:
+    type: "model_tags"
+    label: "Mediapipe hand tags"
+    description: "Only models with any of these tags appear in the Hand Detection Model picker."
 
 # balanced sourced from this preset's own header prose above (2512 checkpoint,
 # not distilled -> ~20 steps at cfg ~4.0). turbo is a PROPOSED fast profile
@@ -64,6 +76,11 @@ vars:
     - "camera"
   optional_prompt_modes:
     - "real"
+  prompt_weights_ignored_with_images:
+    - mode: "edit"
+      fields: ["source_image"]
+    - mode: "real"
+      fields: ["source_image"]
 
 llm:
   guide: |
@@ -79,6 +96,8 @@ llm:
     new viewpoint. Make it real mode turns an illustration, render or 3D shot into a
     photograph and keeps the composition; the prompt is optional and only describes
     what is in the picture (e.g. "a woman in a red coat on a rainy street").
+    Structure mode keeps the edges, depth, normals or pose of a picture and generates
+    a new image on them; describe the new image in full, the picture is not described to the model.
 
 prompt_syntax:
   "*":
@@ -93,6 +112,8 @@ formulas:
     speed:  { label: "Speed and sampling" }
     size:   { label: "Size" }
     loras:  { label: "LoRAs" }
+    control: { label: "Structure" }
+    enhance: { label: "Upscale and refine" }
     models: { label: "Models", preselect: false }
 
 negative_prompt:
@@ -104,3 +125,13 @@ modes:
   - edit
   - camera
   - real
+  - control
+  - inpaint
+  - upscale
+  - refine_faces
+
+modes_unvalidated:
+  - control
+  - inpaint
+  - upscale
+  - refine_faces

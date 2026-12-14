@@ -6,6 +6,7 @@
 		description?: string;
 		marker?: string;
 		markerLabel?: string;
+		unvalidated?: boolean;
 		issue?: string;
 		notice?: string;
 		action?: { label: string; onclick: () => void };
@@ -16,6 +17,7 @@
 	import type { Snippet } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import UnvalidatedBadge from './UnvalidatedBadge.svelte';
 	import DropdownShell from '$lib/components/drawer/DropdownShell.svelte';
 	import DrawerHeader from '$lib/components/drawer/DrawerHeader.svelte';
 	import { isMobile } from '$lib/stores/viewport';
@@ -27,7 +29,11 @@
 		placeholder = 'Select',
 		width = 400,
 		triggerDescription = false,
-		onchange,
+		onchange = () => {},
+		values = undefined,
+		onchangeValues = undefined,
+		allLabel = undefined,
+		summary = undefined,
 		trigger = undefined
 	}: {
 		value?: string | null;
@@ -36,7 +42,11 @@
 		placeholder?: string;
 		width?: number;
 		triggerDescription?: boolean;
-		onchange: (value: string) => void;
+		onchange?: (value: string) => void;
+		values?: string[];
+		onchangeValues?: (values: string[]) => void;
+		allLabel?: string;
+		summary?: string;
 		trigger?: Snippet<[{ open: boolean; selected: PickerOption | undefined; toggle: () => void; keydown: (event: KeyboardEvent) => void }]>;
 	} = $props();
 
@@ -46,7 +56,23 @@
 	let anchor = $state<HTMLElement>();
 	let selected = $derived(options.find((option) => option.value === value));
 
+	let multiple = $derived(values !== undefined);
+	let allChosen = $derived(multiple && options.length > 0 && options.every((option) => values?.includes(option.value)));
+
+	function toggleValue(next: string) {
+		const current = values ?? [];
+		onchangeValues?.(current.includes(next) ? current.filter((entry) => entry !== next) : [...current, next]);
+	}
+
+	function toggleAll() {
+		onchangeValues?.(allChosen ? [] : options.map((option) => option.value));
+	}
+
 	function choose(next: string) {
+		if (multiple) {
+			toggleValue(next);
+			return;
+		}
 		open = false;
 		onchange(next);
 	}
@@ -70,12 +96,15 @@
 	bind:this={anchor}
 	aria-haspopup="listbox"
 	aria-expanded={open}
+	aria-describedby={selected?.unvalidated ? `${uid}-unvalidated-explain` : undefined}
 	onclick={() => (open = !open)}
 	onkeydown={handleTriggerKeydown}
 >
 	{#if selected?.icon}<Icon name={selected.icon} className="w-3.5 h-3.5 flex-shrink-0 text-fg-muted" />{/if}
 	<span class="flex min-w-0 flex-1 flex-col">
-		{#if selected}
+		{#if multiple && summary}
+			<span class="truncate text-sm font-semibold text-fg">{summary}</span>
+		{:else if selected}
 			<span class="truncate text-sm font-semibold text-fg">{selected.label}</span>
 			{#if triggerDescription && selected.description}
 				<span class="truncate text-sm text-fg-subtle">{selected.description}</span>
@@ -87,6 +116,7 @@
 	{#if selected?.marker}
 		<span class="-ml-1 flex-shrink-0 font-mono text-sm text-fg-subtle" aria-hidden="true">{selected.marker}</span>
 	{/if}
+	{#if selected?.unvalidated}<UnvalidatedBadge id="{uid}-unvalidated" />{/if}
 	<Icon name="chevron-down" className="w-4 h-4 text-fg-subtle flex-shrink-0 transition-transform {open ? 'rotate-180' : ''}" />
 </button>
 {/if}
@@ -96,14 +126,33 @@
 		{#if $isMobile}
 			<DrawerHeader title={label} closeLabel="Close {label.toLowerCase()}" onClose={() => (open = false)} />
 		{/if}
-		<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5" role="listbox" aria-label={label} id="{uid}-list">
+		<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5" role="listbox" aria-multiselectable={multiple} aria-label={label} id="{uid}-list">
+			{#if multiple && allLabel}
+				<div class="picker-item mx-1.5 w-[calc(100%-0.75rem)] rounded">
+					<button
+						type="button"
+						role="option"
+						aria-selected={allChosen}
+						data-nav
+						class="picker-row flex w-full items-center gap-3 rounded px-2 py-2 text-left"
+						class:is-current={allChosen}
+						onclick={toggleAll}
+					>
+						<span class="min-w-0 flex-1 truncate text-base font-medium leading-[18px] text-fg">{allLabel}</span>
+						{#if allChosen}
+							<Icon name="check" className="h-3.5 w-3.5 flex-shrink-0 text-signal" />
+						{/if}
+					</button>
+				</div>
+			{/if}
 			{#each options as option (option.value)}
-				{@const current = option.value === value}
+				{@const current = multiple ? !!values?.includes(option.value) : option.value === value}
 				<div class="picker-item mx-1.5 w-[calc(100%-0.75rem)] rounded">
 					<button
 						type="button"
 						role="option"
 						aria-selected={current}
+						aria-describedby={option.unvalidated ? `${uid}-unvalidated-${option.value}-explain` : undefined}
 						data-nav
 						data-autofocus={current ? '' : undefined}
 						class="picker-row flex w-full items-center gap-3 rounded px-2 pt-2 text-left {option.action ? 'pb-1' : 'pb-2'}"
@@ -120,6 +169,7 @@
 								{#if option.markerLabel}
 									<span class="sr-only">{option.markerLabel}</span>
 								{/if}
+								{#if option.unvalidated}<UnvalidatedBadge id="{uid}-unvalidated-{option.value}" />{/if}
 							</span>
 							{#if option.description}
 								<span class="line-clamp-2 text-sm leading-4 text-fg-subtle">{option.description}</span>

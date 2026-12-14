@@ -7,15 +7,64 @@ only configuration surface it can have.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
+import re
+import ssl
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping, Optional
 
 
 class WorkerMisconfigured(RuntimeError):
     """The worker cannot start because a required setting is missing."""
+
+
+def _write_private_file(path: Path, text: str) -> Path:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="ascii", newline="\n") as handle:
+        handle.write(text)
+    return path
+
+
+_PEM_MARKER = "-----"
+_BASE64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
+
+
+def _decode_base64url(text: str) -> Optional[bytes]:
+    if not _BASE64URL.fullmatch(text):
+        return None
+    unpadded = text.rstrip("=")
+    try:
+        return base64.urlsafe_b64decode(unpadded + "=" * (-len(unpadded) % 4))
+    except (binascii.Error, ValueError):
+        return None
+
+
+def _der_to_pem(der: bytes, label: str) -> str:
+    body = base64.b64encode(der).decode("ascii")
+    lines = [body[start:start + 64] for start in range(0, len(body), 64)]
+    return "\n".join([f"-----BEGIN {label}-----", *lines, f"-----END {label}-----"])
+
+
+def _pem_from_env(value: Optional[str], label: str = "CERTIFICATE") -> Optional[str]:
+    text = (value or "").strip()
+    if not text:
+        return None
+    if text.startswith(_PEM_MARKER):
+        if "\n" not in text:
+            text = text.replace("\\n", "\n")
+        return text + "\n"
+    decoded = _decode_base64url(text)
+    if decoded is None:
+        return text + "\n"
+    if decoded.startswith(_PEM_MARKER.encode("ascii")):
+        return decoded.decode("ascii", errors="replace").strip() + "\n"
+    if label == "CERTIFICATE":
+        return ssl.DER_cert_to_PEM_cert(decoded)
+    return _der_to_pem(decoded, label) + "\n"
 
 
 @dataclass(frozen=True)
@@ -42,6 +91,26 @@ class WorkerConfig:
     #: existing direct WorkerConfig(...) construction (tests predating the
     #: model depot) keeps working without naming it.
     model_dir: Path = Path("/models")
+    tls_certificate_pem: Optional[str] = None
+    tls_private_key_pem: Optional[str] = field(default=None, repr=False)
+
+    @property
+    def tls_enabled(self) -> bool:
+        return self.tls_certificate_pem is not None and self.tls_private_key_pem is not None
+
+    def tls_server_options(self, directory: Path) -> dict:
+        if not self.tls_enabled:
+            return {}
+        certfile = _write_private_file(directory / "worker-tls-cert.pem", self.tls_certificate_pem)
+        keyfile = _write_private_file(directory / "worker-tls-key.pem", self.tls_private_key_pem)
+        try:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(certfile, keyfile)
+        except (ssl.SSLError, OSError) as exc:
+            raise WorkerMisconfigured(
+                "POTIONUI_WORKER_TLS_CERT and POTIONUI_WORKER_TLS_KEY do not hold a matching PEM "
+                f"certificate and private key ({type(exc).__name__})"
+            ) from None
+        return {"ssl_certfile": str(certfile), "ssl_keyfile": str(keyfile)}
 
     def requested_device(self) -> str:
         """What this worker was asked to run on, for the handshake to report.
@@ -66,6 +135,14 @@ class WorkerConfig:
                 "unauthenticated worker"
             )
 
+        tls_certificate_pem = _pem_from_env(source.get("POTIONUI_WORKER_TLS_CERT"))
+        tls_private_key_pem = _pem_from_env(source.get("POTIONUI_WORKER_TLS_KEY"), "PRIVATE KEY")
+        if (tls_certificate_pem is None) != (tls_private_key_pem is None):
+            raise WorkerMisconfigured(
+                "POTIONUI_WORKER_TLS_CERT and POTIONUI_WORKER_TLS_KEY must be set together - "
+                "refusing to start with only one of them"
+            )
+
         work_dir = Path(source.get("POTIONUI_WORKER_DIR", "./worker_data")).resolve()
         vram_raw = source.get("POTIONUI_WORKER_VRAM_GB")
 
@@ -82,4 +159,6 @@ class WorkerConfig:
             device=source.get("POTIONUI_WORKER_DEVICE") or None,
             dtype=source.get("POTIONUI_WORKER_DTYPE") or None,
             vram_limit_gb=float(vram_raw) if vram_raw else None,
+            tls_certificate_pem=tls_certificate_pem,
+            tls_private_key_pem=tls_private_key_pem,
         )

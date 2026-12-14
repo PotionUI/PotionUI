@@ -75,7 +75,7 @@ from src.features.generation.routing.health import BackendHealthTracker
 from src.features.generation.routing.load import BackendLoadLedger
 from src.features.generation.queue_dispatcher import CancelledBeforeStart, QueueDispatcher
 from src.features.generation.scheduling import FAIR, SchedulingPolicy
-from src.features.generation.prompt_expansion import PromptExpander
+from src.features.generation.prompt_expansion import LITERAL_JSON_PROMPTS_VAR, PromptExpander
 from src.features.generation.fixed_prompt import FixedPromptRun, apply_fixed_prompt, fixed_prompt_applies
 from src.features.generation.parameter_meta import ParamMetaStamp
 from src.features.generation.notifier import GenerationNotifier
@@ -99,7 +99,12 @@ from src.features.generation.status_tracker import (
 )
 from src.features.backends.backend_registry import BackendRegistry
 from src.features.backends.base_backend import BaseBackend
-from src.features.generation.routing.contracts import RoutingRequest
+from src.features.generation.routing.contracts import (
+    NoEligibleBackendError,
+    PinnedBackendUnavailableError,
+    RoutingRequest,
+)
+from src.features.generation.backend_pin import BackendPinPolicy
 from src.features.models.form_refs import (
     collect_model_ids,
     is_model_ref,
@@ -109,12 +114,13 @@ from src.features.models.form_refs import (
 from src.features.models.exceptions import ModelAccessDeniedException
 from src.features.presets.exceptions import PresetNotFoundException
 from src.features.presets.mode_fields import model_fields
-from src.pipelines.outputs import ErrorGenerationOutput, GenerationOutput, Progress, ProgressGenerationOutput
+from src.pipelines.outputs import ErrorGenerationOutput, GalleryGenerationOutput, GenerationOutput, Progress, ProgressGenerationOutput
 from src.features.generation.repository import generation_repo
 from src.features.generation.records import Generation
 from src.features.generation.dto import GenerationStatus
 from src.features.generation.exceptions import (
     AdminAuthorityRequired,
+    BackendPinError,
     DuplicateIdempotencyKey,
     ModeIsEditorError,
     IdempotencyKeyConflict,
@@ -470,6 +476,9 @@ def _submission_fingerprint(request) -> str:
         'negative_prompt': getattr(request, 'negative_prompt', None),
         'prompts': [plain(p) for p in prompts] if prompts else None,
     }
+    pinned = getattr(request, 'backend', None)
+    if isinstance(pinned, str) and pinned.strip():
+        payload['backend'] = pinned.strip()
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=_fingerprint_value).encode()).hexdigest()
 
 
@@ -594,7 +603,7 @@ class GenerationOrchestrator:
         model_locator: Optional['ModelLocator'] = None,
         content_safety: Optional['ContentSafetyManager'] = None,
         cloud_capabilities: Optional['CloudCapabilities'] = None,
-        model_filename_resolver: Optional[Callable[[str, List[str]], Optional[str]]] = None,
+        model_filename_resolver: Optional[Callable[[str, List[str], List[Any]], Optional[str]]] = None,
         cloud_policy: Optional['CloudGenerationPolicy'] = None,
         output_broadcaster: Optional['GenerationOutputBroadcaster'] = None,
         limit_guard: Optional['LimitGuard'] = None,
@@ -603,6 +612,7 @@ class GenerationOrchestrator:
         applied_prompt_repository: Optional['GenerationAppliedPromptRepository'] = None,
         *,
         kit_expander: KitExpander,
+        backend_pins: BackendPinPolicy,
     ):
         """
         Initialize the generation orchestrator.
@@ -686,6 +696,7 @@ class GenerationOrchestrator:
         self.cloud_capabilities = cloud_capabilities
         self.cloud_policy = cloud_policy
         self.user_repository = user_repository
+        self.backend_pins = backend_pins
         self.gpu_monitor = gpu_monitor
         self.limit_guard = limit_guard
 
@@ -1042,14 +1053,16 @@ class GenerationOrchestrator:
             user_id, storage_dir, field_overrides,
         )
 
+        pinned_id = self._resolve_pin(request, engine)
         router = self.router
         if router is not None:
-            decision = await router.route(RoutingRequest(
+            decision = await self._route_decision(RoutingRequest(
                 engine=engine,
                 preset=preset_template,
                 form_data=bound.values,
                 user_id=user_id,
                 mode=mode,
+                pinned_backend_id=pinned_id,
             ))
             backend = decision.chosen
         else:
@@ -1203,16 +1216,47 @@ class GenerationOrchestrator:
             'queue_position': None,
         }
 
-    async def _route(self, engine: str, preset_template, form_data, user_id: str, mode: Optional[str] = None):
+    def _resolve_pin(self, request, engine: str) -> Optional[str]:
+        return self.backend_pins.resolve(
+            getattr(request, 'backend', None), engine, request.preset_id, request._acts_as_admin
+        )
+
+    async def _route_decision(self, routing: RoutingRequest, reserve: bool = False):
+        try:
+            return await self.router.route(routing, reserve=reserve)
+        except (NoEligibleBackendError, PinnedBackendUnavailableError) as exc:
+            if routing.pinned_backend_id is None:
+                raise
+            raise self._pin_unusable(routing.pinned_backend_id, exc) from exc
+
+    def _pin_unusable(self, pinned_id: str, exc: Exception) -> BackendPinError:
+        config = self.backend_registry.backend_config_store.get_backend(pinned_id)
+        name = getattr(config, 'name', None) or pinned_id
+        if isinstance(exc, NoEligibleBackendError):
+            entry = next((c for c in exc.decision.candidates if c.backend_id == pinned_id), None)
+            reasons = '; '.join(entry.reasons) if entry is not None and entry.reasons else 'excluded'
+            return BackendPinError.unusable(f"Backend '{name}' cannot run this generation: {reasons}.")
+        return BackendPinError.unusable(f"Backend '{name}' is disabled or not available for this preset.")
+
+    async def _route(
+        self,
+        engine: str,
+        preset_template,
+        form_data,
+        user_id: str,
+        mode: Optional[str] = None,
+        pinned_backend_id: Optional[str] = None,
+    ):
         if self.router is None:
             backend = self.backend_registry.select_backend_for_generation(engine=engine)
             return backend, None, None
-        decision = await self.router.route(RoutingRequest(
+        decision = await self._route_decision(RoutingRequest(
             engine=engine,
             preset=preset_template,
             form_data=form_data or {},
             user_id=user_id,
             mode=mode,
+            pinned_backend_id=pinned_backend_id,
         ), reserve=True)
         return decision.chosen, decision, decision.summary()
 
@@ -1410,9 +1454,13 @@ class GenerationOrchestrator:
             if generation_origins:
                 _validate_generation_origins(generation_origins, user_id)
 
+            pinned_id = self._resolve_pin(request, engine)
+            if pinned_id is not None:
+                request.backend = pinned_id
+
             routed_form_data = request.form_data
             backend, decision, routing_summary = await self._route(
-                engine, preset_template, routed_form_data, user_id, mode
+                engine, preset_template, routed_form_data, user_id, mode, pinned_id
             )
             if getattr(decision, 'reserved', False) is True:
                 reserved_backend_id = backend.backend_id
@@ -1539,6 +1587,7 @@ class GenerationOrchestrator:
                 user_id=user_id,
                 status='pending',
                 backend_id=backend.backend_id,
+                pinned_backend_id=pinned_id,
                 tab_id=getattr(request, 'tab_id', None),
                 mode=mode,
                 prompt_state=prompt_state,
@@ -1606,6 +1655,7 @@ class GenerationOrchestrator:
                         form_data=routed_form_data or {},
                         user_id=user_id,
                         mode=mode,
+                        pinned_backend_id=pinned_id,
                     ),
                 },
             ))
@@ -1672,8 +1722,22 @@ class GenerationOrchestrator:
                 self._notifier.notify_warning(generation_id, user_id, message)
 
         return self._prompt_expander.expand_per_image(
-            generation_id, request, prompts, on_warning=on_warning
+            generation_id, request, prompts, on_warning=on_warning,
+            literal_json=self._preset_takes_literal_json(request),
         )
+
+    def _preset_takes_literal_json(self, request) -> bool:
+        loader = getattr(self, "preset_template_loader", None)
+        preset_id = getattr(request, "preset_id", None)
+        if loader is None or not preset_id:
+            return False
+        try:
+            template = loader.load_preset_by_id(preset_id)
+        except Exception:
+            logger.debug("literal JSON prompt lookup failed for preset %s", preset_id, exc_info=True)
+            return False
+        preset_vars = getattr(template, "vars", None)
+        return isinstance(preset_vars, dict) and preset_vars.get(LITERAL_JSON_PROMPTS_VAR) is True
 
     def _fixed_prompt_run(
         self,
@@ -2064,9 +2128,24 @@ class GenerationOrchestrator:
         Handlers (image/video/audio) catch their own save exceptions and
         report failure via `handler_metadata['processed'] = False` and/or a
         `save_error` message rather than raising - this is the one place
-        that turns that metadata back into a generation failure.
+        that turns that metadata back into a generation failure. A gallery
+        output carries no `temporary` of its own; each media item's metadata
+        is checked instead.
         """
-        if handler_metadata is None or getattr(output, 'temporary', True) is not False:
+        if handler_metadata is None:
+            return None
+        if isinstance(output, GalleryGenerationOutput):
+            for key in ('processed_images', 'processed_videos', 'processed_audios', 'processed_meshes', 'processed_vectors'):
+                for item in handler_metadata.get(key) or ():
+                    error = GenerationOrchestrator._item_save_error(item.get('temporary', True), item)
+                    if error:
+                        return error
+            return None
+        return GenerationOrchestrator._item_save_error(getattr(output, 'temporary', True), handler_metadata)
+
+    @staticmethod
+    def _item_save_error(temporary: Any, handler_metadata: Dict[str, Any]) -> Optional[str]:
+        if temporary is not False:
             return None
         if handler_metadata.get('processed') is False:
             return (

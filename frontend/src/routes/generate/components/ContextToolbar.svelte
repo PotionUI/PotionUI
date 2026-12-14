@@ -7,6 +7,7 @@
 	import type { ReadinessReport } from '$lib/services/api/setup';
 	import Icon from '$lib/components/Icon.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
+	import UnvalidatedBadge from '$lib/components/preset/UnvalidatedBadge.svelte';
 	import PickerSelect from '$lib/components/preset/PickerSelect.svelte';
 	import PresetPicker from '$lib/components/preset/PresetPicker.svelte';
 	import PresetThumbnail from '$lib/components/preset/PresetThumbnail.svelte';
@@ -207,11 +208,21 @@
 		return !!contextEl && contextEl.scrollWidth > contextEl.clientWidth + 1;
 	}
 
+	function pinnedCount(): number {
+		return pinnedEl?.querySelectorAll('[data-testid="formulas-button"]').length ?? 0;
+	}
+
+	let fitSize = '';
+	function barSize(): string {
+		return `${barEl?.clientWidth ?? 0}|${pinnedEl?.clientWidth ?? 0}|${pinnedCount()}`;
+	}
+
 	async function refit() {
 		const token = ++fitToken;
 		const el = barEl;
 		if (!el) return;
-		const pinned = pinnedEl?.querySelectorAll('[data-testid="formulas-button"]').length ?? 0;
+		fitSize = barSize();
+		const pinned = pinnedCount();
 		const narrow = el.clientWidth > 0 && el.clientWidth < TOOLS_BREAKPOINT;
 		let next: Fit = { visible: narrow ? 0 : Math.max(0, Math.min(tools.length, TOOL_CAP - pinned)), squeeze: 0, compact: false };
 		fit = next;
@@ -239,7 +250,9 @@
 	$effect(() => {
 		void disclosureKey;
 		if (!barEl || typeof ResizeObserver === 'undefined') return;
-		const observer = new ResizeObserver(() => void refit());
+		const observer = new ResizeObserver(() => {
+			if (barSize() !== fitSize) void refit();
+		});
 		observer.observe(barEl);
 		if (pinnedEl) observer.observe(pinnedEl);
 		const growth = new ResizeObserver(() => {
@@ -360,8 +373,9 @@
 								class="{controlClass(select.open)} {capClass || 'min-w-[132px] max-w-[240px]'} text-base font-medium"
 								aria-haspopup="listbox"
 								aria-expanded={select.open}
-								aria-labelledby="{uid}-mode {uid}-mode-value"
-																onclick={select.toggle}
+								aria-labelledby={select.selected?.unvalidated ? `${uid}-mode ${uid}-mode-value ${uid}-mode-unvalidated` : `${uid}-mode ${uid}-mode-value`}
+								aria-describedby={select.selected?.unvalidated ? `${uid}-mode-unvalidated-explain` : undefined}
+								onclick={select.toggle}
 								onkeydown={select.keydown}
 							>
 								<span class="ctx-valuerow">
@@ -372,6 +386,7 @@
 									{#if select.selected?.marker}
 										<span class="-ml-1 flex-shrink-0 font-mono text-sm text-fg-subtle" aria-hidden="true">{select.selected.marker}</span>
 									{/if}
+									{#if select.selected?.unvalidated}<UnvalidatedBadge id="{uid}-mode-unvalidated" />{/if}
 								</span>
 								<Icon name="chevron-down" className="h-[13px] w-[13px] flex-shrink-0 text-fg-subtle transition-transform {select.open ? 'rotate-180' : ''}" />
 							</button>

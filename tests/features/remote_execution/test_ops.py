@@ -18,6 +18,7 @@ from src.bootstrap.worker_container import WorkerContainer
 from src.features.models.locator import ModelFileUnavailable
 from src.features.models.records import Model
 from src.features.remote_execution import ops
+from src.features.remote_execution.transfers import RemotePushTracker
 from src.features.remote_execution.transport import WorkerTransport
 from src.features.remote_execution.worker.config import WorkerConfig
 from src.features.remote_execution.worker.coordinator import WorkerCoordinator
@@ -234,6 +235,36 @@ class TestPushModels(OpsTestCase):
         self.assertIsNotNone(results[0]["transfer_id"])
         dest = self.model_depot.depot_dir / _relative_path("checkpoint", "dit.safetensors")
         self.assertEqual(dest.read_bytes(), content)
+
+    def test_the_upload_runs_under_the_push_tracker_for_the_target_backend(self):
+        content = b"checkpoint bytes" * 100
+        self.repo.add(_model(
+            model_id="m-1", filename="dit.safetensors", role="checkpoint",
+            file_path=str(self._source("dit.safetensors", content)), content=content,
+        ))
+        tracker = RemotePushTracker()
+        seen = []
+        original = self.transport.upload_model
+
+        async def observed_upload(*args, **kwargs):
+            seen.append(tracker.is_pushing_to("backend-1"))
+            return await original(*args, **kwargs)
+
+        self.transport.upload_model = observed_upload
+
+        async def scenario():
+            results = await ops.push_models(
+                ["m-1"], model_repository=self.repo, transport=self.transport, model_locator=self.locator,
+                push_tracker=tracker, backend_id="backend-1",
+            )
+            await asyncio.sleep(0.2)
+            return results
+
+        results = self._run(scenario())
+
+        self.assertEqual(seen, [True])
+        self.assertIsNotNone(results[0]["transfer_id"])
+        self.assertFalse(tracker.is_pushing_to("backend-1"))
 
     def test_an_unreadable_model_is_reported_as_an_error_for_that_model_only(self):
         content = b"checkpoint bytes" * 100

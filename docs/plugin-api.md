@@ -59,15 +59,15 @@ import from those — the names are identical, so it is purely a matter of taste
 | **LLM** — contributing an LLM configuration type | `.llm` | `Adapter`, `HttpAdapter`, `OpenAIChatAdapter`, `RenderRequest`, `WireRequest`, `CapabilityProfile`, `ProfileLayer`, `Settings`, `ToolSpec`, the message parts, stream events and provider errors, `LLMConfig`, `DiscoveredModel`, `DiscoveredWindow` |
 | **Backends** — contributing an engine, and reading the enabled ones | `.backends` | `InProcessBackend`, `BaseBackendConfig`, `BackendStatus`, `BackendHealth`, `BackendModel`, `ModelListingNotSupported`, `deduplicate`, `list_backends()` (every enabled backend, highest priority first: what `GET /api/backends/enabled` returns for it, credentials redacted, plus `execution_device` (`"this_host_gpu"`, `"no_gpu"`, `"remote"` or `"unestablished"`), `max_concurrent_runs` and `vram_total_gb` / `vram_free_gb`; the VRAM is known only for a local native backend on the GPU this process monitors and is `None` otherwise; a backend that is enabled but not running reports `"unestablished"` and a `None` capacity; not user-scoped: it returns what `GET /api/backends/enabled` returns to any signed-in user) |
 | **Cloud** — contributing a hosted-model provider, reading the enabled models and pricing a run | `.cloud`, `.cloud_testing` | `estimate_cloud_cost(user, model_id, shots, driver=None)` (what a run of shots on an enabled cloud model would cost, the answer of `POST /api/cloud/models/{model_id}/estimate`; each shot is the route's `{"task", "params"}`; administrators only, `PermissionError` for anyone else; `ModelNotFoundException` for a model that is not an enabled cloud model), `DirectorEstimateError` (a `ValueError`: the shots it cannot price), `enabled_cloud_models(backend_id)` (the `CloudCatalogEntry` of each model turned on in a cloud backend's catalog, by slug: `model_id`, `label`, `provider_model_id`, `tasks`, `outputs` and its `spec`), `resolve_cloud_model(model_id)` (a `ResolvedCloudModel`: the `backend_id`, `driver` and catalog `entry` of an enabled cloud model, with its `spec`; `None` when no enabled cloud backend offers it), `CloudCatalogEntry`, `ResolvedCloudModel` (none of these reads carries a backend credential; the two catalog reads are unscoped: they do not check that a given user may reach a model, which `submit_generation` does and `visible_model_ids(user_id)` lists), and the provider kit: `register_cloud_provider`, `CloudProvider`, `CloudBackendConfig`, `CloudHttp`, `CloudModelSpec`, `ParamSpec`, `MediaInputSpec`, `PriceLine`, `CloudRequest`, `CloudJob`, `CloudStatus`, `CloudResult`, `CloudArtifact`, `CloudCost`, `CloudHealth`, `CloudError`, `LocalMedia`, `CANONICAL_PARAMS`, `MEDIA_ROLES`, `TASK_KINDS`, `CLOUD_BLOCKS`, `spec_problems`, `valid_specs`, `load_catalog_file`, `encode_media`, `decode_inline`, `default_error_mapper`, and (from `.cloud_testing`) `FakeCloudProvider`, `FakeCloudConfig`, `FakeBehaviour`, `FakeClock`, `ContractCase`, `run_contract`, `CONTRACT_CHECKS`, `fake_director_specs`, `fake_video_bytes`, `TINY_PNG`, `bind_plugin_backend` |
-| **Pipes** — contributing a pipeline step | `.pipes` | `BasePipe`, `PipeInput`, `PipeOutput`, `PipeInputSpec`, `PipeOutputSpec`, `PipeConfigSpec`, `IOType`, `GenerationOutput`, `ImageGenerationOutput`, `VideoGenerationOutput`, `MeshGenerationOutput`, `GalleryGenerationOutput`, `ProgressGenerationOutput`, `TextGenerationOutput`, `TextArtifactAction`, `ComfyUIWorkflowGenerationOutput`, `GenerationExecutionError`, `Icon`, `Progress`, `logger`, `OutputTypeSpec`, `SerializeContext`, `output_type_registry`, `DuplicateOutputTypeError`, `PreEncodedReference` (an already VAE-encoded reference a pipe hands to a `reference_latents` input), `MAX_BUNDLE_COPIES` (the most copies a prompt resource bundle row may ask for) |
+| **Pipes** — contributing a pipeline step | `.pipes` | `BasePipe`, `PipeInput`, `PipeOutput`, `PipeInputSpec`, `PipeOutputSpec`, `PipeConfigSpec`, `IOType`, `GenerationOutput`, `ImageGenerationOutput`, `VideoGenerationOutput`, `MeshGenerationOutput`, `VectorGenerationOutput`, `GalleryGenerationOutput`, `ProgressGenerationOutput`, `TextGenerationOutput`, `TextArtifactAction`, `ComfyUIWorkflowGenerationOutput`, `GenerationExecutionError`, `Icon`, `Progress`, `logger`, `OutputTypeSpec`, `SerializeContext`, `output_type_registry`, `DuplicateOutputTypeError`, `PreEncodedReference` (an already VAE-encoded reference a pipe hands to a `reference_latents` input), `MAX_BUNDLE_COPIES` (the most copies a prompt resource bundle row may ask for) |
 | **Native engine** — driving generation through the in-process engine directly | `.native` | `Conditioning`, `GeneratorContext`, `GeneratorKrea2Pipe`, `NativeGeneratorHandle`, `ProgressEmitter`, `native_step_hooks`, `load_native_component(path, kind)` (one component file, such as a `vae`, loaded on the CPU by the engine's own loader and returned as its wrapper: `.module`, `move_to(device)`, `unload()`) |
 | **Presets** — finding a preset, starting a generation | `.presets` | `PresetCollaborators`, `preset_operations`, `FilePresetRepository`, `GenerationRequest`, `PromptPair`, `PresetMedia`, `GalleryItem`, `lint_preset_dir`, `PRESET_MEDIA_MAX_BYTES` and `PRESET_COVER_VIDEO_MAX_BYTES` (the byte budgets the preset linter warns above for any preset media file and for a video cover), `downscale_and_save_webp`, `preset_template(preset_id)` (a deep copy of a loaded preset as its loader built it, a `PresetTemplate` whose fields follow the loader and are not yet a stable contract, or `None`), `resolve_preset_path(preset_id, reference)` (a path the preset names, with its `{{ paths.preset }}` and `{{ paths._shared }}` variables filled and resolved; `None` unless it stays inside the preset's folder or the shared presets folder), `preset_install_state(preset_id)` (a `PresetInstallState`: whether the preset is `installed` and `assigned` to anyone), `describe_preset` (a loaded preset's name, `vars` and modes, each with its default form and every form's fields as `type` + `required` + `multi`, and its `engine`, `category` and `requires`; `None` when no preset with that id is loaded, installed or not), `list_presets(user)` (a `PresetDescription` of each installed preset the user may run, the only one of these preset reads scoped to a user: `describe_preset`, `preset_template`, `resolve_preset_path` and `preset_install_state` take no user; see [Reading presets](#reading-presets)), `PresetDescription`, `ModeDescription`, `FieldDescription`, `bind_director_media(request, role, media, segment_id=None, promote=False, *, at=None, capabilities=None, field=None)` (puts a resolved image, from `resolve_media_ref` or `extract_frame`, into the request's Video Director document, keeping the rest of it. A single-shot document takes it as its `first` or `last` frame; with `promote=True` a first frame turns a text-only shot into a start-image shot and a last frame turns a start-image shot into a first-and-last shot. A `director` document takes `first` or `last` on `segment_id`, or a `keyframe` at `at` seconds from the start of that segment, as the preset's director mode allows: see [`media`](video-director.md#media) in docs/video-director.md. Role `reference` adds one media or a list of them (images, videos, audio tracks) to the reference pool of the preset mode, the form field `field` or the first of its `reference_fields`, and with `segment_id` cites them in that segment's prompt: see [`references`](video-director.md#references-segment). `capabilities` defaults to the preset's `vars.video_director` for the request's mode, read from the running application: a `director` document or a `reference` bound before the application has started, such as in a plugin's own unit tests, raises the container's `RuntimeError` unless `capabilities` is given. Raises `DirectorBindingError` with a `code`), `RequirementBackendInfo` (the resolved backend a `RequirementContext` carries: `id`, `engine`, `driver`, `config`) |
 | **Forms** — the field types core ships | `.forms` | `core_field_type_names()` (the names of every core non-container field type, e.g. to validate a `field_type` a form-building tool is handed) |
 | **Generation** — submitting, previewing, following and reading generations | `.generation` | `submit_generation`, `preview_memory`, `cancel_generation`, `generation_state`, `generation_record`, `generation_failure` (administrators only), `generation_active`, `list_generation_files`, `resolve_media_ref`, `get_session`, `get_session_snapshot`, `GenerationRequest`, `MediaRefError`, `SessionNotFoundError`, `IdempotencyKeyConflict`, and the errors `submit_generation` and `preview_memory` let through, to catch by type: `FormBindingError` (a `ValueError`: the form does not bind), `FormNotFoundException` (no form of that name), `NoBackendForEngineError` and `NoEligibleBackendError` (both `RuntimeError`: no backend can run the request) |
-| **Compute** — renting GPU compute for a Remote Native worker | `.compute` | `ComputeProvisioner`, `ComputeProvisionerError`, `ComputeStatus`, `ProvisionRequest`, `ProvisionResult`, `ProvisionProgress`, `ProgressReporter`, `ComputeFieldDescriptorV1`, `ComputeFieldOptionV1`, `COMPUTE_STATES`, `STATE_*`, `STAGE_*`, `COMPUTE_HOOKS` |
+| **Compute** — renting GPU compute for a Remote Native worker | `.compute` | `ComputeProvisioner`, `ComputeProvisionerError`, `ComputeCapacityError`, `ComputeStatus`, `ProvisionRequest`, `ProvisionResult`, `ProvisionProgress`, `ProgressReporter`, `ComputeFieldDescriptorV1`, `ComputeFieldOptionV1`, `ComputeFieldBadgeV1`, `ComputeFieldColumnV1`, `ComputeFieldGroupV1`, `WorkerTls`, `generate_worker_tls`, `worker_ssl_context`, `COMPUTE_STATES`, `STATE_*`, `STAGE_*`, `COMPUTE_HOOKS` |
 | **Storage** — keeping data | `.storage` | `db`, `generate_ulid`, `plugin_settings`, `Settings`, `SettingRepository`, `PluginRepository` |
 | **Testing** — running your plugin's tests against a scratch database | `.testing` | `scratch_database(path, *, core_schema=True)` (a new database in the file `path`, created on the spot: `FileExistsError` when the file already exists, `ValueError` for the application's own database file even before it exists; it carries the tables of every core migration, or no table at all with `core_schema=False`, and it is not the application's database until `use_database` makes it so), `use_database(database)` (a `with` block during which `db` and every repository behind this API read and write `database`; the database in place before comes back when the block ends, even when it raises). Both are loaded the first time a test asks for them, never by importing `src.plugin_api`. See [Testing your plugin against a scratch database](#testing-your-plugin-against-a-scratch-database) |
-| **Media** | `.media` | `convert_image_to_base64`, `BackgroundMattingModel`, `probe_video` (a `VideoProbe` from ffprobe, or `None`), `transcode_video(src, dest, TranscodeSpec(...), max_bytes=None)` (ffmpeg re-encode to webm VP9 or mp4 H.264: constant frame rate, even dimensions, no audio unless `keep_audio`; steps down a quality ladder to fit `max_bytes`; raises `VideoTranscodeError`, or `FfmpegUnavailableError` before writing anything when ffmpeg is missing), `find_ffmpeg`, `TranscodeSpec`, `VideoProbe`, `StreamingMp4Writer(out_path, width, height, fps)` (pipes RGB uint8 frames to ffmpeg into a video-only MP4; `write`, `close`, `abort`, or a `with` block; raises `FFmpegNotFoundError` when ffmpeg is missing), `has_audio_stream(path)`, `mux_audio_from_source(video_only, source, out_path)` (video of one file plus audio of another, stream-copied or AAC; returns `False` and leaves no partial file when there is no audio or ffmpeg fails), the frame schedule of frame interpolation, the one `interpolator/rife` uses: `source_per_output(src_fps, factor=2, target_fps=0.0)` (source frames per output frame, an exact `Fraction`: `1/factor`, or `src_fps/target_fps` with both rates as fractions), `output_fps(src_fps, factor=2, target_fps=0.0)`, `output_count(n_source, ratio)` (output frames for `n_source` source frames, the duration kept) and `slot(index, ratio)` (a `Slot`: output frame `index` lies between source frames `left` and `left + 1` at `t` in [0, 1), `t` snapped to 0 within 1e-3), so two interpolators given the same clip place the same frames, NTSC rates on long clips included; `extract_frame(user, ref, at="last", purpose="user_upload")` and `save_user_media(user, path, purpose="user_upload")` (async; one frame of a video the user may see, or a file the plugin wrote, stored as the user's upload and returned as a `StoredMedia`; see [Working with the user's media](#working-with-the-users-media)), `media_local_path(user, ref)` (the path on this server of the file of a media the user may see, or `None` when the storage keeps it elsewhere), `copy_media_file(user, ref, target)` (streams that file into a file of the plugin), `upload_formats()` (the file extensions the Library takes, by `media_type`), `StoredMedia`, and the media reference names of `.generation`: `resolve_media_ref`, `MediaRefError`, `HistoryMediaRef`, `LibraryMediaRef`, `ResolvedMedia`; and the image models of the application, for images the plugin holds: `image_embedder()` and `embed_images(images)` (SigLIP vectors, L2-normalized), `face_detector()` and `detect_faces(images, min_score=0.5)` (YuNet face boxes with five landmarks), `face_embedder()` and `embed_faces(faces)` (AuraFace identity vectors of faces given with their landmarks; see [Image vectors and faces](#image-vectors-and-faces)) |
+| **Media** | `.media` | `convert_image_to_base64`, `BackgroundMattingModel`, `probe_video` (a `VideoProbe` from ffprobe, or `None`), `transcode_video(src, dest, TranscodeSpec(...), max_bytes=None)` (ffmpeg re-encode to webm VP9 or mp4 H.264: constant frame rate, even dimensions, no audio unless `keep_audio`; steps down a quality ladder to fit `max_bytes`; raises `VideoTranscodeError`, or `FfmpegUnavailableError` before writing anything when ffmpeg is missing), `find_ffmpeg`, `TranscodeSpec`, `VideoProbe`, `StreamingMp4Writer(out_path, width, height, fps)` (pipes RGB uint8 frames to ffmpeg into a video-only MP4; `write`, `close`, `abort`, or a `with` block; raises `FFmpegNotFoundError` when ffmpeg is missing), `has_audio_stream(path)`, `mux_audio_from_source(video_only, source, out_path)` (video of one file plus audio of another, stream-copied or AAC; returns `False` and leaves no partial file when there is no audio or ffmpeg fails), the frame schedule of frame interpolation, the one `interpolator/rife` uses: `source_per_output(src_fps, factor=2, target_fps=0.0)` (source frames per output frame, an exact `Fraction`: `1/factor`, or `src_fps/target_fps` with both rates as fractions), `output_fps(src_fps, factor=2, target_fps=0.0)`, `output_count(n_source, ratio)` (output frames for `n_source` source frames, the duration kept) and `slot(index, ratio)` (a `Slot`: output frame `index` lies between source frames `left` and `left + 1` at `t` in [0, 1), `t` snapped to 0 within 1e-3), so two interpolators given the same clip place the same frames, NTSC rates on long clips included; `extract_frame(user, ref, at="last", purpose="user_upload")` and `save_user_media(user, path, purpose="user_upload")` (async; one frame of a video the user may see, or a file the plugin wrote, stored as the user's upload and returned as a `StoredMedia`; see [Working with the user's media](#working-with-the-users-media)), `delete_user_media(user, ref)` (async; deletes one of the user's helper files, `purpose="derived_artifact"`), `media_local_path(user, ref)` (the path on this server of the file of a media the user may see, or `None` when the storage keeps it elsewhere), `copy_media_file(user, ref, target)` (streams that file into a file of the plugin), `upload_formats()` (the file extensions the Library takes, by `media_type`), `StoredMedia`, and the media reference names of `.generation`: `resolve_media_ref`, `MediaRefError`, `HistoryMediaRef`, `LibraryMediaRef`, `ResolvedMedia`; and the image models of the application, for images the plugin holds: `image_embedder()` and `embed_images(images)` (SigLIP vectors, L2-normalized), `face_detector()` and `detect_faces(images, min_score=0.5)` (YuNet face boxes with five landmarks), `face_embedder()` and `embed_faces(faces)` (AuraFace identity vectors of faces given with their landmarks; see [Image vectors and faces](#image-vectors-and-faces)) |
 | **Models** — model metadata fields, provider links, resolving a model's file/folder across roots, and acting on catalog models | `.models` | `WellKnownModelMetadataField`, `get_model_provider_info`, `ModelFileUnavailable` (raised by `resolve_model_file` when the model's file is not reachable), `model_type_dirs`, `model_write_dir`, `resolve_model_file`, `model_for_path(path, admin=False)`, `model_for_sha256(sha256, *, size=None, hash_candidates="background", admin=False)` (the indexed model with that hash, or `None`; pass the file's `size` in bytes and a local copy that has not been hashed yet but has exactly that size can match as well: `"background"` queues at most eight of those candidates per call at the normal, rate-capped priority and answers `None` until they are done, `"paced"` verifies at most two of them through the rate-capped pool, waiting up to 15 minutes, `"inline"` hashes up to eight of them before answering at full speed, `"never"` only looks; `ValueError` for any other mode; unscoped; both leave out the operational fields - location, file size, hash - unless `admin=True`, for a caller that has checked the user is an admin), the hook `model_index.after_digests` (payload `model_ids`, at most once every 5 seconds: files finished being hashed, so a model's `sha256` is now known), `visible_model_ids(user_id)` (the models assigned to a user, directly or through their groups), `assign_model_to_user(model_id, user_id)` (`True` when newly assigned; fires `model_index.before_assign` / `after_assign`; raises `ModelAssignmentException`), `update_model_metadata(model_id, values)` (sets some shared attribute values, validated against the type's definitions; raises `InvalidModelMetadataException`, `ModelNotFoundException`), `run_provider_fetch(provider, model_ids)` (async; hashes any model that has no digest yet, one after another, then fills empty description, triggers, tags and previews from a provider plugin; `{"successful", "failed", "errors"}`; raises `ProviderFetchException` for an unknown or uninitialised provider, or a `model_index.before_fetch_info` veto), `ProviderFetchException`, `directory_aliases()`, `type_for_folder_name`, `model_types()` (the registered model types, plugin types included, read at call time), `HeaderView`, `TensorInfo`, `FamilyMatch`, `model_classifier_registry` (read-only) |
 | **Downloads** — queueing a download and following it | `.downloads` | `queue_model_download(url, *, filename=None, model_type=None, subdir=None, tags=None, checksum_sha256=None, provider_id=None, created_by=None, destination_backend_id=None)` (async; the queued download as a dict; raises `DownloadQueueException`, or its `UnsafeFilenameException` and `DownloadDestinationInvalid` subtypes - the latter when the subfolder, directory or remote backend cannot be used, as opposed to a queue that is blocked), `get_download(download_id)` (the download's current state, or `None`), `DownloadNotFoundException`. Declare the `download.after_complete` hook to be told when a download has landed (`download_id`, `created_by` ...; `model_id` or `duplicate_of` only for a plain local model download, the one kind indexed on completion) |
 | **User groups** — groups, membership, and the NSFW policy a user gets | `.groups` | `list_groups()`, `get_user_groups(user_id)`, `group_member_ids(group_id)` (groups are `{"id", "name", "is_system", "content_policy"}` dicts), `effective_content_policy(user_id)` (`"allowed"`, `"blur"` or `"blocked"`: the instance setting made stricter by the user's groups), `assign_models_to_group(group_id, model_ids, acting_user)` (the ids newly assigned, through the group operation and its hooks in that admin's name; `ValueError` for a non-admin actor or an unknown group) |
@@ -99,6 +99,18 @@ async def reindex(user: User = Depends(get_current_active_user)):
         raise HTTPException(status_code=403, detail="Admins only")
     ...
 ```
+
+Every response under `/api/` is sent with `X-Content-Type-Options: nosniff`. One whose
+`Content-Type` is SVG, HTML, XML (an `application/`, `text/` or `image/` `+xml` type
+included), JavaScript or PDF is also sent as a download, `Content-Disposition: attachment`
+with its file name kept, under `Content-Security-Policy: sandbox; default-src 'none'`: a
+plugin route cannot show such a document as a page of the application. The one exception
+is a script served from a plugin's own bundle, `/api/plugins/{plugin_id}/assets/...`,
+which the page loads with `import()` and which stays inline. A `+xml` type under another
+top-level type, such as `model/vnd.collada+xml`, is not a document a browser renders and
+is served as is. Responses under `/api/media/` also carry `Cross-Origin-Resource-Policy`,
+`same-site` by default; set `MEDIA_CROSS_ORIGIN_RESOURCE_POLICY` to `same-origin`, or to
+`cross-origin` for a frontend served from another site than the API.
 
 A chat tool:
 
@@ -158,6 +170,85 @@ routing through it. `temporary=False` is what persists the file and writes its `
 row; `temporary=True` saves to `tmp/` and records nothing. Only `.glb` is accepted, and
 the file is validated as glTF-binary before it is stored — an emitted file that is not
 one fails the save rather than being served to a viewer as a broken mesh.
+
+A pipe that finishes a vectorization pipeline emits the SVG text itself:
+
+```python
+from src.plugin_api import GalleryGenerationOutput, VectorGenerationOutput
+
+
+def process(self, pipe_input, generation_outputs):
+    generation_outputs(GalleryGenerationOutput(
+        images=[],
+        vectors=[VectorGenerationOutput(svg=svg_text, temporary=False, seed=seed)],
+    ))
+```
+
+`VectorGenerationOutput` can also be emitted on its own, outside a gallery. Its pipe
+output type is `IOType.VECTOR`. The handler never stores the text as emitted: it runs it
+through `sanitize_svg` (`src/platform/filesystem/vector_formats.py`), writes the result as
+a `.svg` file and records a `files` row typed `VECTOR`, with `width` and `height` read from
+the root element when the pipe did not set them. A document the sanitizer refuses fails
+the save.
+
+The sanitizer parses with expat and rebuilds the document from an allowlist:
+
+- It refuses a DOCTYPE, any entity declaration or undeclared entity (so entity expansion
+  such as the billion laughs never runs), a root other than `<svg>` in the SVG namespace
+  (or with no namespace), more than 2 MiB of text, more than 50,000 elements, or nesting
+  deeper than 64 levels.
+- It keeps only shapes, groups, `defs`, `symbol`, `use`, text (`text`, `tspan`,
+  `textPath`, `title`, `desc`), gradients and stops, `clipPath`, `mask`, `pattern`,
+  `marker`, and `filter` with the primitives that only recolour, blur, offset or combine
+  the drawing (`feImage`, `feTurbulence`, `feDisplacementMap`, `feConvolveMatrix`,
+  `feTile` and the lighting primitives are not kept). Any other element is dropped with
+  everything inside it, among them `script`, `style`, `foreignObject`, `image`, `iframe`,
+  `a`, `animate*`, `set`, `switch` and `metadata`. A `<style>` element is not kept
+  either, but its rules are inlined first (see below). Names are matched exactly and after
+  namespace resolution, so an upper-case name or an SVG element under a foreign namespace
+  is dropped too. Comments and processing instructions are dropped.
+- It keeps only geometry and presentation attributes. Every `on*` handler goes, and so
+  does any attribute in a namespace other than XLink's `href` and `xml:space`. `href` and
+  `xlink:href` survive only as a local `#id` reference. An attribute or `style`
+  declaration survives only if it contains no `url()` other than `url(#id)`, no CSS
+  escape or comment, and no function other than colours, transforms and `calc()`;
+  `style` keeps only presentation properties and the `font` shorthand.
+- It inlines `<style>` rules into each matching element's `style` attribute, so a
+  drawing styled through `class` keeps its look. Only rules whose selectors need no
+  tree context are applied: a type (`rect`), `.class`, `#id`, or a type joined with one
+  class or id, in a comma-separated list. Declarations go through the same `style`
+  allowlist, and the cascade follows specificity, then source order, with the element's
+  own `style` winning. At-rules (`@import`, `@media`, `@font-face`, ...), descendant,
+  attribute and pseudo selectors are dropped. More than 2,000 rules is refused. A rule
+  keeps one declaration per property, and a document that would grow past 2 MiB once its
+  rules are inlined is refused.
+- An `id` that repeats one earlier in the document is dropped, so a reference resolves
+  to the first element with that id, as in a browser.
+- It refuses a document whose `<use>` references, whose `url(#id)` references to a
+  `pattern`, `marker`, `mask` or `clipPath`, and whose `pattern` `href` inheritance would render more than 200,000 elements once
+  expanded, or whose references form a cycle, so a nested fan-out cannot hang the
+  viewer. A `stdDeviation` or `radius` above 1,000 is dropped, and so is
+  a `filter`, `pattern` or `mask` region above 1,000 %, above 10 times the bounding box,
+  or above 1,000,000 user units.
+- It writes the result back with the SVG namespace as default and XLink declared only
+  when an `xlink:href` is kept.
+
+`sanitize_svg_with_report` returns the same text with a `SanitizeReport`: how many
+elements, attributes, `style` declarations and stylesheet rules were removed, and how
+many rules were inlined. The handler logs it, so content stripped from a pipe's SVG is
+never silent.
+
+Vectors are not scanned by the content-safety output gate, and the media index does
+not tag or embed them, the same as meshes and audio. This is deliberate: core has no
+SVG rasterizer, and the sanitizer already removes everything that could load or run
+content.
+
+`probe_svg` reads `width` and `height` (a positive number of user units or `px`, at most
+1,000,000) and `viewBox` from the root; a value it cannot read is `None`.
+`crop_svg_view_box(svg, x, y, width, height)` sanitizes the document and points its
+`viewBox` at the given rectangle, scaling `width` and `height` by the original ratio of
+size to `viewBox`: `generator/deepseek_ocr` uses it to cut the padding its model draws
+around the picture.
 
 A hook handler:
 
@@ -391,6 +482,55 @@ settings:
 
 `href` and `link_label` are optional. `/admin?tab=settings&view=<group>` opens Admin →
 Settings on that group.
+
+### Grouping and richer controls
+
+A settings form with many entries can be organised without changing any stored key. All of
+these keys are optional, and a manifest that uses none of them renders exactly as before.
+
+| Key | On | Effect |
+|---|---|---|
+| `group` | any entry | Entries sharing a `group` render under one heading, in order of first appearance. Entries without one stay in a leading unlabelled block. |
+| `help` | any entry | One short line shown under the label. When it is set, `description` moves into an info tooltip beside the label; without it, `description` shows inline as before. |
+| `unit` | `string`, `number` | A short unit (`GB`, `Mbps`, `$/hr`) shown beside the input. |
+| `widget: chips` | `string` | A comma-separated value rendered as removable chips with a free-text add box. `suggestions` (a list of strings) adds one-click chips. The stored value stays the comma-separated string. |
+| `widget: range` | `number` | A slider. Needs numeric `min` and `max`; `step` is optional. |
+| `widget: live_select` | `string` | A dropdown whose options are fetched from the plugin's compute provisioner. `live_options` names the provisioner's `provider_id`. When the list cannot be loaded the field falls back to a plain text input. |
+| `test_connection` | secret entry | Adds a **Test connection** button under the field and shows the result next to it. The value is the compute provider id. The button is disabled while the key has unsaved changes, because the test uses the saved key. |
+
+An invalid combination (a `range` without `min`/`max`, a `live_select` without `live_options`,
+`test_connection` on a non-secret entry, an unknown `widget`) makes the manifest fail
+validation.
+
+```yaml
+settings:
+  - name: "api_key"
+    type: "string"
+    label: "API Key"
+    group: "Connection"
+    is_secret: true
+    test_connection: "runpod"
+  - name: "gpu_type_id"
+    type: "string"
+    label: "Default GPU"
+    group: "Defaults"
+    widget: "live_select"
+    live_options: "runpod"
+  - name: "allowed_cuda_versions"
+    type: "string"
+    label: "CUDA versions"
+    group: "Placement"
+    widget: "chips"
+    suggestions: ["13.0", "12.9"]
+  - name: "min_reliability"
+    type: "number"
+    label: "Minimum reliability"
+    group: "Machine filters"
+    widget: "range"
+    min: 0
+    max: 1
+    step: 0.01
+```
 
 ## API keys on plugin routes
 
@@ -2978,6 +3118,37 @@ class VastAiComputeProvisioner(ComputeProvisioner):
     async def terminate(self, handle: str) -> None: ...
 ```
 
+### Reporting what a resource costs
+
+Cost is optional and additive. `ProvisionResult` (from `provision()` and `start()`)
+and `ComputeStatus` (from `status()`) each accept three more fields, all `None` by
+default, so a provisioner that reports nothing keeps working and its rows simply
+show no prices:
+
+| Field | Meaning |
+|---|---|
+| `price_per_hour` | what the resource bills per hour while it runs |
+| `stopped_price_per_hour` | what keeps billing while it is stopped or paused (storage) |
+| `started_at` | a timezone-aware `datetime`: when the current run began, as the provider knows it |
+
+Report `price_per_hour` and `started_at` from `status()` as well: core stores whatever
+the provider reports on every heartbeat, so a rate that changes at the provider (or
+a start that happened in its console) is picked up. Core multiplies the rate by the
+elapsed time to accrue each rental's cost; do not report an accrued total yourself.
+
+### Testing the connection and live settings options
+
+A provisioner can opt in to two optional capabilities used by the settings form above:
+
+- `supports_connection_test = True` with `async def test_connection(self) -> ConnectionTestResult`
+  returns `ConnectionTestResult(ok, summary)`, for example `"Connected · balance $12.50 · 1 running"`.
+  Raise `ComputeProvisionerError` for a rejected key; its message is shown as the failed summary.
+  Core exposes it as `POST /api/admin/provisioning/providers/{provider_id}/test-connection`
+  (409 for a provider that does not opt in).
+- `async def setting_options(self, name) -> List[ComputeFieldOptionV1]` returns the live options
+  for a `live_select` setting called `name`; the default returns none. Core exposes it as
+  `GET /api/admin/provisioning/providers/{provider_id}/settings/{name}/options`.
+
 ### The lifecycle core drives
 
 `POST /api/admin/provisioning` validates the form against `describe_fields()`,
@@ -3019,6 +3190,119 @@ reports.
 Stages are free strings; the admin UI has labels for `preparing`, `creating`,
 `starting`, `waiting_worker` and `ready`, and humanizes anything else.
 
+### Form defaults and stored values
+
+A `ComputeFieldDescriptorV1` may carry a `default`. The rent form starts the field on it
+(a `select` starts on the default option, a `text` or `number` input is filled with it and
+shows it as its placeholder), so a provider can put the field on a sensible choice, such as a
+GPU that is in stock. The form values submitted with a rental are stored with the
+`provisioned_compute` row, and `ProvisionRequest.values` is exactly what was submitted.
+
+### Option badges
+
+A `select` option (`ComputeFieldOptionV1`) takes `value`, `label`, an optional short `detail`
+(shown muted under the label) and optional `badges`, a list of `ComputeFieldBadgeV1(label, tone)`
+shown as small chips next to the label, such as a VRAM size or a stock level. `tone` is one of
+`neutral`, `success`, `warning`, `danger`, `info` or `signal`; anything else renders as
+`neutral`. Options without badges render as before.
+
+### Offer tables
+
+A `select` field can render as a priced, filterable offer table instead of a dropdown. Set
+`display="offers"` and describe the table:
+
+- `columns`: a list of `ComputeFieldColumnV1(key, label, kind)`. `kind` is one of `text`, `gb`
+  (a number of gigabytes), `money_hr` (dollars per hour, the column the table sorts by first),
+  `stock` (`high`, `medium`, `low` or `out`, drawn as a meter and a word), `chips` (a list of
+  short strings, such as data centers or countries; two show and the rest collapse into
+  "+N"), `percent` (a fraction, `0.989` is "98.9%") and `rate` (megabits per second, shown as
+  Mbps or Gbps). An unknown kind renders as `text`.
+- each option's `cells`: a dict from column `key` to its value. The first column is the row's
+  name (the option's `label` is the fallback), and a missing or `None` cell shows as a dash.
+  `label`, `detail` and `badges` stay as the fallback for clients that do not know offer tables.
+- `groups`: optional `ComputeFieldGroupV1(key, label, detail)` headings, with each option's
+  `group` naming the one it sits under. Order the options in-stock first; rows are sorted by
+  price within a group and the operator can sort by any column. A `stock` column also turns on
+  the "In stock only" switch, and a `gb` column the minimum-VRAM chips.
+
+A `stock` cell of `out` shows the row as out of stock but still selectable. Picking one turns on
+core's "keep trying" fields (see below) and the button reads "Rent when available": the rental
+waits for capacity and nothing bills until the provider places it.
+
+Cells with keys no column names are free for the form's "Your rental" summary. `storage_gb_month`
+(dollars per gigabyte-month) on an offer, or on the selected storage option, prices what keeps
+billing while the machine is stopped, and `size_gb` on a storage option gives an existing
+volume's size.
+
+Other fields take a `group` that decides where the offers form places them: `mode` (a segmented
+control above the table, such as on-demand or interruptible), `filter` (the row above the table:
+a `select` becomes a region-style dropdown, a `boolean` a switch, a `number` a "max" input),
+`storage` (a `select` becomes choice cards, a `number` an input), `summary` (the "Your rental"
+pane, such as a maximum bid) and `advanced` (collapsed). Fields without a `group` render in the
+main flow. Without any `display="offers"` field the form is the plain list of fields it always
+was, and `columns`, `groups`, `cells` and `group` are left out of the response entirely.
+
+### No capacity and "keep trying"
+
+Raise `ComputeCapacityError` (a `ComputeProvisionerError`, exported from `src.plugin_api.compute`)
+from `provision()` when the provider has nothing free for the request right now, and leave no billed
+resource behind. Core appends three fields to every provisioner's rent form: `keep_trying`
+(`boolean`), `retry_every_seconds` and `retry_stop_after_minutes` (`number`). When `keep_trying` is
+on, core calls `provision()` again after the interval whenever it raises `ComputeCapacityError`, and
+fails the row at once on any other error. The three keys are removed from `ProvisionRequest.values`,
+`describe_fields(values)` and `values_for_another()`, so a provisioner never sees them. Retrying
+holds nothing across an app restart, and a provisioner that reuses what it already created (a
+volume, for example) should do so on each call.
+
+### Conditional and bounded fields
+
+A `ComputeFieldDescriptorV1` may carry `visible_when={"key": "other_field", "equals": value}`.
+The rent form shows the field only while that other field's value equals `value`, and leaves a
+hidden field out of the submitted `values`. Unlike `depends_on`, it never reloads the fields.
+`min_value` sets the lowest value a `number` field accepts and `unit` is a short suffix shown beside it, such as `s` or `min`. A `boolean` field renders as a
+switch and is submitted as a real boolean.
+
+### Renting another pod like an existing one
+
+Admin -> Backends can rent a second pod "like" an existing rental. Core copies the source
+backend's settings, takes the stored form values of the source rental (a rental made before
+values were stored falls back to its `gpu_type_id` alone) and provisions under a new name.
+
+Override `values_for_another(handle, values)` on your `ComputeProvisioner` to adjust those values
+before the second `provision()`. It is optional, not abstract, and the default returns `values`
+unchanged. `handle` is the source rental's handle and `values` its stored form values; return
+the values the second rental should be provisioned with, for example the same storage volume
+and data centre so both pods share it. Raise `ComputeProvisionerError` when a copy is not
+possible; its message reaches the operator.
+
+### Serving the worker over HTTPS
+
+By default core talks to the worker over whatever `base_url` you return. A provider whose
+platform does not terminate HTTPS for the pod can have the worker serve TLS itself and have
+core pin the certificate, using three helpers from `src.plugin_api.compute`:
+
+| Name | Does |
+|---|---|
+| `generate_worker_tls()` | Returns a `WorkerTls` holding a new self-signed EC certificate and private key, both PEM strings (`certificate_pem`, `private_key_pem`). Make one per rental |
+| `WorkerTls` | The pair `generate_worker_tls()` returns |
+| `worker_ssl_context(certificate_pem)` | A client `ssl.SSLContext` that trusts only that certificate, with no hostname check, for your own handshake with the worker |
+
+The flow:
+
+1. In `provision()`, call `generate_worker_tls()`.
+2. Start the worker with the pair as the environment variables `POTIONUI_WORKER_TLS_CERT` and
+   `POTIONUI_WORKER_TLS_KEY` (see "Configuration" in [Remote Native](remote-native.md)). The worker
+   then serves HTTPS; set them together, never one alone.
+3. Use an `https://` `base_url` and `worker_ssl_context(certificate_pem)` for your own readiness
+   handshake.
+4. Return `ProvisionResult(..., tls_certificate=tls.certificate_pem)`. Core stores it on the
+   backend and the app trusts only that certificate when it talks to the worker.
+
+Return the same `tls_certificate` from `start()` as well. Core writes `tls_certificate` from
+every result it receives, so a result without one clears the pin, and a provider that does not
+use TLS simply leaves it `None`. The private key stays with the pod: keep it in the pod's
+environment so `start()` does not have to generate a new pair, and never return it.
+
 ### The heartbeat
 
 Once a row is out of `provisioning`/`starting`, the status monitor calls `status(handle)`
@@ -3032,6 +3316,7 @@ minimum 5) with a per-call timeout, and writes `status`, `status_detail` and
 | `stopped` | paused/exited, by the operator or by the provider |
 | `missing` | the provider no longer knows the handle |
 | `unreachable` | the provider says running but the worker handshake fails |
+| `paused` | the provider took the resource away and keeps it (an outbid interruptible machine); it returns by itself, so core disables the backend, never terminates it, and re-enables it on `running` |
 | `failed` | the resource is in an error state the provider reports as such |
 | `unknown` | you could not ask (raise `ComputeProvisionerError`; core stores the message as detail) |
 
@@ -3206,10 +3491,11 @@ A media is named by the reference `resolve_media_ref` takes (see
 | Function | Does |
 |---|---|
 | `await extract_frame(user, ref, at="last", purpose="user_upload")` | Takes one frame of a video the user may see and stores it as their PNG upload, named after the video: `clip-frame-last.png`, `clip-frame-2.5s.png`. `at` is `"last"` or a number of seconds from the start, turned into a frame with the frame rate `probe_video` reads, so `at` in seconds needs `ffprobe` and `"last"` does not |
-| `await save_user_media(user, path, purpose="user_upload")` | Stores a file the plugin wrote, at an absolute path on this server, as the user's upload, the way `POST /api/media/upload` stores one: the `media.before_upload` hooks, the same file stored once per user and purpose, thumbnails, and the user's plan. Its extension decides what it is: an image, a video, an audio file or a 3D model |
+| `await save_user_media(user, path, purpose="user_upload")` | Stores a file the plugin wrote, at an absolute path on this server, as the user's upload, the way `POST /api/media/upload` stores one: the `media.before_upload` hooks, the same file stored once per user and purpose, thumbnails, and the user's plan. Its extension decides what it is: an image, a video, an audio file or a 3D model. An `.svg` file is run through `sanitize_svg` and stored as the sanitized text, with `media_type` `"vector"`; one the sanitizer refuses is `upload_rejected`. An HTML, XML, JavaScript or PDF file is refused: by its extension as `unsupported_media`, by its first bytes as `upload_rejected` |
+| `await delete_user_media(user, ref)` | Deletes one of the user's helper files (`purpose="derived_artifact"`): its Library row and its file, the way `DELETE /api/media/uploads/{filename}` deletes an upload. `ref` is the `{"kind": "library", "item_id"}` reference `save_user_media` or `extract_frame` returned. A Library item the user browses (`purpose="user_upload"`) is never deleted: it is reported as `not_found`, like an unknown item or one of another user |
 | `media_local_path(user, ref)` | The path on this server of the file of a media the user may see, or `None` when the storage keeps it elsewhere, such as object storage. The path is the stored file itself: read it, never write, move or delete it |
 | `copy_media_file(user, ref, target)` | Streams the file of a media the user may see into `target`, a file of the plugin, wherever the storage keeps it. A copy that fails leaves no file at `target` |
-| `upload_formats()` | The file extensions the Library takes, keyed by the `media_type` a stored file of that extension gets: `{"image": [".bmp", ".gif", ...], "video": [...], "audio": [...], "model": [".glb"]}`, each list sorted and read when called. `save_user_media` stores exactly these. A plugin can hand them to its page for a file picker, leaving out any its own code cannot read |
+| `upload_formats()` | The file extensions the Library takes, keyed by the `media_type` a stored file of that extension gets: `{"image": [".bmp", ".gif", ...], "video": [...], "audio": [...], "model": [".glb"], "vector": [".svg"]}`, each list sorted and read when called. `save_user_media` stores exactly these. A plugin can hand them to its page for a file picker, leaving out any its own code cannot read |
 
 `extract_frame` and `save_user_media` return a `StoredMedia`: the keys of a `ResolvedMedia`, which
 a media field and `bind_director_media` take (`value`, `uploads/<file>`; `media_type`;
@@ -3226,8 +3512,8 @@ Refusals raise `MediaRefError` with a `code`:
 
 | `code` | When |
 |---|---|
-| `invalid_ref` | The reference is not a reference object, is malformed or has other keys; `at` is not `"last"` or a finite number of seconds, 0 or more; `path` is relative |
-| `not_found` | The media is not one the user may see, or its file is gone; `path` is not a file |
+| `invalid_ref` | The reference is not a reference object, is malformed or has other keys; `at` is not `"last"` or a finite number of seconds, 0 or more; `path` is relative; `delete_user_media` was given a history reference |
+| `not_found` | The media is not one the user may see, or its file is gone; `path` is not a file; `delete_user_media` was given an item that is not a helper file of the user |
 | `not_a_video` | `extract_frame` was given an image or an audio file |
 | `extract_failed` | The frame could not be read, for example at a time past the end of the video, or the frame rate could not be read for `at` in seconds |
 | `unsupported_media` | `save_user_media` was given a file whose extension is not one of an image, a video, an audio file or a 3D model |
@@ -3236,9 +3522,15 @@ Refusals raise `MediaRefError` with a `code`:
 
 A full storage plan raises `LimitExceeded` (`src.plugin_api.limits`), as the upload route does.
 `save_user_media` checks the plan and the helper file cap against the size of the file before it
-reads it. Without a user, `extract_frame` and `save_user_media` raise `PermissionError`.
-`media_local_path` and `copy_media_file` raise `invalid_ref` and `not_found` only, and a copy lets
-the error of the storage through when it fails.
+reads it. Without a user, `extract_frame`, `save_user_media` and `delete_user_media` raise
+`PermissionError`. `media_local_path` and `copy_media_file` raise `invalid_ref` and `not_found`
+only, and a copy lets the error of the storage through when it fails.
+
+The same file is stored once per user and purpose, so a helper file is one row for every helper
+file of that user with the same bytes: those `save_user_media` and `extract_frame` stored, and
+those the application stores itself, such as a painted mask or a file of an editor task. Deleting
+its `ref` removes it for all of them. Delete only a helper file whose bytes your plugin produced
+itself, such as a cut or a render, once nothing of the plugin still uses it.
 
 `save_user_media` stores whatever file it is given. Give it files your plugin wrote, never a path
 taken from a request.

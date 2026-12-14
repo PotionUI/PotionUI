@@ -24,7 +24,7 @@ _CUDA_OOM_MARKERS = (
 _DRIVER_OOM_MARKERS = tuple(message.lower() for message in DRIVER_OOM_MESSAGES)
 
 _MODEL_FILE_EXTENSIONS = (
-    ".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".onnx",
+    ".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".onnx", ".task",
 )
 
 _MISSING_FILE_MARKERS = ("no such file or directory", "file not found", "does not exist")
@@ -83,6 +83,13 @@ _CATEGORIES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
         (
             "Re-download the model from Models -> Downloads",
             "Check the file wasn't moved or deleted on disk",
+        ),
+    ),
+    "model_not_selected": (
+        "A model this preset needs was not selected.",
+        (
+            "Pick the model in the preset's model fields",
+            "If the picker offers none, assign the model to the user or a group they belong to in Administration -> Models",
         ),
     ),
     "disk_full": (
@@ -199,6 +206,10 @@ _USER_CATEGORIES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     ),
     "missing_model_file": (
         "A model this needs isn't available on the server.",
+        ("Try a different model", _ASK_ADMIN),
+    ),
+    "model_not_selected": (
+        "A model this needs isn't available to your account.",
         ("Try a different model", _ASK_ADMIN),
     ),
     "disk_full": (
@@ -379,6 +390,11 @@ def _is_missing_model_file(exc: BaseException) -> bool:
     return isinstance(exc, FileNotFoundError) and _has_any(str(exc).lower(), _MODEL_FILE_EXTENSIONS)
 
 
+def _is_model_not_selected(exc: BaseException) -> bool:
+    from src.platform.runtime.native.errors import ModelNotSelectedError
+
+    return isinstance(exc, ModelNotSelectedError)
+
 def _is_disk_full(exc: BaseException) -> bool:
     return isinstance(exc, OSError) and exc.errno == errno.ENOSPC
 
@@ -416,6 +432,7 @@ _EXCEPTION_CHECKS: Tuple[Tuple[str, Callable[[BaseException], bool]], ...] = (
     ("cuda_oom", _is_cuda_oom),
     ("host_ram_oom", _is_host_ram_exhausted),
     ("missing_model_file", _is_missing_model_file),
+    ("model_not_selected", _is_model_not_selected),
     ("disk_full", _is_disk_full),
     ("corrupt_weights", _is_corrupt_weights),
     ("auth_required", _is_auth_required),

@@ -14,6 +14,7 @@ blowing up.
 """
 
 import dataclasses
+import json
 import logging
 import random
 from dataclasses import dataclass
@@ -185,6 +186,17 @@ def _sample_channel(
     )
 
 
+def is_json_document(text: str) -> bool:
+    stripped = (text or "").strip()
+    if not stripped or stripped[0] not in "{[":
+        return False
+    try:
+        json.loads(stripped)
+    except ValueError:
+        return False
+    return True
+
+
 def expand_prompts(
     positive: str,
     negative: str,
@@ -195,6 +207,7 @@ def expand_prompts(
     plugin_registry: Any = None,
     generation_id: Optional[str] = None,
     on_warning: Optional[Callable[[str], None]] = None,
+    literal_json: bool = False,
 ) -> List[ExpandedPrompt]:
     """
     Expand an authored prompt template into one realization per image.
@@ -227,7 +240,8 @@ def expand_prompts(
             plugin_registry, generation_id, i, seed, "pre", positive, negative
         )
 
-        p_parsed = parse_channel("positive", p_template)
+        literal = literal_json and is_json_document(p_template)
+        p_parsed = None if literal else parse_channel("positive", p_template)
         n_parsed = parse_channel("negative", n_template)
 
         image_ctx = ctx
@@ -241,7 +255,7 @@ def expand_prompts(
 
         # SamplingContext is a frozen dataclass, so per-image seeding is a replace.
         seeded = dataclasses.replace(image_ctx, rand=random.Random(seed))
-        p_text = _sample_channel(
+        p_text = p_template.strip() if literal else _sample_channel(
             image_ctx, seeded, p_template, p_parsed, "positive", values, seed, failures
         ).strip()
         n_text = _sample_channel(

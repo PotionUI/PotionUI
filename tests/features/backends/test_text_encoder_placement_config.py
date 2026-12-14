@@ -19,6 +19,7 @@ from src.features.backends.records import Backend
 from src.features.backends.routes import BackendController
 from src.platform.runtime.native.memory import text_encoder as te_settings
 from src.platform.settings.settings import Settings
+from tests.fixtures.kits import inert_pins
 
 
 @pytest.fixture(autouse=True)
@@ -118,7 +119,7 @@ def controller():
     registry = Mock(spec=BackendRegistry)
     registry.refresh_backends = AsyncMock()
     registry.backend_config_store = store
-    return BackendController(Mock(spec=Settings), registry)
+    return BackendController(Mock(spec=Settings), registry, backend_pins=inert_pins())
 
 
 @pytest.mark.asyncio

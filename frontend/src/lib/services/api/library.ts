@@ -31,6 +31,10 @@ export interface LibraryItem {
 	has_alpha?: boolean | null;
 	has_audio?: boolean | null;
 	source_generation_id?: string | null;
+	source_output_id?: string | null;
+	notes_open?: number;
+	notes_total?: number;
+	has_unread_reply?: boolean;
 	provenance?: Record<string, unknown> | null;
 	made_in_editor?: LibraryMadeInEditor | null;
 }
@@ -68,6 +72,7 @@ export interface LibraryFacetScope {
 
 export interface LibraryFacets {
 	media_types: Record<string, number>;
+	has_open_notes?: number;
 }
 
 /** Mirrors `BulkDeleteLibraryByCriteriaRequest` (src/features/library/dto.py). */

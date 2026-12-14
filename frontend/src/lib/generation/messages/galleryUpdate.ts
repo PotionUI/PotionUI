@@ -4,7 +4,7 @@ import { resolveOwnership } from './ownership';
 import { peekGenerationOutputs, setGenerationOutputs } from './generationOutputs';
 import { batchPromptFields, batchTileLabel } from '$lib/generation/promptBatch';
 
-function mergeSavedImages(previous: any[], incoming: any[]): any[] {
+function mergeSaved(previous: any[], incoming: any[]): any[] {
 	const merged = [...previous];
 	for (const image of incoming) {
 		const at = merged.findIndex((existing) => existing.originalUrl === image.originalUrl);
@@ -28,6 +28,7 @@ generationMessageRegistry.register('gallery_update', {
 		let nextVideos = cached.videos;
 		let nextAudios = cached.audios;
 		let nextMeshes = cached.meshes;
+		let nextVectors = cached.vectors ?? [];
 
 		// The message has 'images' array (base64 data) AND 'image_urls_list' (metadata)
 		const suppressed = message.preview_suppressed === true;
@@ -113,7 +114,7 @@ generationMessageRegistry.register('gallery_update', {
 					const entry = message.image_urls_list?.[index];
 					return !!(entry && (entry.original || entry.path));
 				});
-			nextImages = allSaved ? mergeSavedImages(cached.images, incomingImages) : incomingImages;
+			nextImages = allSaved ? mergeSaved(cached.images, incomingImages) : incomingImages;
 		}
 
 		// Handle final videos. The serializer provides the playable API path on
@@ -201,11 +202,29 @@ generationMessageRegistry.register('gallery_update', {
 				.filter(Boolean);
 		}
 
+		if (!suppressed && Array.isArray(message.vector_urls_list)) {
+			const incomingVectors = message.vector_urls_list
+				.filter((vector: any) => vector?.path)
+				.map((vector: any) => ({
+					url: vector.path,
+					originalUrl: vector.path,
+					file_type: 'vector',
+					vector_format: vector.vector_format ?? 'svg',
+					derived: vector.derived === true,
+					width: vector.width,
+					height: vector.height,
+					view_box: vector.view_box,
+					seed: vector.seed
+				}));
+			nextVectors = mergeSaved(nextVectors, incomingVectors);
+		}
+
 		setGenerationOutputs(ctx.generationId, {
 			images: nextImages,
 			videos: nextVideos,
 			audios: nextAudios,
-			meshes: nextMeshes
+			meshes: nextMeshes,
+			vectors: nextVectors
 		});
 
 		// Video Director run tracking (PLAN.md §C W3): the row thumb switches to
@@ -235,7 +254,9 @@ generationMessageRegistry.register('gallery_update', {
 							batchVideos: nextVideos,
 							batchAudios: nextAudios,
 							batchMeshes: nextMeshes,
-							workbenchTotal: nextImages.length + nextVideos.length + nextAudios.length + nextMeshes.length
+							batchVectors: nextVectors,
+							workbenchTotal:
+								nextImages.length + nextVideos.length + nextAudios.length + nextMeshes.length + nextVectors.length
 						}
 					}
 				: {}),

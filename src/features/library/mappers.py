@@ -88,6 +88,7 @@ def upload_to_item(
         has_alpha=upload.has_alpha,
         has_audio=upload.has_audio,
         source_generation_id=upload.source_generation_id,
+        source_output_id=upload.source_output_id,
         provenance=upload.provenance,
         made_in_editor=made_in_editor,
     )

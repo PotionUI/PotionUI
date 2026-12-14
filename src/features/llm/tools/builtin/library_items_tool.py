@@ -59,6 +59,7 @@ class ListLibraryItemsTool(BaseTool):
                 "search": {"type": "string", "description": "Match against file names."},
                 "media_type": {"type": "string", "enum": list(LIBRARY_MEDIA_TYPES)},
                 "collection_id": {"type": "string", "description": "Only items in this library collection."},
+                "has_open_notes": {"type": "boolean", "description": "Only items with an open review note, counting the notes on the generation output they were saved from."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIBRARY_LIMIT, "default": DEFAULT_LIBRARY_LIMIT},
                 "offset": {"type": "integer", "minimum": 0, "default": 0},
             },
@@ -87,6 +88,7 @@ class ListLibraryItemsTool(BaseTool):
                 search=kwargs.get("search") or None,
                 limit=limit,
                 offset=offset,
+                has_open_notes=bool(kwargs.get("has_open_notes")),
             )
         except ValueError as e:
             return ToolResult(success=False, data="", error=str(e))
@@ -126,6 +128,9 @@ class ListLibraryItemsTool(BaseTool):
                 "is_favorite": item.is_favorite,
                 "collections": [{"id": c.id, "name": c.name} for c in collections.get(item.id, [])],
             }
+            if context.notes is not None:
+                entry["notes_open"] = item.notes_open
+                entry["notes_total"] = item.notes_total
             entries.append({k: v for k, v in entry.items() if v is not None})
 
         payload: Dict[str, Any] = {

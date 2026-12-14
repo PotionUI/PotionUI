@@ -83,6 +83,7 @@ class Overrides:
     collection_ids: Optional[List[str]] = None
     idempotency_key: Optional[str] = None
     if_settings_hash: Optional[str] = None
+    backend: Optional[str] = None
 
 
 def overrides_from(body: Any) -> Overrides:
@@ -97,6 +98,7 @@ def overrides_from(body: Any) -> Overrides:
         seed=overrides.seed,
         count=overrides.count,
         form=dict(overrides.form),
+        backend=overrides.backend,
         tag_ids=body.tag_ids,
         collection_ids=body.collection_ids,
         idempotency_key=body.idempotency_key,
@@ -472,6 +474,8 @@ class SessionRequests:
         request.pop("tab_id", None)
         if overrides.idempotency_key:
             request["idempotency_key"] = overrides.idempotency_key
+        if overrides.backend:
+            request["backend"] = overrides.backend
         self._validate_form(template, mode, request, user_id, locks, locked)
         snapshot = self._sanitized(request, locked)
         summary = {

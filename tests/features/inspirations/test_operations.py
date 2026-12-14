@@ -10,18 +10,22 @@ configuration.
 
 import dataclasses
 import json
+import dataclasses
+import os
 import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from tests.fixtures.persistence_base import PersistenceTestBase
+from src.platform.http.errors import InvalidInputError
 from src.features.fields.builtin import register_builtin_fields
 from src.features.generation.file_repository import FileRepository
 from src.features.generation.parameter_repository import GenerationParameterRepository
 from src.features.generation.records import File
 from src.features.generation.repository import GenerationRepository
 from src.features.inspirations import operations
+from src.features.inspirations.dto import inspiration_to_dto
 from src.features.inspirations.collaborators import InspirationCollaborators
 from src.features.inspirations.repository import InspirationRepository
 from src.features.inspirations.storage import inspiration_media_key
@@ -167,6 +171,7 @@ class InspirationTestBase(PersistenceTestBase):
         seed=12345,
         form_data=None,
         mode=None,
+        file_type="IMAGE",
     ):
         """A generation, one final IMAGE file, its bytes on disk, and a couple
         of generation_parameters rows (mirrors what a real run leaves).
@@ -202,7 +207,7 @@ class InspirationTestBase(PersistenceTestBase):
 
         file_record = self.file_repo.create(File(
             file_path=self.file_store.get_relative_path(str(on_disk)),
-            file_type="IMAGE",
+            file_type=file_type,
             user_id=owner,
             mime_type="image/png",
             file_size=len(content),
@@ -216,6 +221,12 @@ class InspirationTestBase(PersistenceTestBase):
         self.parameter_repo.create_batch(generation_id, "steps", [30])
 
         return generation_id, file_record, on_disk
+
+    def _with_medium_thumbnail(self, file_record, source, content=b"thumb-pixels"):
+        thumb = source.parent / "0_medium.webp"
+        thumb.write_bytes(content)
+        self.file_repo.set_thumbnail_paths([file_record.id], None, thumb.name, None)
+        return thumb
 
 
 class TestPublish(InspirationTestBase):
@@ -396,6 +407,102 @@ class TestParamsSnapshotSurvivesGenerationDeletion(InspirationTestBase):
         self.assertTrue(copied.exists())
 
 
+class TestPublishThumbnail(InspirationTestBase):
+
+    def test_publish_copies_the_medium_thumbnail_into_the_inspiration(self):
+        generation_id, file_record, source = self._generated_file()
+        self._with_medium_thumbnail(file_record, source)
+
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Thumbed")
+
+        thumb_name = insp.media[0]["thumbnail"]
+        copied = self.storage_driver.local_path(f"inspirations/{insp.id}/{thumb_name}")
+        self.assertEqual(copied.read_bytes(), b"thumb-pixels")
+        dto = inspiration_to_dto(insp)
+        self.assertEqual(dto["media"][0]["thumbnail_url"], f"/api/media/inspirations/{insp.id}/{thumb_name}")
+
+    def test_publish_without_a_source_thumbnail_leaves_it_null(self):
+        generation_id, file_record, source = self._generated_file()
+
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Plain")
+
+        self.assertIsNone(insp.media[0]["thumbnail"])
+        self.assertIsNone(inspiration_to_dto(insp)["media"][0]["thumbnail_url"])
+
+    def test_publish_picks_the_first_available_size_in_medium_small_large_order(self):
+        cases = [
+            ("small only", (b"s", None, None), b"s"),
+            ("small and large", (b"s", None, b"l"), b"s"),
+            ("medium and small", (b"s", b"m", None), b"m"),
+            ("large only", (None, None, b"l"), b"l"),
+        ]
+        for label, (small, medium, large), expected in cases:
+            with self.subTest(label):
+                generation_id, file_record, source = self._generated_file()
+                names = []
+                for suffix, data in (("small", small), ("medium", medium), ("large", large)):
+                    if data is None:
+                        names.append(None)
+                        continue
+                    thumb = source.parent / f"0_{suffix}.webp"
+                    thumb.write_bytes(data)
+                    names.append(thumb.name)
+                self.file_repo.set_thumbnail_paths([file_record.id], *names)
+
+                insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], label)
+
+                copied = self.storage_driver.local_path(f"inspirations/{insp.id}/{insp.media[0]['thumbnail']}")
+                self.assertEqual(copied.read_bytes(), expected)
+
+    def test_publish_with_a_thumbnail_missing_on_disk_still_succeeds_without_one(self):
+        generation_id, file_record, source = self._generated_file()
+        self.file_repo.set_thumbnail_paths([file_record.id], None, "gone.webp", None)
+
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Missing")
+
+        self.assertIsNone(insp.media[0]["thumbnail"])
+        self.assertEqual(insp.media[0]["filename"], source.name)
+
+    def test_publish_succeeds_without_a_thumbnail_when_copying_it_fails(self):
+        generation_id, file_record, source = self._generated_file()
+        thumb = self._with_medium_thumbnail(file_record, source)
+        real_put_file = self.storage_driver.put_file
+
+        def put_file(key, path):
+            if Path(path) == thumb:
+                raise OSError("disk full")
+            return real_put_file(key, path)
+
+        self.storage_driver.put_file = put_file
+
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Flaky")
+
+        self.assertIsNone(insp.media[0]["thumbnail"])
+        self.assertTrue(self.storage_driver.local_path(f"inspirations/{insp.id}/{source.name}").exists())
+
+    def test_publish_skips_a_thumbnail_that_escapes_the_storage_root(self):
+        generation_id, file_record, source = self._generated_file()
+        outside = Path(self.temp_dir) / "outside.webp"
+        outside.write_bytes(b"secret")
+        escaping = os.path.relpath(outside, source.parent)
+        self.file_repo.set_thumbnail_paths([file_record.id], None, escaping, None)
+
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Escape")
+
+        self.assertIsNone(insp.media[0]["thumbnail"])
+
+    def test_delete_removes_the_copied_thumbnail(self):
+        generation_id, file_record, source = self._generated_file()
+        self._with_medium_thumbnail(file_record, source)
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Doomed")
+        copied = self.storage_driver.local_path(f"inspirations/{insp.id}/{insp.media[0]['thumbnail']}")
+        self.assertTrue(copied.exists())
+
+        operations.delete(self.collaborators, insp.id, self.user_id)
+
+        self.assertFalse(copied.exists())
+
+
 class TestDelete(InspirationTestBase):
 
     def test_delete_removes_row_and_copied_files(self):
@@ -539,6 +646,71 @@ class TestCollections(InspirationTestBase):
 
         with self.assertRaises(ValueError):
             operations.delete_collection(self.collaborators, theirs.id, self.user_id)
+
+
+class TestActiveContentInspirations(InspirationTestBase):
+
+    def _published_legacy_svg(self, content):
+        generation_id, _, source = self._generated_file(content=content, suffix=".svg")
+        with patch("src.features.inspirations.operations.publishing.has_active_extension", return_value=False):
+            return operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Old")
+
+    def test_a_stored_svg_cannot_be_published(self):
+        generation_id, _, source = self._generated_file(content=b"<svg/>", suffix=".svg")
+
+        with self.assertRaises(InvalidInputError):
+            operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Mine")
+
+    def test_a_vector_output_is_refused_with_a_clear_error(self):
+        generation_id, _, source = self._generated_file(content=b"<svg/>", suffix=".svg", file_type="VECTOR")
+
+        with self.assertRaises(InvalidInputError) as raised:
+            operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Mine")
+
+        self.assertEqual(raised.exception.code, "vector_not_publishable")
+
+    def test_an_svg_already_published_is_saved_sanitized_as_a_vector(self):
+        insp = self._published_legacy_svg(
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script>'
+            b'<rect width="1" height="1" onclick="x()"/></svg>'
+        )
+
+        operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
+
+        uploads = self.upload_repo.list_for_user(self.other_user_id)
+        self.assertEqual(len(uploads), 1)
+        self.assertEqual(uploads[0].media_type, "vector")
+        self.assertEqual(uploads[0].mime_type, "image/svg+xml")
+        copied = self.file_resolver.get_uploads_directory(self.other_user_id) / uploads[0].filename
+        content = copied.read_bytes()
+        self.assertNotIn(b"script", content)
+        self.assertNotIn(b"onclick", content)
+        self.assertIn(b"<rect", content)
+        self.assertEqual(uploads[0].file_size, len(content))
+
+    def test_an_entry_declared_as_svg_under_another_name_is_saved_sanitized_as_a_vector(self):
+        generation_id, file_record, source = self._generated_file(
+            content=b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><rect/></svg>',
+        )
+        with self.db.get_cursor() as cursor:
+            cursor.execute("UPDATE files SET mime_type = ? WHERE id = ?", ("image/svg+xml", file_record.id))
+        insp = operations.publish(self.collaborators, self.user_id, generation_id, [source.name], "Old")
+
+        operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
+
+        uploads = self.upload_repo.list_for_user(self.other_user_id)
+        self.assertEqual([(u.media_type, u.mime_type) for u in uploads], [("vector", "image/svg+xml")])
+        self.assertTrue(uploads[0].filename.endswith(".svg"))
+        copied = self.file_resolver.get_uploads_directory(self.other_user_id) / uploads[0].filename
+        self.assertNotIn(b"script", copied.read_bytes())
+
+    def test_an_invalid_published_svg_is_skipped(self):
+        insp = self._published_legacy_svg(b"<html><script>alert(1)</script></html>")
+
+        with self.assertRaises(InvalidInputError):
+            operations.save_to_library(self.collaborators, insp.id, self.other_user_id)
+
+        self.assertEqual(self.upload_repo.list_for_user(self.other_user_id), [])
 
 
 if __name__ == "__main__":

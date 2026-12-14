@@ -83,7 +83,7 @@
 	isOpen
 	title="Models this rule matches"
 	subtitle="Checked against the conditions as they are now, before anything is saved."
-	sizeClass="md:w-[min(820px,calc(100vw-64px))] md:max-w-none md:h-[min(720px,88vh)]"
+	sizeClass="md:w-[min(820px,calc(100vw-64px))] 2xl:w-[min(1100px,calc(100vw-64px))] md:max-w-none md:h-[min(720px,88vh)] 2xl:h-[min(900px,88vh)]"
 	on:close={onclose}
 >
 	<div class="flex h-full min-h-0 flex-1 flex-col" data-testid="matches-dialog">

@@ -48,6 +48,20 @@ class TestUploadSourceGeneration(LibraryTestBase):
 
         self.assertIsNone(item.source_generation_id)
 
+    def test_copy_from_generation_records_the_exact_output(self):
+        _, file_record, _ = self._generated_file()
+
+        item = operations.copy_generation_file(self.collaborators, file_record.id, self.user_id)
+
+        self.assertEqual(item.source_output_id, file_record.id)
+        self.assertEqual(self.upload_repo.get_by_id(item.id, self.user_id).source_output_id, file_record.id)
+
+    def test_a_direct_upload_has_no_source_output(self):
+        row = self._row()
+
+        self.assertIsNone(self.upload_repo.get_by_id(row.id, self.user_id).source_output_id)
+        self.assertIsNone(upload_to_item(row, []).source_output_id)
+
 
 if __name__ == "__main__":
     unittest.main()

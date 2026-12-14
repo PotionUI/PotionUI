@@ -265,12 +265,26 @@ class GpuMonitor:
         """
         self._vram_cap_gb = float(cap_gb) if cap_gb is not None else None
 
+    def get_configured_vram_cap(self, max_vram_gb: Optional[float] = None) -> Optional[float]:
+        return effective_vram_budget_gb(self._vram_cap_gb, max_vram_gb, None)
+
+    def _with_reclaimable(self, available_gb: float, reclaimable_gb: float) -> float:
+        boosted = available_gb + reclaimable_gb
+        try:
+            total_mb = self.get_total_vram()
+        except Exception:
+            return boosted
+        return boosted if total_mb is None else min(boosted, total_mb / 1024)
+
     def get_vram_budget(
         self,
         max_vram_gb: Optional[float] = None,
         safety_margin: float = 0.85,
+        reclaimable_gb: float = 0.0,
     ) -> Optional[float]:
         available = self.get_available_vram()
+        if available is not None and reclaimable_gb > 0.0:
+            available = self._with_reclaimable(available, reclaimable_gb)
         available_vram = None if available is None else available * safety_margin
         budget = effective_vram_budget_gb(self._vram_cap_gb, max_vram_gb, available_vram)
         logger.debug(

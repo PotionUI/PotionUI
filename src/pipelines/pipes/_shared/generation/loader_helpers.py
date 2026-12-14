@@ -295,12 +295,36 @@ def windowed_stack_fingerprint(loras: List[Dict[str, Any]]) -> str:
 _NATIVE_SAFETY_MARGIN = 0.97
 
 
+def _lifecycle_for(pipe_input: PipeInput) -> Any:
+    models = pipe_input.input.get("MODELS", None)
+    return models if hasattr(models, "reclaim_foreign_vram") else None
+
+
+def _reclaim_for_budget(pipe_input: PipeInput, gpu: Any) -> float:
+    lifecycle = _lifecycle_for(pipe_input)
+    if lifecycle is None:
+        return 0.0
+    index = getattr(gpu, "device_index", 0)
+    device = f"cuda:{index if isinstance(index, int) else 0}"
+    try:
+        lifecycle.reclaim_foreign_vram(device)
+        idle = lifecycle.idle_resident_gb(device)
+    except Exception as exc:
+        logger.warning("Reclaiming idle VRAM before the budget read failed (%s); budget uses the VRAM actually free", exc, exc_info=True)
+        return 0.0
+    return float(idle) if isinstance(idle, (int, float)) and idle > 0 else 0.0
+
+
 def vram_budget(pipe_input: PipeInput, vram_limit_gb: Any, log_tag: str) -> Optional[float]:
     """Read the VRAM budget off the ``GPU`` service, logging under ``log_tag``."""
     gpu = pipe_input.input.get("GPU", None)
     if gpu is None:
         return None
-    budget = gpu.get_vram_budget(vram_limit_gb, safety_margin=_NATIVE_SAFETY_MARGIN)
+    reclaimable = _reclaim_for_budget(pipe_input, gpu)
+    if reclaimable > 0.0:
+        budget = gpu.get_vram_budget(vram_limit_gb, safety_margin=_NATIVE_SAFETY_MARGIN, reclaimable_gb=reclaimable)
+    else:
+        budget = gpu.get_vram_budget(vram_limit_gb, safety_margin=_NATIVE_SAFETY_MARGIN)
     logger.info("[%s] VRAM budget: %s", log_tag, budget)
     return budget
 

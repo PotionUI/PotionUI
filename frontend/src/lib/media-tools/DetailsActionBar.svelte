@@ -18,6 +18,13 @@
 		onChange: (ids: string[]) => void;
 	}
 
+	export interface BarNotes {
+		active: boolean;
+		count: number;
+		unread: boolean;
+		onToggle: () => void;
+	}
+
 	export interface BarFavorite {
 		active: boolean;
 		onToggle: () => void;
@@ -30,6 +37,8 @@
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import TagSelector from '$lib/components/TagSelector.svelte';
 	import PluginSlot from '$lib/components/plugins/PluginSlot.svelte';
+	import { frontendHooks } from '$lib/stores/plugins';
+	import { slotContributions } from '$lib/extensions/slotContributionStore';
 	import { Button, Kbd } from '$lib/components/ui';
 	import { getIconPath } from '$lib/utils/IconLibrary';
 	import TabFooter from '$lib/tool-tabs/TabFooter.svelte';
@@ -69,6 +78,7 @@
 		scope,
 		context = null,
 		favorite = null,
+		notes = null,
 		tags = null,
 		pageActions = [],
 		downloadActions = [],
@@ -83,6 +93,7 @@
 		scope: 'history' | 'library';
 		context?: MediaToolContext | null;
 		favorite?: BarFavorite | null;
+		notes?: BarNotes | null;
 		tags?: BarTags | null;
 		pageActions?: BarAction[];
 		downloadActions?: BarAction[];
@@ -95,6 +106,7 @@
 	} = $props();
 
 	const starPath = getIconPath('star') as string;
+	const PLUGIN_ACTIONS_HOOK = 'image.actions';
 	const BAR_PADDING = 12;
 
 	let barEl = $state<HTMLElement>();
@@ -129,6 +141,7 @@
 			available,
 			widths,
 			favorite: !!favorite,
+			notes: !!notes,
 			tags: !!tags,
 			pageIds: pageActions.map((action) => action.id),
 			download: hasDownload,
@@ -136,18 +149,6 @@
 			edit: model.edit.length > 0
 		})
 	);
-
-	let visibleIds = $derived([
-		...(model.edit.length > 0 ? ['edit'] : []),
-		...(model.effects.length > 0 ? ['effects'] : []),
-		...(favorite && !folded.has('favorite') ? ['favorite'] : []),
-		...(tags && !folded.has('tags') ? ['tags'] : []),
-		...pageActions.filter((action) => !folded.has(action.id)).map((action) => action.id),
-		...(hasDownload && !folded.has('download') ? ['download'] : []),
-		'more'
-	]);
-
-	let currentId = $derived(visibleIds.includes(activeId) ? activeId : (visibleIds[0] ?? 'more'));
 
 	onMount(() => {
 		void loadPluginMediaTools();
@@ -188,7 +189,7 @@
 	});
 
 	$effect(() => {
-		void [model, pageActions, downloadActions, favorite?.active, tags?.selectedIds.length];
+		void [model, pageActions, downloadActions, favorite?.active, tags?.selectedIds.length, notes?.count];
 		void tick().then(() => measure());
 	});
 
@@ -379,6 +380,29 @@
 		return groups;
 	});
 
+	let hasPluginActions = $derived(
+		!!pluginContext &&
+			[
+				...($frontendHooks[PLUGIN_ACTIONS_HOOK] ?? []),
+				...$slotContributions.filter((contribution) => contribution.slot === PLUGIN_ACTIONS_HOOK)
+			].some((hook) => !excludedPlugins.includes(hook.plugin_id))
+	);
+
+	let hasMore = $derived(moreGroups.length > 0 || hasPluginActions || dangerActions.length > 0);
+
+	let visibleIds = $derived([
+		...(model.edit.length > 0 ? ['edit'] : []),
+		...(model.effects.length > 0 ? ['effects'] : []),
+		...(favorite && !folded.has('favorite') ? ['favorite'] : []),
+		...(tags && !folded.has('tags') ? ['tags'] : []),
+		...pageActions.filter((action) => !folded.has(action.id)).map((action) => action.id),
+		...(notes ? ['notes'] : []),
+		...(hasDownload && !folded.has('download') ? ['download'] : []),
+		...(hasMore ? ['more'] : [])
+	]);
+
+	let currentId = $derived(visibleIds.includes(activeId) ? activeId : (visibleIds[0] ?? 'more'));
+
 	let sheetSubtitle = $derived(items[0]?.filename ?? '');
 
 	let rowPad = $derived(sheet ? 'py-3 text-base' : 'py-1.5 text-sm');
@@ -501,6 +525,17 @@
 	<TabFooter targets={uniqueTargets(entries.map((entry) => entry.opens))} count={items.length} />
 {/snippet}
 
+{#snippet notesBody()}
+	<span class="relative inline-flex items-center gap-1">
+		<Icon name="chat" className="h-4 w-4" />
+		<span>Notes</span>
+		{#if notes && notes.count > 0}<span class="font-mono tabular-nums">{notes.count}</span>{/if}
+		{#if notes?.unread}
+			<span class="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-signal ring-2 ring-surface-1" data-notes-unread aria-label="New reply from Claude"></span>
+		{/if}
+	</span>
+{/snippet}
+
 {#snippet ghost()}
 	<div
 		bind:this={ghostEl}
@@ -527,6 +562,9 @@
 				{action.label}
 			</span>
 		{/each}
+		{#if notes}
+			<span data-bar-measure="notes" class="inline-flex h-8 items-center gap-1 px-2 text-[12px] font-medium">{@render notesBody()}</span>
+		{/if}
 		{#if hasDownload}
 			<span data-bar-measure="download" class="inline-flex h-8 items-center gap-1 px-2 text-[12px] font-medium">{@render downloadBody()}</span>
 		{/if}
@@ -534,7 +572,7 @@
 	</div>
 {/snippet}
 
-{#if model.edit.length > 0 || model.effects.length > 0 || favorite || tags || pageActions.length > 0 || hasDownload || moreActions.length > 0 || dangerActions.length > 0 || pluginContext}
+{#if model.edit.length > 0 || model.effects.length > 0 || favorite || notes || tags || pageActions.length > 0 || hasDownload || moreActions.length > 0 || dangerActions.length > 0 || pluginContext}
 	<div
 		bind:this={barEl}
 		class="relative flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-line bg-surface-1 px-1.5 max-sm:h-12"
@@ -651,6 +689,20 @@
 		{/each}
 
 		<div class="ml-auto flex shrink-0 items-center gap-1 pl-1">
+			{#if notes}
+				<Tooltip text={notes.active ? 'Hide notes' : 'Show notes'} position="bottom">
+					<Button
+						variant="ghost"
+						size="sm"
+						class="{plainButton} {notes.active ? '!bg-signal/10 !text-signal' : ''}"
+						tabindex={currentId === 'notes' ? 0 : -1}
+						attrs={{ 'data-bar-item': 'notes', 'data-notes-toggle': '', 'aria-pressed': notes.active ? 'true' : 'false' }}
+						onclick={notes.onToggle}
+					>
+						{@render notesBody()}
+					</Button>
+				</Tooltip>
+			{/if}
 			{#if hasDownload && !folded.has('download')}
 				{#if plainDownload}
 					{@const only = downloadActions[0]}
@@ -706,52 +758,54 @@
 			{/if}
 
 			<div class="relative">
-				<BarMenu bind:open={moreOpen} label="More" {sheet} subtitle={sheetSubtitle} align="right" onbarnav={(direction) => focusNeighbour('more', direction)}>
-					{#snippet trigger({ open, toggle })}
-						<Button
-							variant="ghost"
-							size="sm"
-							class={plainButton}
-							ariaExpanded={open}
-							ariaHaspopup="menu"
-							tabindex={currentId === 'more' ? 0 : -1}
-							attrs={{ 'data-bar-item': 'more' }}
-							onclick={toggle}
-						>
-							{@render moreBody()}
-						</Button>
-					{/snippet}
-					{#snippet children({ close })}
-						{#each moreGroups as group, index (index)}
-							{#if index > 0}
-								<div class="my-1 h-px bg-line" role="separator" data-bar-divider-row></div>
-							{/if}
-							{#each group as row (row.id)}
-								{@render menuRow(row, close)}
-							{/each}
-						{/each}
-						{#if pluginContext}
-							<div
-								class="my-1 hidden border-t border-line px-1 pt-1 [&:has(.plugin-slot)]:block"
-								data-bar-plugin-actions
+				{#if hasMore}
+					<BarMenu bind:open={moreOpen} label="More" {sheet} subtitle={sheetSubtitle} align="right" onbarnav={(direction) => focusNeighbour('more', direction)}>
+						{#snippet trigger({ open, toggle })}
+							<Button
+								variant="ghost"
+								size="sm"
+								class={plainButton}
+								ariaExpanded={open}
+								ariaHaspopup="menu"
+								tabindex={currentId === 'more' ? 0 : -1}
+								attrs={{ 'data-bar-item': 'more' }}
+								onclick={toggle}
 							>
-								<PluginSlot
-									hookName="image.actions"
-									context={pluginContext}
-									excludePlugins={excludedPlugins}
-								/>
-							</div>
-						{/if}
-						{#if dangerActions.length > 0}
-							{#if moreGroups.length > 0 || moreActions.length > 0}
-								<div class="my-1 h-px bg-line" role="separator" data-bar-divider-row></div>
-							{/if}
-							{#each dangerActions as action (action.id)}
-								{@render menuRow(toRow(action), close)}
+								{@render moreBody()}
+							</Button>
+						{/snippet}
+						{#snippet children({ close })}
+							{#each moreGroups as group, index (index)}
+								{#if index > 0}
+									<div class="my-1 h-px bg-line" role="separator" data-bar-divider-row></div>
+								{/if}
+								{#each group as row (row.id)}
+									{@render menuRow(row, close)}
+								{/each}
 							{/each}
-						{/if}
-					{/snippet}
-				</BarMenu>
+							{#if pluginContext}
+								<div
+									class="my-1 hidden border-t border-line px-1 pt-1 [&:has(.plugin-slot)]:block"
+									data-bar-plugin-actions
+								>
+									<PluginSlot
+										hookName={PLUGIN_ACTIONS_HOOK}
+										context={pluginContext}
+										excludePlugins={excludedPlugins}
+									/>
+								</div>
+							{/if}
+							{#if dangerActions.length > 0}
+								{#if moreGroups.length > 0 || moreActions.length > 0}
+									<div class="my-1 h-px bg-line" role="separator" data-bar-divider-row></div>
+								{/if}
+								{#each dangerActions as action (action.id)}
+									{@render menuRow(toRow(action), close)}
+								{/each}
+							{/if}
+						{/snippet}
+					</BarMenu>
+				{/if}
 				{#if tags && folded.has('tags')}
 					<div class="absolute right-0 top-full flex w-full justify-end" aria-hidden="true">
 						<TagSelector

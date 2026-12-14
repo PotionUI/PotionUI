@@ -362,7 +362,7 @@ def test_release_idle_te_is_a_no_op_for_a_never_acquired_te():
             evictions.append(key)
             return False  # absent key -- ModelLifecycle's own contract
 
-    assert release_idle_te(bundle, _Evicting(), "LTX_TEST") == 0.0
+    assert release_idle_te(bundle, _Evicting(), "LTX_TEST").freed_ram_gb == 0.0
     assert evictions == ["native/te//m/gemma3.safetensors"]
 
 

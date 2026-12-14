@@ -90,14 +90,16 @@
 		{ value: 'image', icon: 'image', tooltip: 'Images only' },
 		{ value: 'video', icon: 'video', tooltip: 'Videos only' },
 		{ value: 'audio', icon: 'audio', tooltip: 'Audio only' },
-		{ value: 'mesh', icon: 'cube', tooltip: '3D only' }
+		{ value: 'mesh', icon: 'cube', tooltip: '3D only' },
+		{ value: 'vector', icon: 'pencil', tooltip: 'SVG only' }
 	];
 
 	const mediaTypeLabels: Record<string, string> = {
 		image: 'Images',
 		video: 'Videos',
 		audio: 'Audio',
-		mesh: '3D'
+		mesh: '3D',
+		vector: 'SVG'
 	};
 
 	const datePresets: Array<{ value: 'all' | 'today' | 'yesterday' | 'last_week' | 'last_month'; label: string }> = [
@@ -179,7 +181,7 @@
 	}
 
 	async function handleMediaTypeChange(mediaType: string) {
-		historyStore.setFilter('mediaType', mediaType as 'all' | 'image' | 'video' | 'audio' | 'mesh');
+		historyStore.setFilter('mediaType', mediaType as 'all' | 'image' | 'video' | 'audio' | 'mesh' | 'vector');
 		await historyStore.loadGenerations();
 	}
 
@@ -212,6 +214,11 @@
 
 	function handleFavoritesToggle() {
 		historyStore.setFilter('favoritesOnly', !currentState.filters.favoritesOnly);
+		historyStore.loadGenerations();
+	}
+
+	function handleHasOpenNotesToggle() {
+		historyStore.setFilter('hasOpenNotes', !currentState.filters.hasOpenNotes);
 		historyStore.loadGenerations();
 	}
 
@@ -368,6 +375,7 @@
 		!!currentState.filters.presetId ||
 		!!currentState.filters.modelName ||
 		!!currentState.filters.origin ||
+		!!currentState.filters.hasOpenNotes ||
 		!!currentState.filters.usedPhrasebookValueId ||
 		excludingSubcollections;
 
@@ -404,6 +412,7 @@
 		if (f.mode) list.push({ id: 'mode', label: modeLabel(f.mode), onremove: () => handleModeChange('') });
 		if (f.modelName) list.push({ id: 'model', label: modelText, onremove: () => handleModelChange('') });
 		if (f.origin) list.push({ id: 'origin', label: originFilterLabel(f.origin), onremove: () => handleOriginChange('') });
+		if (f.hasOpenNotes) list.push({ id: 'notes', label: 'Has open notes', onremove: handleHasOpenNotesToggle });
 		if (f.minRating) list.push({ id: 'rating', label: `★${f.minRating}+`, onremove: () => handleMinRatingChange(0) });
 		if (f.usedPhrasebookValueId) {
 			list.push({
@@ -542,6 +551,22 @@
 				<Icon name="heart" className="w-3.5 h-3.5" />
 			</button>
 
+			<button
+				type="button"
+				class="inline-flex h-8 flex-none items-center gap-1.5 rounded border px-2 text-sm font-medium transition-colors duration-100 {currentState.filters.hasOpenNotes
+					? 'border-signal/25 bg-signal/10 text-signal'
+					: 'border-line-strong bg-surface-2/50 text-fg-muted hover:bg-surface-3/60 hover:text-fg'}"
+				aria-pressed={!!currentState.filters.hasOpenNotes}
+				data-history-notes-filter
+				on:click={handleHasOpenNotesToggle}
+			>
+				<Icon name="chat" className="w-3.5 h-3.5" />
+				Has open notes
+				{#if facetData.notes && facetData.notes.open_generations > 0}
+					<span class="font-mono tabular-nums">{facetData.notes.open_generations}</span>
+				{/if}
+			</button>
+
 			{#if facetData.presets.length > 0}
 				<HeaderDropdown
 					ariaLabel="Preset"
@@ -656,6 +681,21 @@
 					<span class={labelClass}>Origin</span>
 					<HeaderDropdown block ariaLabel="Origin" value={currentState.filters.origin ?? ''} options={originOptions} onchange={handleOriginChange} />
 				</div>
+
+				{#if s !== 'full'}
+					<div class="col-span-2">
+						<span class={labelClass}>Notes</span>
+						<button
+							type="button"
+							class="{selectClass} flex items-center gap-1.5 text-left {currentState.filters.hasOpenNotes ? 'text-signal' : 'text-fg-muted'}"
+							aria-pressed={!!currentState.filters.hasOpenNotes}
+							on:click={handleHasOpenNotesToggle}
+						>
+							<Icon name="chat" className="w-3.5 h-3.5" />
+							Has open notes
+						</button>
+					</div>
+				{/if}
 
 				<div>
 					<span class={labelClass}>Min rating</span>

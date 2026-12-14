@@ -5,7 +5,8 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import { pickFromUpload } from '$lib/components/form-fields/mediaLoaderPicks';
 	import { canvasToPngFile } from '$lib/paint/flatten';
-	import { PaintSession, type SessionSnapshot } from '$lib/paint/session';
+	import { PaintSession, historyBudget, type SessionSnapshot } from '$lib/paint/session';
+	import { trimMarks } from '$lib/tool-tabs/image/undoMarks';
 	import type { Command } from '$lib/paint/history';
 	import type { Layer } from '$lib/paint/types';
 	import { fitInside } from '$lib/paint/geometry';
@@ -367,9 +368,14 @@ import DetectionBoxes from '$lib/components/tool-tabs/generate/DetectionBoxes.sv
 		void $editorsRevision;
 		return activeTool ? railTools.get('image', activeTool) : undefined;
 	});
+	let runRowSig = $derived(
+		Object.values($runViews)
+			.map((view) => `${view.id}|${view.status}|${Math.round((view.progress ?? 0) * 100)}|${view.run?.parts?.done ?? ''}/${view.run?.parts?.total ?? ''}|${view.error ?? ''}`)
+			.join(';')
+	);
 	let rowInfoFor = $derived.by(() => {
 		void $editorsRevision;
-		void $runViews;
+		void runRowSig;
 		void $mediaToolCatalogRevision;
 		const steps = stack.steps;
 		return (step: EditStep) => imageRowInfo(step, stepsBeneath(steps, steps.findIndex((entry) => entry.id === step.id)));
@@ -581,7 +587,7 @@ import DetectionBoxes from '$lib/components/tool-tabs/generate/DetectionBoxes.sv
 	});
 	let runBeneath = $derived(runStep ? stepsBeneathOf(applied, runStep.step.id) : []);
 	let runOutOfDate = $derived.by(() => {
-		void $runViews;
+		void runRowSig;
 		return runStep ? stepOutOfDate(runStep.step, runBeneath) : false;
 	});
 	let dockHasTemp = $derived(!!runStep && ((runStatus === 'done' && (runStep.params.results.length > 0 || runOutOfDate))));
@@ -942,7 +948,7 @@ import DetectionBoxes from '$lib/components/tool-tabs/generate/DetectionBoxes.sv
 	}
 
 	function recordMarks(marks: HistoryMark[]) {
-		undoMarks = [...undoMarks, ...marks].slice(-400);
+		undoMarks = trimMarks([...undoMarks, ...marks], historyBudget());
 		redoMarks = [];
 	}
 
@@ -1264,7 +1270,6 @@ import DetectionBoxes from '$lib/components/tool-tabs/generate/DetectionBoxes.sv
 	}
 
 	let writeTimer: ReturnType<typeof setTimeout> | null = null;
-	let lastWritten = JSON.stringify(writeImageState(initial));
 	let pendingWrite: Record<string, unknown> | null = null;
 	let currentPayload: Record<string, unknown> = writeImageState(initial);
 	let autosaveStatus = $state<AutosaveStatus>('idle');
@@ -1295,7 +1300,6 @@ import DetectionBoxes from '$lib/components/tool-tabs/generate/DetectionBoxes.sv
 		saved = next.saved;
 		const payload = writeImageState({ stack, activeTool, viewport, mask, saved });
 		currentPayload = payload;
-		lastWritten = JSON.stringify(payload);
 		lastContent = JSON.stringify(writeImageState({ stack, activeTool, viewport: fitViewport(), mask, saved }));
 		if (writeTimer) clearTimeout(writeTimer);
 		writeTimer = null;
@@ -1338,20 +1342,31 @@ import DetectionBoxes from '$lib/components/tool-tabs/generate/DetectionBoxes.sv
 	let lastContent = JSON.stringify(writeImageState({ ...initial, viewport: fitViewport() }));
 
 	$effect(() => {
-		const payload = writeImageState({ stack, activeTool, viewport, mask, saved });
-		const json = JSON.stringify(payload);
-		if (json === lastWritten) return;
-		lastWritten = json;
-		const content = JSON.stringify(writeImageState({ stack, activeTool, viewport: fitViewport(), mask, saved }));
-		const viewOnly = content === lastContent;
+		const payload = writeImageState({ stack, activeTool, viewport: untrack(() => viewport), mask, saved });
+		const content = JSON.stringify({ ...payload, viewport: fitViewport() });
+		if (content === lastContent) return;
 		lastContent = content;
 		untrack(() => {
 			pendingWrite = payload;
 			currentPayload = payload;
 			autosave.observe(payload);
+			flushWrite();
+		});
+	});
+
+	$effect(() => {
+		const next = { ...viewport };
+		untrack(() => {
+			if (JSON.stringify(next) === JSON.stringify(currentPayload.viewport)) return;
+			const payload = { ...currentPayload, viewport: next };
+			pendingWrite = payload;
+			currentPayload = payload;
 			if (writeTimer) clearTimeout(writeTimer);
-			if (viewOnly) writeTimer = setTimeout(flushWrite, 150);
-			else flushWrite();
+			writeTimer = setTimeout(() => {
+				const latest = currentPayload;
+				flushWrite();
+				autosave.observe(latest);
+			}, 150);
 		});
 	});
 

@@ -54,6 +54,7 @@ scaled down to what a worker actually needs.
 | `POTIONUI_WORKER_PROVIDER` | no | `manual` | Opaque provider name (core never enumerates legal values). |
 | `POTIONUI_WORKER_HOST` | no | `127.0.0.1` | Bind address. Never defaults to `0.0.0.0`. |
 | `POTIONUI_WORKER_PORT` | no | `7690` | Bind port. |
+| `POTIONUI_WORKER_TLS_CERT` / `POTIONUI_WORKER_TLS_KEY` | no | unset | PEM certificate and private key. Both set: the worker serves HTTPS. Neither set: plain HTTP, as before. Only one set, or a pair that does not match: the process refuses to start. A literal `\n` in the value is read as a newline, so a PEM fits on one line of an environment form. A rented pod gets a fresh pair per rental from the provider plugin, and the app pins that certificate on the backend (`tls_certificate`) instead of trusting the system store. |
 | `POTIONUI_WORKER_DEVICE` / `_DTYPE` / `_VRAM_GB` | no | probed | Override what the worker injects into every pipe's config - see "Device injection" below. |
 | `POTIONUI_BUILD_ID` | no | none | Fed into `compute_build_fingerprint`; absent degrades to a protocol-version-only fingerprint. |
 | `POTIONUI_WORKER_MODEL_DIR` | no | `/models` | Model depot root. Models are looked up at `<root>/<type directory>/<filename>` - the same one-folder-per-type layout as the host's models folder (`src/platform/filesystem/model_types.py`). Files placed there by hand are found as long as the filename matches; a `.digest` sidecar is written on first inventory. |
@@ -396,25 +397,51 @@ than a single file digest) fails the dispatch immediately with an actionable
 re-index it, rather than hashing a multi-gigabyte checkpoint on the hot
 dispatch path or silently shipping a bundle nothing can verify.
 
-**Model sync is admin configuration, never a dispatch side effect.** Before
-`POST /v1/executions`, `RemoteNativeBackend._dispatch` only *checks* worker
-inventory - `model_bundle_staging.find_unstaged_entries` posts the bundle
-manifest to `POST /v1/models/inventory` and returns whatever the worker
-reports missing or mismatched. If anything comes back, dispatch fails
-immediately (`error_code="models_not_staged"`, no submit) naming the missing
-filenames and pointing at Admin -> Backends -> `<name>` -> Models; nothing is
-pushed. Pushing bytes onto a worker's depot happens only through that admin
-surface (`src/features/remote_execution/ops.py`,
-`POST /api/admin/remote-models/{backend_id}/push`), which reuses the same
-bundle-entry resolution `build_model_bundle` uses (`resolve_bundle_entry` -
-`ModelRepository.get_by_id`, hashing on demand) and streams to
-`POST /v1/models/{bundle_id}/{logical_id}` (`WorkerTransport.upload_model`).
-`stage_model_bundle` (the old inventory-then-push routine) still exists and
-backs the push op's upload loop; it is simply never called from dispatch
-anymore. Separately, the Downloads feature can send a download straight to a
-remote destination backend by handing the worker a resolved URL to pull
-(`POST /v1/models/fetch`, `src/features/downloads/worker.py`) - that path is
-unrelated to this admin sync surface. A pipeline referencing
+**A worker gets the models a generation needs by itself.** Before
+`POST /v1/executions`, `RemoteNativeBackend._dispatch` checks worker inventory
+- `model_bundle_staging.find_unstaged_entries` posts the bundle manifest to
+`POST /v1/models/inventory` and returns whatever the worker reports missing or
+mismatched. When something is missing and the system setting
+`remote.auto_fetch_models` is on (the default), `RemoteModelStager`
+(`src/features/remote_execution/model_stager.py`) gets each missing file onto
+the worker, and the generation shows "Getting models onto the remote GPU" until
+they have all arrived. For every file it first asks the worker to download it
+from its original source: the model's recorded provider URL is handed to the
+Downloads queue with the worker as destination, so the worker pulls it at
+data-centre speed (`POST /v1/models/fetch`, `src/features/downloads/worker.py`)
+and checks it against the local digest. When the model has no recorded source
+(a hand-copied file), or the fetch fails or arrives with a different digest,
+the local file is pushed instead (`stage_model_bundle`, streamed to
+`POST /v1/models/{bundle_id}/{logical_id}`). Several generations needing the
+same file on the same worker share one transfer, and a download already
+running for that file in Downloads is joined rather than repeated. Transfers
+started this way are registered with `RemotePushTracker`, so a rented pod that
+is receiving models is never stopped as idle. Cancelling a generation that is
+waiting for models stops the waiting at once; the transfer carries on for
+other jobs. A file is never transferred twice at the same time, whichever
+workers need it: a second worker waits for the running transfer (or Downloads
+entry) of that file, then checks its own inventory again, so workers sharing one
+storage volume end up with one transfer and workers with separate volumes
+transfer one after the other. If the download is cancelled in Downloads, the
+local file is not pushed in its place and the generation fails saying so; a
+download that is paused, or makes no progress for 15 minutes, is given up on
+(the Downloads entry is left alone) and the local file is pushed instead, as
+after any other failed fetch. When the push fails too, the generation's error
+names both reasons. A model with a source URL but no recorded digest and no
+local file is not counted as obtainable. If a file cannot be obtained either way, the generation fails
+(`error_code="models_not_staged"`, no submit) naming the filenames and
+pointing at Admin -> Backends -> `<name>` -> Models, where the admin can still
+push by hand (`src/features/remote_execution/ops.py`,
+`POST /api/admin/remote-models/{backend_id}/push`). With
+`remote.auto_fetch_models` off, nothing is fetched or pushed at dispatch and a
+missing model fails immediately as before.
+
+Routing follows the same rule: a remote worker that lacks a selected model but
+can obtain it (the setting is on, and each missing model has a recorded source
+with a recorded hash and size, or a local file) stays eligible in `ModelAvailability`, marked as needing models.
+Among otherwise equally loaded backends the ones that already hold everything
+are preferred, so the fetching worker takes the job only when the others are
+busier. A pipeline referencing
 an HF-layout directory model still cannot dispatch (see below) -
 `build_model_bundle`/`resolve_bundle_entry` refuse it before a manifest is
 ever built, and `RemoteNativeBackend` turns that refusal into a failed
@@ -532,7 +559,9 @@ providers:
   on `/ws/admin` as `{"type": "compute_status", "row": {...}}` — the whole row,
   every time. The Infrastructure tab renders the timeline live; a failure lands
   as `failed` with the provider's message, and can be provisioned again or
-  terminated.
+  terminated. Terminating deletes the row, so it is announced once as
+  `{"type": "compute_removed", "row_id": "...", "backend_id": "..."}`; open
+  pages drop the card and the backend returns to "Not configured".
 - **Heartbeat.** `ComputeStatusMonitor` (started in the app lifespan) asks each
   provisioner for `status(handle)` every `provisioning.status_interval_seconds`
   (settings table; default 15, minimum 5). A pod paused or deleted in the
@@ -553,5 +582,203 @@ providers:
   the backend stays disabled.
 
 State vocabulary: `provisioning | starting | running | stopped | missing |
-unreachable | failed | unknown` — see the "Contributing a compute provisioner"
+unreachable | paused | failed | unknown` — see the "Contributing a compute provisioner"
 section of `docs/plugin-api.md` for what a provisioner returns and when.
+
+## Interruptible rentals
+
+A provider whose machines can be rented at a bid (Vast.ai's interruptible
+instances) reports two generic values on the row: `rental_type`
+(`"interruptible"`) and `bid_price` (USD per hour). Both come from the
+provisioner (`ProvisionResult.values`, merged onto the row's stored values) and
+show in the row JSON and on the Infrastructure tab as "Interruptible · bid
+$0.25/hr".
+
+- **Paused.** When the provider takes the machine away for a higher bid but
+  keeps it and its disk, `status()` returns `paused` instead of `unreachable`.
+  The heartbeat never terminates or idle-stops a paused row; it disables the
+  linked backend so no generation routes to it, and the tab says "Paused –
+  outbid. Resumes automatically when your bid has priority again; storage
+  still bills." When the provider resumes the machine the row returns to
+  `running` on its own and the backend is enabled again (the one case where the
+  heartbeat re-enables). A paused row cannot be started; raise the bid instead.
+  A generation running when the machine is taken fails like any other lost
+  worker ("Remote worker unreachable"); the error does not yet say the machine
+  was outbid.
+- **Change bid.** A provisioner that sets `supports_bid_change = True` and
+  implements `change_bid(handle, price)` gets
+  `POST /api/admin/provisioning/{row_id}/bid` with `{"price": 0.4}`, which the
+  tab exposes as "Change bid" for interruptible rows. The provisioner returns
+  the values to merge (`{"bid_price": 0.4}`). A provider without it gets a 409
+  `bid_not_supported`.
+
+## Renting more than one GPU
+
+Rented compute is not limited to one pod. Each pod belongs to its own
+`native.remote` backend, so you can have as many as you like at once; the only
+rule is that every pod's name must differ from every other backend's and pod's
+name. A name already in use is refused with `409`.
+
+- **Rent GPU in one step.** `POST /api/admin/provisioning/rent` takes a
+  provider id, the provider's form values and an optional name. It creates the
+  backend, links it to the rented compute and starts the bring-up in the
+  background, so there is no separate "add a backend, then provision it" stage.
+  With no name the provider's label is used, numbered ("RunPod 2") when taken.
+  The backend is created disabled and is enabled once the worker answers.
+- **The Rent GPU dialog.** The dialog is two panes. The left pane is the decision: a
+  provider switch, filters (minimum VRAM, in stock only, and whatever filters the
+  provider declares, such as a region), the provider's offer table with price and
+  availability per GPU, then storage, model packages and a collapsed Advanced section.
+  The right pane, "Your rental", shows the running price per hour and per day, the
+  chosen location and storage, what keeps billing while the machine is stopped and
+  the optional name. A provider without an offer table keeps the plain list of
+  fields. An out-of-stock GPU stays selectable: choosing it turns on "Keep trying"
+  below and the button reads "Rent when available". See "Offer tables" in
+  `docs/plugin-api.md` for how a provider describes its offers.
+- **Rent another on the same storage.** `POST /api/admin/provisioning/{row_id}/clone`
+  rents a second pod with the same options as an existing one. The provider may
+  adjust them: the RunPod provider attaches the first pod's existing network
+  volume instead of creating a new one, so both pods see the same models. Only
+  compute that still exists at the provider can be copied, otherwise the call
+  answers `409`. An optional name is accepted; otherwise one is derived
+  ("RunPod 2", "RunPod 3").
+- **Keep trying until a GPU is free.** When a rent fails because the provider has
+  no capacity for the chosen GPU, the rent form's "Keep trying until a GPU is
+  available" option makes core try again every N seconds (at least 10, 30 by
+  default) until it succeeds, a different error occurs, the "give up after"
+  minutes pass (60 by default, `0` for never) or you terminate the pending row.
+  Nothing is billed while waiting, and the progress shows the attempt count. The
+  waiting lives in the running app only: restarting it ends the wait and the
+  row fails.
+- **Pod status and controls on the Backends list.** Each rented pod's state
+  (`running`, `stopped`, `starting`, ...) and its Start, Stop and Terminate
+  actions are shown against its backend on Admin -> Backends, with the same live
+  `compute_status` updates as the Infrastructure tab.
+- **Idle auto-stop.** The system setting `provisioning.idle_stop_minutes` stops a
+  running pod once its backend has had no queued or running generation for that
+  many minutes. It is `0` (off) by default. The stop is the normal Stop action,
+  so the backend is disabled and the volume is kept. A model transfer to the pod
+  counts as work: a pod that is receiving models is never stopped as idle.
+  A single rental can override the setting: `idle_stop_minutes` on
+  `POST /api/admin/provisioning/rent` and `POST /api/admin/provisioning` sets it at
+  rent time, and `PUT /api/admin/provisioning/{row_id}/idle-stop` with
+  `{"idle_stop_minutes": 15}` changes it later (`0` never stops this rental, `null`
+  goes back to the system setting). While a rental is idle the row carries
+  `idle_since` and `idle_stop_at`, which the Infrastructure tab shows as a live
+  countdown.
+- **Cost, uptime and spend.** A provider may report the rate it bills. A row carries
+  `price_per_hour` (while the resource runs), `stopped_price_per_hour` (what keeps
+  billing while it is stopped or paused, usually storage), `started_at`,
+  `billing_rate` (what the row bills right now), `billed_since` and `accrued_cost`.
+  Every one of them is `null` when the provider reported nothing, and the pages hide
+  what is `null`. Core accrues the cost itself: each status update charges the time
+  since the last one at the rate of the state the row was in, so a stopped row
+  accrues only its storage rate and a failed row that never got a machine accrues
+  nothing. The same amounts are added to a small per-day ledger that outlives the
+  rows, so `GET /api/admin/provisioning/spend` can answer
+  `{"today": 1.25, "month": 12.5, "currency": "USD"}` even after a rental was
+  terminated (days follow the server's local time). The Backends list shows a Cost
+  column and a Rented / Billing now / Today / This month strip from these fields.
+  The accrued figure is an estimate from the provider-reported rate: it does not
+  include a network volume's storage while the pod runs.
+- **Model download progress.** While a rent's model packages are fetched onto the
+  worker the row carries `package_progress`, replaced whole and broadcast on every
+  change: `{total, finished, failed, downloaded_bytes, total_bytes,
+  speed_bytes_per_sec, complete, files: [{name, state, downloaded_bytes, total_bytes,
+  speed_bytes_per_sec}]}` with `state` one of `pending`, `active`, `done`, `failed`.
+  The Infrastructure tab turns it into the step list and per-file bars.
+- **Remote GPUs fetch their own models.** The system setting
+  `remote.auto_fetch_models` (on by default) lets a generation get the models a
+  worker is missing onto it, instead of failing; see "A worker gets the models a
+  generation needs by itself" above. Turn it off to keep model sync purely
+  admin-driven.
+
+## Model packages
+
+A model package is a named list of things a rented GPU should already have when
+you start using it, so the first generation does not wait for downloads.
+Packages are defined in the admin area and picked when renting; they are stored
+in the `model_packages` table (`src/features/model_packages/`).
+
+An item is one of:
+
+- `{"kind": "mode", "preset_id": "...", "modes": ["...", "..."]}` - every file
+  those modes of one preset need (at least one mode, each must exist on the
+  preset). The modes are expanded together through the same mode planner the
+  install recipes use, targeting the rented worker, so the file variant (fp8,
+  bf16, ...) is the one that fits that GPU, files the worker already holds are
+  left out, and files the modes share (the diffusion model, VAE, text encoder)
+  are downloaded once. A package holds one such item per preset: saving two
+  items for the same preset merges their modes. The older single-`mode` form is
+  still accepted on input and in stored packages, and is always returned as
+  `modes`.
+- `{"kind": "model", "model_id": "...", "url": "https://..."}` - one model from
+  this installation's library, fetched from its recorded source. With the
+  optional `url` the worker downloads that library model's file from your link
+  instead (the file name and type still come from the library entry).
+- `{"kind": "link", "url": "https://...", "model_type": "vae", "filename": "...",
+  "sha256": "..."}` - a file that is not in the library, such as a custom VAE.
+  `url` must be `http` or `https`. `model_type` is one of the model types the
+  library knows (`GET /api/models/types`) and decides which model folder on the
+  worker the file goes into. `filename` is optional and must be a bare name with
+  no folders; when it is empty the name is found when the package is fetched,
+  the way the Downloads queue finds it: from the link itself (a name in the path
+  or in a `response-content-disposition` query), else from the provider that owns
+  the link (CivitAI, Hugging Face), else from the `Content-Disposition` header
+  the server answers with. If none of those yields a name the file is reported
+  as not fetched and asks for a file name. `sha256` is optional, 64 hex digits;
+  when given the worker checks the download against it.
+
+Links to a provider (CivitAI, Hugging Face) are resolved with the provider keys
+set in Administration -> Plugins, and the worker only ever receives a URL with no
+credential in it. A gated or private file with no valid key is reported as a
+warning line that names where to add the key. A link that names the same type and
+file name as a file a preset needs replaces it; two links to the same file are
+downloaded once. A link whose file is already on the worker is not downloaded again; when the link
+gives a sha256 and the worker reports one for that file, a different digest downloads it afresh.
+
+Admin API (admin only; responses use the usual `{success, data}` envelope):
+
+- `GET /api/admin/model-packages` returns `{"packages": [...]}`. Each package also carries its
+  sizes: `size_bytes` (the largest of the GPU classes below, `null` when nothing in it has a
+  known size), `files`, `complete` (false when some file's size is unknown, so `size_bytes` is a
+  lower bound), `by_gpu` (the same three numbers per GPU class, keyed by VRAM in GB) and
+  `item_sizes`, one entry per item in `items` order. Create and update responses do not carry sizes.
+- `GET /api/admin/model-packages/{id}/summary` returns the same size fields plus `used_by`, the
+  rented compute rows that picked the package (`id`, `backend_id`, `profile_name`, `status`).
+- `POST /api/admin/model-packages` and `PUT /api/admin/model-packages/{id}` take
+  `{name, description?, items}` and return the package
+  `{id, name, description, items, created_at, updated_at}`. A name already in
+  use, a preset or mode that does not exist, a model that does not exist, a link
+  that is not `http(s)`, an unknown model type, a file name with folders in it or
+  a malformed SHA-256 is refused with `422` and a message saying which.
+- `DELETE /api/admin/model-packages/{id}` answers `204`.
+
+Sizes are estimates. A library model uses its recorded file size. A preset's files are sized by
+the same variant choice the fetcher makes, evaluated for a 24 GB and a 48 GB GPU, so a smaller
+GPU shows the lighter weights; files shared by several modes or items count once. A link is
+sized by a `HEAD` request for its `Content-Length`, cached for an hour (a failed lookup is
+retried after a minute); a link that does not report a length is unknown. The admin page shows
+download time at 200 Mbps and 1 Gbps from these sizes, not from a measured speed.
+
+Renting takes an optional `package_ids` list (`POST /api/admin/provisioning/rent`
+and `POST /api/admin/provisioning`); a request without it behaves as before. The
+ids are stored on the provisioned-compute row and returned as `package_ids` on
+it. Once the worker answers its handshake, core fetches the packages in the
+background: the row is already `running` and the backend already enabled, so a
+generation may start meanwhile. The files are downloaded by the worker itself
+(the Downloads queue with the worker as destination, see above), at most as many
+at a time as Downloads allows, and a generation that needs a file still being
+downloaded joins that download instead of starting another. A file with no
+download link the worker can use is sent from this machine when a copy exists
+here. This happens whether or not `remote.auto_fetch_models` is on, since you
+asked for it explicitly. The pod counts as busy while packages are being fetched,
+so idle auto-stop does not stop it.
+
+Progress appears on the compute row's timeline under the `model_packages` stage
+("Fetching model packages: 3 of 8 files"), ending with a summary line. A file or
+item that cannot be fetched (a missing API key for a gated source, no link, a
+deleted package or preset) is a warning line naming it; it never fails the rent.
+Cloning a pod gives the clone the same packages, and starting a stopped pod runs
+them again - a no-op on a persistent volume, and the way a fresh disk gets its
+models back.

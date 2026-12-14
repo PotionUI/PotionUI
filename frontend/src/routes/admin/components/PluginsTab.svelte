@@ -4,14 +4,14 @@
 	import { page } from '$app/stores';
 	import { createUrlState, hrefWithQuery } from '$lib/utils/urlState';
 	import { parseServerDate } from '$lib/utils/relativeTime';
-	import { pluginStore, plugins, frontendHooks, loading, error, pendingPluginIds, pluginSetup, type Plugin, type PluginSettingSchema } from '$lib/stores/plugins';
+	import { pluginStore, plugins, frontendHooks, loading, error, pendingPluginIds, pluginSetup, type Plugin } from '$lib/stores/plugins';
 	import { setupPendingFor, type SetupStep } from '$lib/plugins/setup';
 	import { restartApp } from '$lib/services/admin-api';
 	import { api } from '$lib/services/api/index';
 	import { serverIsReady, waitForHealthy } from '$lib/utils/healthPoll';
 	import { confirmDialog } from '$lib/stores/confirm';
 	import { authStore } from '$lib/stores/auth';
-	import { Button, Badge, Spinner, Input, EmptyState, LoadErrorState, Switch, Alert, SegmentedControl } from '$lib/components/ui';
+	import { Button, Badge, Spinner, EmptyState, LoadErrorState, Switch, Alert } from '$lib/components/ui';
 	import {
 		DetailHeader,
 		DetailTabs,
@@ -32,6 +32,9 @@
 	import { refreshPluginExtensions } from '$lib/plugin-api/extensionRefresh';
 	import { pluginDetailTabsFor, isPluginDetailTab, hasHiddenAdminTabs, ADMIN_PLUGIN_TABS_HOOK, type PluginDetailTabId } from './pluginDetailTabs';
 	import { pluginSettingFormValues } from './pluginSettingValues';
+	import { connectionTestProvider, groupPluginSettings } from './pluginSettingGroups';
+	import PluginSettingField from './plugins/PluginSettingField.svelte';
+	import PluginConnectionTest from './plugins/PluginConnectionTest.svelte';
 	import { resolveCategory, pluginTypeLabel } from '$lib/plugins/categories';
 	import { PLUGIN_SECTIONS, pluginSectionFromSearchParams, type PluginSection } from './plugins/pluginSections';
 	import PluginFiltersPopover from './plugins/PluginFiltersPopover.svelte';
@@ -98,8 +101,9 @@
 				]
 			: []
 	);
+	const savedSettings = $derived(JSON.parse(settingsSnapshot) as Record<string, any>);
 	const settingsDirtyKeys = $derived.by(() => {
-		const before = JSON.parse(settingsSnapshot) as Record<string, any>;
+		const before = savedSettings;
 		const keys = new Set([...Object.keys(before), ...Object.keys(settingsValues)]);
 		return [...keys].filter((k) => !jsonEqual(settingsValues[k], before[k]));
 	});
@@ -202,12 +206,6 @@
 	function resetSettings() {
 		if (!selectedPlugin) return;
 		initSettingsValues(selectedPlugin);
-	}
-
-	function getInputType(schema: PluginSettingSchema): string {
-		if (schema.is_secret) return 'password';
-		if (schema.type === 'number') return 'number';
-		return 'text';
 	}
 
 	function buildUrl(overrides: { filters?: PluginFilters; section?: PluginSection; id?: string | null } = {}): string {
@@ -478,65 +476,51 @@
 												event.preventDefault();
 												saveSettings();
 											}}
-											class="space-y-4"
+											class="space-y-6"
 										>
-											{#each liveSelected.settings_schema as schema}
-												{#if schema.type === 'info'}
-													<div class="p-4 {DETAIL_INSET_CLASS}">
-														<div class="flex items-start gap-3">
-															<Icon name="info" className="mt-0.5 h-4 w-4 flex-shrink-0 text-fg-subtle" />
-															<div class="min-w-0 flex-1">
-																<p class="text-sm font-medium text-fg">{schema.label}</p>
-																{#if schema.description}
-																	<p class="mt-1 text-sm leading-relaxed text-fg-muted">{schema.description}</p>
-																{/if}
-																{#if schema.href}
-																	<div class="mt-3">
-																		<Button variant="secondary" size="sm" href={schema.href} icon="arrow-right">
-																			{schema.link_label || 'Open'}
-																		</Button>
-																	</div>
-																{/if}
-															</div>
-														</div>
-													</div>
-												{:else}
-												<div>
-													<label for={schema.name} class="block text-sm font-medium text-fg-muted mb-1">
-														{schema.label}
-														{#if schema.required}
-															<span class="text-danger">*</span>
+												{#each groupPluginSettings(liveSelected.settings_schema) as group (group.id)}
+													<fieldset class="space-y-4 border-0 p-0">
+														{#if group.label}
+															<legend class="mb-3 border-b border-line pb-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">{group.label}</legend>
 														{/if}
-													</label>
-													{#if schema.description}
-														<p class="text-xs text-fg-subtle mb-1">{schema.description}</p>
-													{/if}
-													{#if schema.type === 'boolean'}
-														<Switch
-															checked={settingsValues[schema.name] === true}
-															onchange={(v) => (settingsValues[schema.name] = v)}
-															label={schema.label}
-															id={schema.name}
-														/>
-													{:else if schema.type === 'select'}
-														<SegmentedControl
-															variant="toggle"
-															ariaLabel={schema.label}
-															items={(schema.options ?? []).map((o) => ({ id: o.value, label: o.label }))}
-															selected={String(settingsValues[schema.name] ?? schema.default ?? '')}
-															onSelect={(v) => (settingsValues[schema.name] = v)}
-														/>
-													{:else}
-														<Input
-															id={schema.name}
-															type={getInputType(schema)}
-															bind:value={() => settingsValues[schema.name] ?? '', (next) => (settingsValues[schema.name] = next)}
-															placeholder={schema.default !== undefined ? `Default: ${schema.default}` : 'Enter value...'}
-														/>
-													{/if}
-												</div>
-												{/if}
-											{/each}
+														{#each group.entries as schema (schema.name)}
+															{#if schema.type === 'info'}
+																<div class="p-4 {DETAIL_INSET_CLASS}">
+																	<div class="flex items-start gap-3">
+																		<Icon name="info" className="mt-0.5 h-4 w-4 flex-shrink-0 text-fg-subtle" />
+																		<div class="min-w-0 flex-1">
+																			<p class="text-sm font-medium text-fg">{schema.label}</p>
+																			{#if schema.description}
+																				<p class="mt-1 text-sm leading-relaxed text-fg-muted">{schema.description}</p>
+																			{/if}
+																			{#if schema.href}
+																				<div class="mt-3">
+																					<Button variant="secondary" size="sm" href={schema.href} icon="arrow-right">
+																						{schema.link_label || 'Open'}
+																					</Button>
+																				</div>
+																			{/if}
+																		</div>
+																	</div>
+																</div>
+															{:else}
+																<div>
+																	<PluginSettingField
+																		{schema}
+																		value={settingsValues[schema.name]}
+																		onchange={(next) => (settingsValues[schema.name] = next)}
+																	/>
+																	{#if connectionTestProvider(schema)}
+																		<PluginConnectionTest
+																			provider={connectionTestProvider(schema) as string}
+																			unsaved={!jsonEqual(settingsValues[schema.name], savedSettings[schema.name])}
+																		/>
+																	{/if}
+																</div>
+															{/if}
+														{/each}
+													</fieldset>
+												{/each}
 										</form>
 									{:else}
 										<EmptyState icon="settings" title="No configurable settings" compact />

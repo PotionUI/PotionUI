@@ -319,7 +319,10 @@
 				</Button>
 			{/if}
 
-			<div class="flex items-center gap-2 text-base text-fg-subtle">
+			<label
+				for="remember-me"
+				class="flex w-fit cursor-pointer select-none items-center gap-2 text-base text-fg-subtle"
+			>
 				<span class="relative inline-flex h-[15px] w-[15px] shrink-0">
 					<input
 						id="remember-me"
@@ -346,8 +349,8 @@
 						/>
 					</svg>
 				</span>
-				<label for="remember-me" class="cursor-pointer select-none">Stay signed in</label>
-			</div>
+				<span>Stay signed in</span>
+			</label>
 		</div>
 	</form>
 	{/if}

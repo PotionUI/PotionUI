@@ -67,6 +67,7 @@ class FieldTemplate:
     # Hides this field when the Video Director editor owns its preset mode.
     # Mirrors FieldSpec.hidden_when_video_director in schema.py.
     hidden_when_video_director: bool = False
+    display_only: bool = False
     capability: Optional[Dict[str, Any]] = None
     formula: Union[str, Literal[False], None] = None
     merge_from: Optional[List[str]] = None
@@ -165,6 +166,7 @@ class PresetTemplate:
     modes: Dict[str, ModeTemplate]  # mode name -> mode definition
     description: Optional[str] = None
     tags: List[str] = None
+    modes_unvalidated: List[str] = field(default_factory=list)
     category: Optional[str] = None  # "image", "video", "audio", "3d", "utility"
     vars: Dict[str, Any] = None
     # Named generation profiles from preset.yml's `speed_profiles:` (roadmap 3.6),
@@ -241,6 +243,10 @@ def inherited_mode_key(template: Optional[PresetTemplate], key: Optional[str]) -
     if spec is not None and spec.from_mode:
         return spec.from_mode
     return key
+
+
+def is_mode_unvalidated(template: PresetTemplate, mode_name: Optional[str]) -> bool:
+    return mode_name is not None and mode_name in template.modes_unvalidated
 
 
 def files_preset_id(template: PresetTemplate) -> str:

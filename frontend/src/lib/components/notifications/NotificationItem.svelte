@@ -1,5 +1,7 @@
 <script lang="ts">
 	import IconButton from '$lib/components/ui/IconButton.svelte';
+	import Icon from '$lib/components/Icon.svelte';
+	import { noteNotificationIcon, noteNotificationScope } from '$lib/notes/notification';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import { timeAgo } from '$lib/utils/relativeTime';
 	import { copyText } from '$lib/utils/clipboard';
@@ -24,6 +26,7 @@
 	};
 
 	let dotClass = $derived(levelDot[notification.level] ?? levelDot.info);
+	let noteIcon = $derived(noteNotificationIcon(notification.type));
 
 	let detail = $derived(
 		typeof notification.metadata?.detail === 'string' && notification.metadata.detail.trim()
@@ -40,8 +43,12 @@
 	let linkLabel = $derived(
 		typeof notification.metadata?.link_label === 'string' && notification.metadata.link_label.trim()
 			? notification.metadata.link_label
-			: 'Open'
+			: noteIcon
+				? 'Open note'
+				: 'Open'
 	);
+
+	let noteScope = $derived(noteIcon ? noteNotificationScope(notification.metadata) : null);
 
 	let copied = $state(false);
 
@@ -67,7 +74,13 @@
 	onclick={handleClick}
 	onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && handleClick()}
 >
-	<span class="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 {dotClass}" aria-hidden="true"></span>
+	{#if noteIcon}
+		<span class="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded border border-line-strong bg-surface-2 text-fg-muted" data-note-notification-icon aria-hidden="true">
+			<Icon name={noteIcon} className="h-3.5 w-3.5" />
+		</span>
+	{:else}
+		<span class="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 {dotClass}" aria-hidden="true"></span>
+	{/if}
 
 	<div class="flex-1 min-w-0">
 		<div class="flex items-baseline gap-1.5">
@@ -78,6 +91,9 @@
 		</div>
 		{#if notification.message}
 			<p class="text-xs text-fg-muted mt-0.5 leading-snug break-words">{notification.message}</p>
+		{/if}
+		{#if noteScope}
+			<p class="mt-0.5 font-mono text-2xs tabular-nums text-fg-subtle" data-note-notification-scope>{noteScope}</p>
 		{/if}
 		{#if link}
 			<a

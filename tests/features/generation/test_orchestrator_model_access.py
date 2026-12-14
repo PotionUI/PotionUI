@@ -4,7 +4,7 @@
   except refs living under an admin-pinned field name.
 """
 
-from tests.fixtures.kits import inert_kit_expander
+from tests.fixtures.kits import inert_kit_expander, inert_pins
 import asyncio
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
@@ -19,6 +19,7 @@ from src.features.models.exceptions import ModelAccessDeniedException, ModelNotF
 def _orchestrator(**overrides):
     instance = object.__new__(orch.GenerationOrchestrator)
     instance.kit_expander = inert_kit_expander()
+    instance.backend_pins = inert_pins()
     instance.database_preset_repository = overrides.get("database_preset_repository")
     instance.model_access_policy = overrides.get("model_access_policy")
     instance.user_repository = overrides.get("user_repository")
@@ -217,6 +218,7 @@ class TestFieldOverridesThreadedFromRepository:
     def _build_orchestrator(self, database_preset_repository):
         instance = object.__new__(orch.GenerationOrchestrator)
         instance.kit_expander = inert_kit_expander()
+        instance.backend_pins = inert_pins()
         instance.model_locator = None
         instance.content_safety = None
         instance.database_preset_repository = database_preset_repository

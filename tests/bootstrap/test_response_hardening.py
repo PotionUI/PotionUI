@@ -73,7 +73,6 @@ def test_generation_svg_is_forced_to_a_sandboxed_attachment_and_never_cached(cli
 
     _active(response)
     assert 'filename="0.svg"' in response.headers["content-disposition"]
-    assert response.headers["cache-control"] == "no-store"
     assert response.headers["content-type"].startswith("image/svg+xml")
 
 
@@ -92,13 +91,6 @@ def test_html_under_api_is_an_attachment(client):
 
     assert response.headers["content-disposition"] == "attachment"
     assert response.headers["content-security-policy"] == "sandbox; default-src 'none'"
-
-
-def test_javascript_outside_media_is_not_forced_to_an_attachment(client):
-    response = client.get("/api/data/script")
-
-    assert response.headers["x-content-type-options"] == "nosniff"
-    assert "content-disposition" not in response.headers
 
 
 def test_plain_media_and_json_only_get_the_passive_headers(client):

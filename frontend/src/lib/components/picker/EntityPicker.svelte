@@ -311,7 +311,7 @@
 	{title}
 	{subtitle}
 	size="xl"
-	sizeClass="md:max-w-5xl md:w-full"
+	sizeClass="md:max-w-5xl 2xl:max-w-7xl min-[2200px]:max-w-[96rem] md:w-full"
 	handleEscapeKey={false}
 	on:close={onClose}
 >

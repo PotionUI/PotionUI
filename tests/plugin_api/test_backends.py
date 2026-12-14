@@ -14,6 +14,7 @@ from src.features.backends.routes import BackendController
 from src.platform.plugins import runtime_registries
 from src.platform.runtime.gpu import DeviceIdentity
 from src.plugin_api import backends as api
+from tests.fixtures.kits import inert_pins
 
 INSTANCE_KEYS = {"execution_device", "max_concurrent_runs", "vram_total_gb", "vram_free_gb"}
 
@@ -103,7 +104,7 @@ def _by_id(entries):
 async def test_each_entry_is_what_the_enabled_backends_route_returns_plus_its_instance_facts(install):
     world = install(World())
 
-    route = await BackendController(Mock(), world.registry).get_enabled_backends()
+    route = await BackendController(Mock(), world.registry, backend_pins=inert_pins()).get_enabled_backends()
     listed = api.list_backends()
 
     assert [{k: v for k, v in entry.items() if k not in INSTANCE_KEYS} for entry in listed] == route.data

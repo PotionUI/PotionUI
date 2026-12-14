@@ -1,6 +1,6 @@
 import { richTextToPlainText } from '$lib/utils/richTextUtils';
 import type { SegmentInput } from '$lib/services/api/index';
-import type { GenerationTab, ImageData, VideoData, MeshData } from '$lib/types/tabs';
+import type { GenerationTab, ImageData, VideoData, MeshData, VectorData } from '$lib/types/tabs';
 import type { AudioData } from '$lib/types/audio';
 import type { Segment } from '$lib/types/segments';
 import { applySegmentAffixes, flattenRichSegments, type SegmentJoin } from '$lib/utils/richSegments';
@@ -107,6 +107,7 @@ export interface RestoredGenerationData {
 	videos: VideoData[];
 	audios: AudioData[];
 	meshes: MeshData[];
+	vectors?: VectorData[];
 	totalItems: number;
 }
 
@@ -192,11 +193,30 @@ export function mapGenerationFiles(files: any[], generationId: string): Restored
 			};
 		});
 
+	const vectors: VectorData[] = (files || [])
+		.filter((f: any) => fileTypeOf(f) === 'vector')
+		.map((f: any, index: number) => {
+			const url = fileUrlOf(f, generationId, `${index}.svg`);
+			const basename = typeof f.file_path === 'string' ? f.file_path.split('/').pop() : null;
+			return {
+				url,
+				originalUrl: url,
+				file_type: 'vector' as const,
+				vector_name: basename ?? undefined,
+				vector_format: basename?.includes('.') ? basename.split('.').pop()!.toLowerCase() : 'svg',
+				derived: f.is_derived === true,
+				width: f.width ?? undefined,
+				height: f.height ?? undefined,
+				seed: f.seed
+			};
+		});
+
 	return {
 		images,
 		videos,
 		audios,
 		meshes,
-		totalItems: images.length + videos.length + audios.length + meshes.length
+		vectors,
+		totalItems: images.length + videos.length + audios.length + meshes.length + vectors.length
 	};
 }

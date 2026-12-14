@@ -17,9 +17,10 @@
 		label: string;
 	}
 
-	$: fileOptions = (generation.files ?? []).map((f, i): FileOption => {
+	$: fileOptions = (generation.files ?? []).flatMap((f, i): FileOption[] => {
+		if ((f.file_type ?? '').toLowerCase() === 'vector') return [];
 		const filename = f.file_path.split('/').pop() || f.file_path;
-		return { filename, label: `#${i + 1} · ${filename}` };
+		return [{ filename, label: `#${i + 1} · ${filename}` }];
 	});
 
 	let title = '';
@@ -48,7 +49,13 @@
 		if (e.key === 'Enter') dialog.confirm();
 	}
 
+	const NOTHING_PUBLISHABLE = 'Vector (SVG) outputs cannot be published to Inspirations yet.';
+
 	async function handleSubmit() {
+		if (fileOptions.length === 0) {
+			error = NOTHING_PUBLISHABLE;
+			return false;
+		}
 		const validation = validatePublishForm({
 			title,
 			availableFilenames: fileOptions.map((f) => f.filename),
@@ -145,6 +152,8 @@
 
 		{#if error}
 			<p class="text-xs text-danger">{error}</p>
+		{:else if fileOptions.length === 0}
+			<p class="text-xs text-danger">{NOTHING_PUBLISHABLE}</p>
 		{/if}
 	</div>
 </ConfirmDialog>

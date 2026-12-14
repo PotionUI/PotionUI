@@ -40,7 +40,8 @@
 		images: generation.batchImages,
 		videos: generation.batchVideos,
 		audios: generation.batchAudios,
-		meshes: generation.batchMeshes
+		meshes: generation.batchMeshes,
+		vectors: generation.batchVectors
 	} as WorkbenchBatches;
 	$: currentGenerationTotal = galleryTotal(batches);
 	$: hasGalleryItems = currentGenerationTotal > 0;

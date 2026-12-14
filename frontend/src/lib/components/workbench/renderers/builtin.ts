@@ -15,8 +15,10 @@ import ImagePreview from './ImagePreview.svelte';
 import VideoPreview from './VideoPreview.svelte';
 import AudioPreview from './AudioPreview.svelte';
 import MeshPreview from './MeshPreview.svelte';
+import VectorPreview from './VectorPreview.svelte';
 
 registerWorkbenchFileRenderer('image', { component: ImagePreview });
 registerWorkbenchFileRenderer('video', { component: VideoPreview });
 registerWorkbenchFileRenderer('audio', { component: AudioPreview });
 registerWorkbenchFileRenderer('mesh', { component: MeshPreview });
+registerWorkbenchFileRenderer('vector', { component: VectorPreview });

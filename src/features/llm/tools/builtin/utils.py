@@ -344,6 +344,7 @@ def build_generation_preview(
     negative_text: str,
     form_data: Dict[str, Any],
     old_form_data: Optional[Dict[str, Any]] = None,
+    backend: Optional[str] = None,
 ) -> ToolApprovalPreview:
     """Build the `kind="generation"` approval preview shared by run_generation and
     start_generation.
@@ -368,6 +369,8 @@ def build_generation_preview(
     if preset_id:
         fields.append({"label": "Preset", "value": str(preset_id)})
     fields.append({"label": "Mode", "value": mode})
+    if backend:
+        fields.append({"label": "Backend", "value": str(backend)})
 
     width, height = form_data.get("width"), form_data.get("height")
     if width is not None and height is not None:

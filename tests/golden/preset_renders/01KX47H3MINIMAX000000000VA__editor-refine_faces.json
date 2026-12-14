@@ -84,6 +84,10 @@
           "type": "float",
           "value": 1.0
         },
+        "negative_applied": {
+          "type": "bool",
+          "value": false
+        },
         "p_prompt.input": {
           "type": "str",
           "value": "golden positive prompt"
@@ -259,6 +263,10 @@
         "refine_steps": {
           "type": "int",
           "value": 6
+        },
+        "require_detectors": {
+          "type": "bool",
+          "value": true
         },
         "strength": {
           "type": "str",

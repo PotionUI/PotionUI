@@ -97,6 +97,7 @@ class GenerationRouter:
             enumerate(kept),
             key=lambda pair: (
                 self._load.load(pair[1].backend_id).weighted,
+                1 if pair[1].needs_models else 0,
                 0 if pair[1].backend_id == default_id else 1,
                 pair[0],
             ),
@@ -144,9 +145,10 @@ class GenerationRouter:
         if self._load is not None:
             chosen = self._pick_least_loaded(kept, request.engine)
         else:
+            ready = [c for c in kept if not c.needs_models] or kept
             chosen = self._backend_registry.select_backend_for_generation(
                 engine=request.engine,
-                allowed_backend_ids=[c.backend_id for c in kept],
+                allowed_backend_ids=[c.backend_id for c in ready],
             )
 
         reserved = reserve and self._load is not None

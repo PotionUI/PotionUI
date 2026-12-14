@@ -7,7 +7,7 @@
 // `batchImages`/`batchVideos`/etc. only ever reflect whichever generation
 // currently OWNS the tab's display (see `ownership.ts`) -- never a queued or
 // backgrounded generation (e.g. a Video Director shot run) alongside it.
-import type { ImageData, VideoData, MeshData } from '$lib/types/tabs';
+import type { ImageData, VideoData, MeshData, VectorData } from '$lib/types/tabs';
 import type { AudioData } from '$lib/types/audio';
 import { leadIndex } from '$lib/generation/leadFile';
 
@@ -16,6 +16,7 @@ export interface GenerationGalleryOutputs {
 	videos: VideoData[];
 	audios: AudioData[];
 	meshes: MeshData[];
+	vectors?: VectorData[];
 }
 
 /** The tab-display fields a generation's cached outputs resolve to: its
@@ -27,13 +28,15 @@ export interface LeadOutputPatch {
 	batchVideos: VideoData[];
 	batchAudios: AudioData[];
 	batchMeshes: MeshData[];
+	batchVectors: VectorData[];
 	workbenchIndex: number;
 	workbenchTotal: number;
 	current_image: string | null;
 	current_video: string | null;
 	current_audio: AudioData | null;
 	current_mesh: string | null;
-	file_type: 'image' | 'video' | 'audio' | 'mesh' | null;
+	current_vector: string | null;
+	file_type: 'image' | 'video' | 'audio' | 'mesh' | 'vector' | null;
 }
 
 /** Resolves what a generation's cached outputs should show on the tab --
@@ -45,13 +48,15 @@ export interface LeadOutputPatch {
  *  this generation has produced nothing yet. */
 export function leadOutputPatch(outputs: GenerationGalleryOutputs): LeadOutputPatch {
 	const { images, videos, audios, meshes } = outputs;
-	const all: Array<ImageData | VideoData | AudioData | MeshData> = [...images, ...videos, ...audios, ...meshes];
+	const vectors = outputs.vectors ?? [];
+	const all: Array<ImageData | VideoData | AudioData | MeshData | VectorData> = [...images, ...videos, ...audios, ...meshes, ...vectors];
 	const workbenchIndex = leadIndex(all);
 	const item = all[workbenchIndex] as { url?: string; originalUrl?: string } | undefined;
 
 	let fileType: LeadOutputPatch['file_type'] = null;
 	if (all.length > 0) {
-		if (workbenchIndex >= images.length + videos.length + audios.length) fileType = 'mesh';
+		if (workbenchIndex >= images.length + videos.length + audios.length + meshes.length) fileType = 'vector';
+		else if (workbenchIndex >= images.length + videos.length + audios.length) fileType = 'mesh';
 		else if (workbenchIndex >= images.length + videos.length) fileType = 'audio';
 		else if (workbenchIndex >= images.length) fileType = 'video';
 		else fileType = 'image';
@@ -62,12 +67,14 @@ export function leadOutputPatch(outputs: GenerationGalleryOutputs): LeadOutputPa
 		batchVideos: videos,
 		batchAudios: audios,
 		batchMeshes: meshes,
+		batchVectors: vectors,
 		workbenchIndex,
 		workbenchTotal: all.length,
 		current_image: fileType === 'image' ? item?.url || item?.originalUrl || null : null,
 		current_video: fileType === 'video' ? item?.url || item?.originalUrl || null : null,
 		current_audio: fileType === 'audio' ? (item as AudioData) : null,
 		current_mesh: fileType === 'mesh' ? item?.url || item?.originalUrl || null : null,
+		current_vector: fileType === 'vector' ? item?.url || item?.originalUrl || null : null,
 		file_type: fileType
 	};
 }

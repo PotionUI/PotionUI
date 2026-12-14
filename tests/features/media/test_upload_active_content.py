@@ -69,7 +69,6 @@ def _stored(storage_dir):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("filename,content_type,data", [
-    ("evil.svg", "image/svg+xml", SVG),
     ("evil.svg", "image/png", _png()),
     ("evil.png", "image/png", SVG),
     ("evil.png", "image/svg+xml", _png()),

@@ -1,0 +1,18 @@
+- { value: "1024x1024", ratio: [1, 1], description: "Square", tier: "1 MP" }
+- { value: "1152x896", ratio: [4, 3], description: "Landscape", tier: "1 MP" }
+- { value: "896x1152", ratio: [3, 4], description: "Portrait", tier: "1 MP" }
+- { value: "1536x1024", ratio: [3, 2], description: "Wide Landscape", tier: "1.5 MP" }
+- { value: "1024x1536", ratio: [2, 3], description: "Tall Portrait", tier: "1.5 MP" }
+- { value: "1920x1088", ratio: [16, 9], description: "Widescreen", tier: "2 MP" }
+- { value: "1088x1920", ratio: [9, 16], description: "Vertical", tier: "2 MP" }
+- { value: "1024x1792", ratio: [9, 16], description: "Phone wallpaper", tier: "2 MP" }
+- { value: "2048x768", ratio: [21, 9], description: "Ultrawide", tier: "1.5 MP" }
+- { value: "1600x400", ratio: [4, 1], description: "Banner", tier: "0.6 MP" }
+- { value: "2048x2048", ratio: [1, 1], description: "Square (4 MP)", tier: "4 MP" }
+- { value: "2304x1792", ratio: [4, 3], description: "Landscape (4 MP)", tier: "4 MP" }
+- { value: "1792x2304", ratio: [3, 4], description: "Portrait (4 MP)", tier: "4 MP" }
+- { value: "2688x1536", ratio: [16, 9], description: "Widescreen (4 MP)", tier: "4 MP" }
+- { value: "1536x2688", ratio: [9, 16], description: "Vertical (4 MP)", tier: "4 MP" }
+- { value: "3840x2160", ratio: [16, 9], description: "4K UHD", tier: "8 MP" }
+- { value: "2160x3840", ratio: [9, 16], description: "4K UHD vertical", tier: "8 MP" }
+- { value: "4096x4096", ratio: [1, 1], description: "4K square", tier: "16 MP" }

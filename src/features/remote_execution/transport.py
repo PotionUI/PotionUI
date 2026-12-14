@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ssl
 from pathlib import Path
 from typing import AsyncIterator, Callable, List, Optional
 
 import httpx
 
 from src.platform.http.tls import client_ssl_context
+from src.platform.security.worker_tls import worker_ssl_context
 from src.platform.worker_protocol import (
     ArtifactRefV1,
     ExecutionPackageV1,
@@ -73,6 +75,10 @@ class WorkerProtocolError(WorkerTransportError):
 _GATEWAY_DOWN_STATUS_CODES = frozenset({404, 502, 503, 504})
 
 
+def _reason(exc: BaseException) -> str:
+    return str(exc) or type(exc).__name__
+
+
 def _gateway_answered_for_a_down_worker(resp: httpx.Response) -> bool:
     """True when *resp* looks like an infra gateway's own error page rather
     than something the worker process itself produced. The worker always
@@ -83,6 +89,10 @@ def _gateway_answered_for_a_down_worker(resp: httpx.Response) -> bool:
         return False
     content_type = resp.headers.get("content-type", "")
     return "json" not in content_type.split(";", 1)[0].strip().lower()
+
+
+class WorkerTlsConfigError(WorkerProtocolError):
+    pass
 
 
 class ArtifactVerificationError(WorkerTransportError):
@@ -104,6 +114,19 @@ class SubmitResponse:
         self.detail = detail
 
 
+def _pinned_verify(base_url: str, tls_certificate: Optional[str]) -> Optional[ssl.SSLContext]:
+    if not tls_certificate:
+        return None
+    if not base_url.lower().startswith("https://"):
+        raise WorkerTlsConfigError(
+            "This worker is pinned to a TLS certificate but its URL is not https://; "
+            "refusing to send the worker token over a connection that is not encrypted"
+        )
+    try:
+        return worker_ssl_context(tls_certificate)
+    except ssl.SSLError as exc:
+        raise WorkerTlsConfigError("The pinned worker TLS certificate is not a valid PEM certificate") from exc
+
 class WorkerTransport:
     """One configured worker, reached with a bearer token."""
 
@@ -115,8 +138,10 @@ class WorkerTransport:
         connect_timeout: float = 10.0,
         request_timeout: float = 60.0,
         transport: Optional[httpx.AsyncBaseTransport] = None,
+        tls_certificate: Optional[str] = None,
     ):
         self._base_url = base_url.rstrip("/")
+        self._verify = _pinned_verify(self._base_url, tls_certificate)
         self._headers = {"Authorization": f"Bearer {token}"}
         self._timeout = httpx.Timeout(request_timeout, connect=connect_timeout)
         self._connect_timeout = connect_timeout
@@ -130,14 +155,14 @@ class WorkerTransport:
         return f"{self._base_url}{path}"
 
     def _client(self, *, timeout: httpx.Timeout) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=timeout, transport=self._transport, verify=client_ssl_context())
+        return httpx.AsyncClient(timeout=timeout, transport=self._transport, verify=self._verify if self._verify is not None else client_ssl_context())
 
     async def handshake(self) -> WorkerInfoV1:
         try:
             async with self._client(timeout=self._timeout) as client:
                 resp = await client.get(self._url("/v1/worker"), headers=self._headers)
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -161,7 +186,7 @@ class WorkerTransport:
                     self._url("/v1/executions"), json=envelope(package), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         try:
             body = resp.json()
@@ -196,7 +221,7 @@ class WorkerTransport:
                     )
         except (httpx.HTTPError, OSError) as exc:
             raise WorkerUnreachableError(
-                f"could not upload asset {logical_id!r} to {self._base_url}: {exc}"
+                f"could not upload asset {logical_id!r} to {self._base_url}: {_reason(exc)}"
             ) from exc
 
         if resp.status_code != 200:
@@ -218,7 +243,7 @@ class WorkerTransport:
                     self._url("/v1/models/inventory"), json=envelope(manifest), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -250,7 +275,7 @@ class WorkerTransport:
                 )
         except (httpx.HTTPError, OSError) as exc:
             raise WorkerUnreachableError(
-                f"could not upload model {entry.logical_id!r} to {self._base_url}: {exc}"
+                f"could not upload model {entry.logical_id!r} to {self._base_url}: {_reason(exc)}"
             ) from exc
 
         if resp.status_code != 200:
@@ -278,7 +303,7 @@ class WorkerTransport:
             async with self._client(timeout=self._timeout) as client:
                 resp = await client.get(self._url("/v1/models"), headers=self._headers)
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -311,7 +336,7 @@ class WorkerTransport:
                     self._url("/v1/models/fetch"), json=envelope(request), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 202:
             if _gateway_answered_for_a_down_worker(resp):
@@ -332,7 +357,7 @@ class WorkerTransport:
             async with self._client(timeout=self._timeout) as client:
                 resp = await client.get(self._url("/v1/models/transfers"), headers=self._headers)
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
 
         if resp.status_code != 200:
             if _gateway_answered_for_a_down_worker(resp):
@@ -384,7 +409,7 @@ class WorkerTransport:
                             raise WorkerProtocolError(f"expected a JobEventV1, got {type(event).__name__}")
                         yield event
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"lost connection to {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"lost connection to {self._base_url}: {_reason(exc)}") from exc
 
     async def cancel(self, execution_id: str) -> str:
         try:
@@ -393,7 +418,7 @@ class WorkerTransport:
                     self._url(f"/v1/executions/{execution_id}/cancel"), headers=self._headers,
                 )
         except httpx.HTTPError as exc:
-            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {exc}") from exc
+            raise WorkerUnreachableError(f"could not reach worker at {self._base_url}: {_reason(exc)}") from exc
         try:
             return resp.json().get("result", "unknown")
         except json.JSONDecodeError:
@@ -436,7 +461,7 @@ class WorkerTransport:
         except httpx.HTTPError as exc:
             tmp_path.unlink(missing_ok=True)
             raise WorkerUnreachableError(
-                f"could not download artifact {artifact.artifact_id!r} from {self._base_url}: {exc}"
+                f"could not download artifact {artifact.artifact_id!r} from {self._base_url}: {_reason(exc)}"
             ) from exc
         except ArtifactVerificationError:
             tmp_path.unlink(missing_ok=True)

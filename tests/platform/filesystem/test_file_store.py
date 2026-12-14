@@ -212,6 +212,21 @@ class TestFileService:
 
         assert metadata['file_type'] == 'MESH'
 
+    def test_determine_file_type_svg_is_vector(self):
+        assert self.file_service.determine_file_type('svg') == 'VECTOR'
+        assert self.file_service.determine_file_type('.SVG') == 'VECTOR'
+
+    def test_save_file_types_an_svg_as_vector(self):
+        _file_path, metadata = self.file_service.save_file(
+            self.test_generation_id,
+            b'<svg xmlns="http://www.w3.org/2000/svg"/>',
+            extension="svg",
+            storage_type='generations'
+        )
+
+        assert metadata['file_type'] == 'VECTOR'
+        assert metadata['mime_type'] == 'image/svg+xml'
+
     def test_determine_file_type_glb(self):
         assert self.file_service.determine_file_type('glb') == 'MESH'
         assert self.file_service.determine_file_type('.GLB') == 'MESH'

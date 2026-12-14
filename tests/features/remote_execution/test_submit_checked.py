@@ -294,6 +294,7 @@ def _backend(policy):
     backend._policy = policy
     backend._repository = Mock()
     backend._active = set()
+    backend._model_waits = {}
     return backend
 
 

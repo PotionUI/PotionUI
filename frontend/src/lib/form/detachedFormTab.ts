@@ -40,6 +40,7 @@ export function detachedFormTab(input: DetachedFormInput): GenerationTab {
 			batchVideos: [],
 			batchAudios: [],
 			batchMeshes: [],
+			batchVectors: [],
 			artifacts: [],
 			workbenchIndex: 0,
 			workbenchTotal: 0,

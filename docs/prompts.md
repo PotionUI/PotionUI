@@ -33,6 +33,8 @@ Expansion is done by the [`dynamicprompts`](https://github.com/adieyal/dynamicpr
 - **`%{wrap}`**, parameterized wildcards, and the `~` / `@` sampler sigils.
 
 A literal `$`, `%` or `#` (`$100`, `100% cotton`, `#5`) is plain text; only `${`, `$$` inside braces and `%{...$$...}` are grammar.
+
+A preset can opt in to literal JSON prompts (`vars.literal_json_prompts: true`, see [Presets](presets.md)): there a positive prompt that is a whole JSON object or array is passed through untouched, since `{...}` would otherwise be read as a variant group.
 A template that still fails to parse is used verbatim and the user gets a "Check your prompt" warning toast.
 
 An undefined `${var}` expands to the empty string rather than raising, so a typo degrades the prompt

@@ -120,6 +120,7 @@ class ToolServices:
     media_store: Any = None
     domains: Any = None
     kit_repository: Any = None
+    notes: Any = None
 
 
 @dataclass
@@ -172,6 +173,7 @@ class ToolContext:
     domains: Any = None
     origin: Optional[Dict[str, Any]] = None
     kit_repository: Any = None
+    notes: Any = None
 
     @classmethod
     def for_session(cls, services: ToolServices, user_id: str, **fields_: Any) -> "ToolContext":

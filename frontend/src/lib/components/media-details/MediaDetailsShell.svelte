@@ -22,6 +22,7 @@
 		headerRight,
 		toolbar,
 		stage,
+		stageFooter,
 		columnContent
 	}: {
 		isOpen: boolean;
@@ -39,6 +40,7 @@
 		headerRight?: Snippet;
 		toolbar?: Snippet;
 		stage?: Snippet;
+		stageFooter?: Snippet;
 		columnContent?: Snippet;
 	} = $props();
 </script>
@@ -74,6 +76,7 @@
 					<div data-details-stage class="relative min-h-0 flex-1 overflow-hidden bg-black">
 						{@render stage?.()}
 					</div>
+					{@render stageFooter?.()}
 				</div>
 				<div bind:this={column} data-details-info class="w-full md:w-[400px] shrink-0 max-h-[45vh] md:max-h-none border-t md:border-t-0 md:border-l border-line bg-surface-1 overflow-y-auto min-h-0" use:restoreScroll={scrollRestore?.() ?? null}>
 					{@render columnContent?.()}

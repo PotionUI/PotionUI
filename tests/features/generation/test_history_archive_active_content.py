@@ -48,7 +48,6 @@ class TestUploadGenerationsActiveContent:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("filename,content_type,content", [
-        ("evil.svg", "image/svg+xml", SVG),
         ("evil.svg", "image/png", _png()),
         ("evil.png", "image/png", SVG),
         ("evil.png", "image/png", b"\xef\xbb\xbf\n" + SVG),
@@ -68,7 +67,7 @@ class TestUploadGenerationsActiveContent:
     async def test_active_file_is_dropped_but_a_real_png_beside_it_is_kept(self, tmp_path):
         result = await self._facade(tmp_path).upload_generations(
             [
-                self._upload("evil.svg", "image/svg+xml", SVG),
+                self._upload("evil.html", "text/html", b"<html></html>"),
                 self._upload("photo.png", "image/png", _png()),
             ],
             [],

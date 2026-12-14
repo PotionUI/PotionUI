@@ -14,7 +14,7 @@
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import LibraryShell from '$lib/components/library/LibraryShell.svelte';
 	import LibraryFilterBar from '$lib/components/library/LibraryFilterBar.svelte';
-	import { Button, EmptyState, LoadErrorState, Spinner } from '$lib/components/ui';
+	import { Badge, Button, EmptyState, LoadErrorState, Spinner } from '$lib/components/ui';
 	import { DataTable, StatusCell, TablePager, pageCount, type SortState } from '$lib/components/table';
 	import { selectPage, clearAll } from '$lib/components/table/selection';
 	import SelectionActionBar from '$lib/components/collections/SelectionActionBar.svelte';
@@ -31,6 +31,7 @@
 	import { GENERATION_LIBRARY_SECTIONS, sectionFromStatus, statusFromSection, type GenerationSection } from './generations/generationsSections';
 	import { categoryLabel, durationFor, presetTitleFor, sortByFromSortState, sortStateFromSortBy } from './generations/generationsColumns';
 	import { modeLabel } from '$lib/utils/modeLabel.svelte';
+	import { backendLabel, loadBackendNames, type BackendNames } from './generations/backendLabel';
 	import {
 		GENERATION_SORT_OPTIONS,
 		generationsFilterChips,
@@ -150,6 +151,12 @@
 		void loadPool();
 		poolPoll.start();
 		return () => poolPoll.stop();
+	});
+
+	let backendNames = $state<BackendNames | null>(null);
+
+	onMount(() => {
+		void loadBackendNames(adminApi.getBackends).then((names) => (backendNames = names));
 	});
 
 	onMount(async () => {
@@ -356,6 +363,13 @@
 	<Tooltip text={absoluteTime(row.created_at)}><span>{timeAgo(row.created_at)}</span></Tooltip>
 {/snippet}
 
+{#snippet backendCell(row: AdminGenerationListItem)}
+	<span class="flex min-w-0 items-center gap-1.5">
+		<span class="truncate">{backendLabel(row.backend_id, backendNames)}</span>
+		{#if row.pinned_backend_id}<Badge variant="neutral" size="sm">Pinned</Badge>{/if}
+	</span>
+{/snippet}
+
 {#snippet costCell(row: AdminGenerationListItem)}
 	<CostValue cost={row.cost} class="text-xs" />
 {/snippet}
@@ -376,6 +390,12 @@
 		<span class="truncate">{usernameFor(row.user_id)} · {timeAgo(row.created_at)} · {durationFor(row)}</span>
 		{#if row.cost}<CostValue cost={row.cost} class="text-xs" />{/if}
 	</div>
+	{#if row.backend_id}
+		<div class="mt-1 flex items-center gap-1.5 text-xs text-fg-muted">
+			<span class="truncate">{backendLabel(row.backend_id, backendNames)}</span>
+			{#if row.pinned_backend_id}<Badge variant="neutral" size="sm">Pinned</Badge>{/if}
+		</div>
+	{/if}
 {/snippet}
 
 <LibraryShell
@@ -450,24 +470,25 @@
 			{#if section !== 'running'}
 			<DataTable
 				columns={[
-					{ key: 'status', label: 'Status', width: '110px', cell: statusCell },
-					{ key: 'category', label: 'Category', width: '150px', priority: 1, cell: categoryCell },
-					{ key: 'preset', label: 'Preset', width: 'minmax(160px,1.4fr)', accessor: presetTitleFor },
-					{ key: 'mode', label: 'Mode', width: '120px', priority: 1, accessor: (r) => modeLabel(r.mode) || '—' },
-					{ key: 'user', label: 'User', width: '140px', priority: 1, accessor: (r) => usernameFor(r.user_id) },
-					{ key: 'created', label: 'Created', width: '130px', sortable: true, mono: true, cell: createdCell },
-					{ key: 'duration', label: 'Duration', width: '90px', priority: 1, mono: true, accessor: durationFor },
-					{ key: 'cost', label: 'Cost', width: '100px', priority: 1, align: 'right', cell: costCell },
+					{ key: 'status', label: 'Status', width: '100px', cell: statusCell },
+					{ key: 'category', label: 'Category', width: '110px', priority: 2, cell: categoryCell },
+					{ key: 'preset', label: 'Preset', width: 'minmax(140px,1fr)', accessor: presetTitleFor },
+					{ key: 'mode', label: 'Mode', width: '110px', priority: 1, accessor: (r) => modeLabel(r.mode) || '—' },
+					{ key: 'backend', label: 'Backend', width: '120px', priority: 1, cell: backendCell },
+					{ key: 'user', label: 'User', width: '100px', priority: 1, accessor: (r) => usernameFor(r.user_id) },
+					{ key: 'created', label: 'Created', width: '84px', sortable: true, mono: true, cell: createdCell },
+					{ key: 'duration', label: 'Duration', width: '76px', priority: 1, mono: true, accessor: durationFor },
+					{ key: 'cost', label: 'Cost', width: '76px', priority: 1, align: 'right', cell: costCell },
 					{
 						key: 'files',
 						label: 'Files',
-						width: '70px',
+						width: '56px',
 						priority: 1,
 						align: 'right',
 						mono: true,
 						accessor: (r) => r.files?.length ?? 0
 					},
-					{ key: 'rating', label: 'Rating', width: '80px', priority: 1, align: 'right', cell: ratingCell }
+					{ key: 'rating', label: 'Rating', width: '64px', priority: 1, align: 'right', cell: ratingCell }
 				]}
 				rows={generations}
 				getRowId={(row) => row.id}

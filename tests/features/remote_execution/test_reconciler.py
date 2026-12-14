@@ -98,6 +98,7 @@ class FakeRemoteConfig:
     def __init__(self, base_url, worker_token=TOKEN):
         self.base_url = base_url
         self.worker_token = worker_token
+        self.tls_certificate = None
 
 
 class FakeLocalConfig:

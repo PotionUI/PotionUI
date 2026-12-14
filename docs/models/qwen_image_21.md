@@ -2,7 +2,7 @@
 type: model
 title: Qwen-Image-2.1
 family_key: qwen_image21
-modes: [txt2img, edit, combine, text, restyle, inpaint, control]
+modes: [txt2img, edit, combine, text, restyle, inpaint, control, img2img, upscale, refine_faces]
 spec:
   arch: single-stream block-causal MMDiT
   latent: 64-channel, RGBA causal-3D VAE latent (16x downscale, image-only, single frame)
@@ -34,7 +34,23 @@ The text encoder is Qwen3-VL-8B (not Qwen2.5-VL — a different encoder than 1.0
 
 ## Presets & modes
 
-The shipped Qwen-Image-2.1 preset ships `txt2img`, `edit` and `control` (see [Fun ControlNet Union](#fun-controlnet-union) below). `edit` reuses the SAME checkpoint set as `txt2img` — `model_loader/qwen_image21` loads the Qwen3-VL-8B text encoder's vision tower (`vision: true`) so the text conditioning is grounded on up to 10 reference images, and `generator/qwen_image21`'s `GeneratorQwenImage21Pipe.maybe_edit` VAE-encodes each reference (its own area-target aspect, snapped to the 16px granularity) into `ref_latents`. Each reference is spliced INTO the text run at the `image_slots` position the text encoder recorded (`QwenImage21TextEncoder._encode_with_images`), not simply appended after all the text — `QwenImage21DiT.build_sequence` honours those slots (falling back to "after the text" for any reference without one, which keeps a caller that never passes `image_slots` — e.g. a plain txt2img forward — byte-identical to the pre-edit layout).
+<!-- modes:start -->
+_Generated from the preset definitions by `scripts/model_modes_reference.py`; edit the presets, not this list._
+
+- `txt2img`: Text to Image
+- `edit`: Edit image
+- `combine`: Combine images
+- `text`: Edit text
+- `restyle`: Restyle
+- `inpaint`: Inpaint
+- `control`: Structure
+- `img2img`: Image to image
+- `upscale`: Upscale
+- `refine_faces`: Fix faces and hands
+
+<!-- modes:end -->
+
+The shipped Qwen-Image-2.1 preset ships the modes above; `control` is described in [Fun ControlNet Union](#fun-controlnet-union) below. `edit` reuses the SAME checkpoint set as `txt2img` — `model_loader/qwen_image21` loads the Qwen3-VL-8B text encoder's vision tower (`vision: true`) so the text conditioning is grounded on up to 10 reference images, and `generator/qwen_image21`'s `GeneratorQwenImage21Pipe.maybe_edit` VAE-encodes each reference (its own area-target aspect, snapped to the 16px granularity) into `ref_latents`. Each reference is spliced INTO the text run at the `image_slots` position the text encoder recorded (`QwenImage21TextEncoder._encode_with_images`), not simply appended after all the text — `QwenImage21DiT.build_sequence` honours those slots (falling back to "after the text" for any reference without one, which keeps a caller that never passes `image_slots` — e.g. a plain txt2img forward — byte-identical to the pre-edit layout).
 
 **Output size (`combine`).** The References tab has an **Output size** choice. **Match first image** (the default) renders at the first image's aspect at about 1 MP, as before. **Custom** shows the same resolution picker as txt2img and renders at that size (snapped to the 16px grid). The first image is the one being edited, so it is fitted to exactly that size: **Crop to fill** (default) takes the centred box of the target aspect, and **Pad to fit** scales the whole picture inside it on neutral grey (128) borders. Grey follows ComfyUI's `ImagePadForOutpaint`, which pads with 0.5 grey; edge-extended borders read as picture content that an edit keeps. The other references keep their own aspect at about 1 MP, as in diffusers' `QwenImageEditPlusPipeline`, where the output `height`/`width` are independent of the reference sizes. The generator takes this as `resolution` plus `fit` (`match`, `crop`, `pad`); `fit` defaults to `match`, which ignores `resolution`. The `image_fit` pipe fits the first image once, before both the prompt encoder and the generator, so the vision tower sees the same framing as the latent; with `match` it passes the pictures through untouched. Edit, Edit text and Inpaint have no Output size because a painted area is composited back onto the source; Restyle, Make it real and Camera angle keep the source composition.
 
@@ -86,7 +102,7 @@ The Turbo checkpoint is a derivative of Qwen-Image-2.1 under the Qwen Research L
 
 ## Limitations
 
-- No img2img mode: `inpaint` is the only mode that starts from an encoded picture; the others are `txt2img`, `edit`, `combine`, `text`, `restyle` and `control`.
+- `img2img`, `upscale` and `refine_faces` are not yet validated on real weights and carry the Not validated badge. `img2img` encodes the picture as the starting latent (`mode: "img2img"`, no reference conditioning, unlike `edit`); `upscale` runs `tiled_refiner` and `refine_faces` runs `detailer/native` on the loaded model, and the Image editor offers Upscale and Fix faces and hands next to Inpaint and Expand. The Turbo checkpoint needs CFG 1 in those two modes.
 - `control` does not combine with edit references.
 - `combine` accepts up to 10 reference images; the first is the image being edited and sets the output's size and aspect unless Output size is Custom, the rest condition the generation without affecting output sizing.
 - Qwen3-VL has a different text-encoder architecture than CLIP-family encoders — there is no CLIP-skip concept for this family. A `clip_skip` setting carried over from an SDXL-style preset has no effect here.

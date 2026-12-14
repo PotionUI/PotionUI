@@ -1,7 +1,7 @@
 import type { GenerationState } from '$lib/types/tabs';
 import { entryFileType, galleryItemAt, galleryItemUrl, galleryTotal } from '$lib/components/workbench/workbenchGallery';
 
-export type DeckThumbKind = 'image' | 'video' | 'audio' | 'mesh' | 'text' | 'other';
+export type DeckThumbKind = 'image' | 'video' | 'audio' | 'mesh' | 'vector' | 'text' | 'other';
 
 export interface DeckThumbPreset {
 	id: string;
@@ -11,7 +11,7 @@ export interface DeckThumbPreset {
 }
 
 export type DeckThumbView =
-	| { tile: 'media'; kind: 'image' | 'video'; src: string; count: number; duration: number | null }
+	| { tile: 'media'; kind: 'image' | 'video' | 'vector'; src: string; count: number; duration: number | null }
 	| { tile: 'icon'; kind: DeckThumbKind; count: number; duration: number | null; pending: boolean }
 	| { tile: 'live'; src: string }
 	| { tile: 'cover'; preset: DeckThumbPreset; cover: string }
@@ -22,6 +22,7 @@ export const DECK_THUMB_ICONS: Record<DeckThumbKind, string> = {
 	video: 'film',
 	audio: 'audio',
 	mesh: 'cube',
+	vector: 'pencil',
 	text: 'document',
 	other: 'layers'
 };
@@ -56,7 +57,8 @@ export function deriveDeckThumb(input: {
 		images: generation.batchImages,
 		videos: generation.batchVideos,
 		audios: generation.batchAudios,
-		meshes: generation.batchMeshes
+		meshes: generation.batchMeshes,
+		vectors: generation.batchVectors
 	};
 	const total = galleryTotal(batches);
 	if (total > 0) {
@@ -66,7 +68,7 @@ export function deriveDeckThumb(input: {
 		const item = (entry?.item ?? null) as Record<string, unknown> | null;
 		const src = galleryItemUrl(item);
 		const length = duration(item?.duration);
-		if ((kind === 'image' || kind === 'video') && src && !flagged(item)) return { tile: 'media', kind, src, count, duration: length };
+		if ((kind === 'image' || kind === 'video' || kind === 'vector') && src && !flagged(item)) return { tile: 'media', kind, src, count, duration: length };
 		return { tile: 'icon', kind, count, duration: kind === 'audio' || kind === 'video' ? length : null, pending: false };
 	}
 	const outputs = Object.keys(generation.pluginOutputs ?? {});

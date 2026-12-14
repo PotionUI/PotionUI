@@ -43,6 +43,9 @@ READ_ONLY = {
     "get_download_status",
     "list_inspirations",
     "list_notifications",
+    "list_notes",
+    "get_note",
+    "list_backends",
     "write_condition",
 }
 

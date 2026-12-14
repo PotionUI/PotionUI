@@ -58,6 +58,7 @@ class LibraryRepository:
         include_descendants: bool = True,
         unsorted: bool = False,
         favorites_only: bool = False,
+        has_open_notes: bool = False,
     ) -> Tuple[str, list]:
         """Build the shared WHERE clause so list and count can never disagree."""
         # Excludes derived artifacts (e.g. inpainting masks, migration 120) -
@@ -91,6 +92,13 @@ class LibraryRepository:
         if favorites_only:
             clauses.append("u.is_favorite = 1")
 
+        if has_open_notes:
+            clauses.append(
+                "EXISTS (SELECT 1 FROM generation_notes n WHERE n.owner_user_id = u.user_id "
+                "AND n.status = 'open' AND (n.library_item_id = u.id "
+                "OR (u.source_output_id IS NOT NULL AND n.output_id = u.source_output_id)))"
+            )
+
         if tag_ids:
             # ALL of the given tags must be present, matching the history
             # tag filter (`TagRepository.get_generations_by_tags`).
@@ -122,11 +130,12 @@ class LibraryRepository:
         favorites_only: bool = False,
         sort_by: str = "added",
         sort_dir: Optional[str] = None,
+        has_open_notes: bool = False,
     ) -> List[Upload]:
         """One page of the user's library, newest first unless sorted."""
         where, params = self._filters(
             user_id, media_type, tag_ids, collection_id, search,
-            include_descendants, unsorted, favorites_only,
+            include_descendants, unsorted, favorites_only, has_open_notes,
         )
 
         with get_cursor() as cursor:
@@ -156,11 +165,12 @@ class LibraryRepository:
         include_descendants: bool = True,
         unsorted: bool = False,
         favorites_only: bool = False,
+        has_open_notes: bool = False,
     ) -> int:
         """Total rows matching the same filters `list_items` applies."""
         where, params = self._filters(
             user_id, media_type, tag_ids, collection_id, search,
-            include_descendants, unsorted, favorites_only,
+            include_descendants, unsorted, favorites_only, has_open_notes,
         )
 
         with get_cursor() as cursor:

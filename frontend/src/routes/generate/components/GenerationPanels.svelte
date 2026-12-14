@@ -51,6 +51,8 @@
 	export let canBatch: boolean;
 	export let negativePromptSupported = true;
 	export let negativeInert = false;
+	export let promptWeightsSupported = true;
+	export let promptWeightsPictures = false;
 	/** Resolved on the page from the preset's `vars.prompt`; passed straight
 	 *  through to every PromptSection instance below. */
 	export let presetSegmentTemplates: PresetSegmentTemplate[] = [];
@@ -332,6 +334,8 @@
 					{canBatch}
 					{negativePromptSupported}
 					{negativeInert}
+					{promptWeightsSupported}
+					{promptWeightsPictures}
 					{presetSegmentTemplates}
 					{promptCopy}
 					{presetStyles}
@@ -443,6 +447,8 @@
 							{canBatch}
 							{negativePromptSupported}
 							{negativeInert}
+							{promptWeightsSupported}
+							{promptWeightsPictures}
 							{presetSegmentTemplates}
 							{promptCopy}
 							{presetStyles}
@@ -503,6 +509,8 @@
 							{canBatch}
 							{negativePromptSupported}
 							{negativeInert}
+							{promptWeightsSupported}
+							{promptWeightsPictures}
 							{presetSegmentTemplates}
 							{promptCopy}
 							{presetStyles}

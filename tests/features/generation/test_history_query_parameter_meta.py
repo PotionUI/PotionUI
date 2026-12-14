@@ -39,7 +39,8 @@ class TestGetParamsParameterMeta(PersistenceTestBase):
 
         result = self.query.get_params(gen, 0, self.user_id)
 
-        assert list(result) == ["generation_id", "index", "parameters", "models", "parameter_meta", "parameter_order"]
+        assert list(result) == ["generation_id", "index", "parameters", "models", "parameter_meta", "parameter_order", "references"]
+        assert result["references"] == []
         assert result["parameters"] == {"cfg": 5, "steps": 20}
         assert list(result["parameters"]) == ["cfg", "steps"]
         assert result["models"] == []

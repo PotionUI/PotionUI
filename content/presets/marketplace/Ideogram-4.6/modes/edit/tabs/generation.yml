@@ -1,0 +1,32 @@
+fields:
+  - type: "section"
+    label: "Image"
+    children:
+      - type: "row"
+        children: "{{ paths._shared }}/native/seed_quantity.yml"
+
+      - name: "match_image_1"
+        type: "checkbox"
+        formula: "size"
+        label: "Same size as image 1"
+        default: true
+        ai_hint: "On: the result comes back at image 1's exact size. Off: use the Resolution below."
+
+      - name: "resolution"
+        type: "resolution"
+        formula: "size"
+        label: "Resolution"
+        configuration:
+          files:
+            - { path: "{{ paths._shared }}/resolutions/ideogram4.yml", group: "Ideogram 4.6" }
+        default: "1024x1024"
+        reactions:
+          - when: { field: "match_image_1", equals: true }
+            then: { set_disabled: true }
+          - when: { field: "match_image_1", equals: false }
+            then: { set_disabled: false }
+
+  - type: "section"
+    label: "Models"
+    formula: "models"
+    children: "{{ paths.preset }}/files/form/models.yml"

@@ -138,6 +138,7 @@ class Generation:
     status: str = 'pending'
     preset_version: Optional[str] = None
     backend_id: Optional[str] = None
+    pinned_backend_id: Optional[str] = None
     # Client-minted id of the tab that queued this generation. Opaque routing
     # label, unique only within a user. See migration 077.
     tab_id: Optional[str] = None
@@ -196,6 +197,7 @@ class Generation:
             user_id=row['user_id'],
             status=row['status'],
             backend_id=row_get(row, 'backend_id'),
+            pinned_backend_id=row_get(row, 'pinned_backend_id'),
             tab_id=row_get(row, 'tab_id'),
             progress=row['progress'] or 0.0,
             mode=row['mode'],
@@ -246,6 +248,7 @@ class Generation:
             'user_id': self.user_id,
             'status': self.status,
             'backend_id': self.backend_id,
+            'pinned_backend_id': self.pinned_backend_id,
             'tab_id': self.tab_id,
             'progress': self.progress,
             'mode': self.mode,

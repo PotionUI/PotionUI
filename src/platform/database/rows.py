@@ -62,6 +62,12 @@ def dt_iso(value: Any) -> Optional[str]:
     return parsed.isoformat() if parsed else None
 
 
+def dt_iso_micro(value: Optional[datetime]) -> Optional[str]:
+    if value is None:
+        return None
+    return as_utc(value).isoformat(timespec="microseconds")
+
+
 def now_utc() -> datetime:
     """Current time as an aware UTC datetime, for code that computes before it stores."""
     return datetime.now(timezone.utc)

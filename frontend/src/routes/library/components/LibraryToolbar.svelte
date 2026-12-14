@@ -93,10 +93,18 @@
 		await libraryStore.load();
 	}
 
-	function buildChips(mediaType: string, excludingSub: boolean): FilterChip[] {
+	function toggleOpenNotes() {
+		libraryStore.setFilter('hasOpenNotes', !state.filters.hasOpenNotes);
+		libraryStore.load();
+	}
+
+	function buildChips(mediaType: string, excludingSub: boolean, openNotes: boolean): FilterChip[] {
 		const list: FilterChip[] = [];
 		if (mediaType !== 'all') {
 			list.push({ id: 'media', label: mediaTypeLabels[mediaType] ?? mediaType, onremove: () => handleMediaTypeChange('all') });
+		}
+		if (openNotes) {
+			list.push({ id: 'notes', label: 'Has open notes', onremove: toggleOpenNotes });
 		}
 		if (excludingSub) {
 			list.push({ id: 'subcollections', label: 'Without subcollections', onremove: () => setDirectOnly(false) });
@@ -104,11 +112,12 @@
 		return list;
 	}
 
-	$: chips = buildChips(state.filters.mediaType, excluding);
+	$: chips = buildChips(state.filters.mediaType, excluding, !!state.filters.hasOpenNotes);
 
 	function clearAll() {
 		libraryStore.setFilter('mediaType', 'all');
 		libraryStore.setFilter('directOnly', false);
+		libraryStore.setFilter('hasOpenNotes', false);
 		libraryStore.load();
 	}
 
@@ -181,6 +190,21 @@
 				onchange={handleMediaTypeChange}
 			/>
 		{/if}
+		{#if s === 'full'}
+			<button
+				type="button"
+				class="inline-flex h-8 flex-none items-center gap-1.5 rounded border px-2 text-sm font-medium transition-colors duration-100 {state.filters.hasOpenNotes
+					? 'border-signal/25 bg-signal/10 text-signal'
+					: 'border-line-strong bg-surface-2/50 text-fg-muted hover:bg-surface-3/60 hover:text-fg'}"
+				aria-pressed={!!state.filters.hasOpenNotes}
+				data-library-notes-filter
+				on:click={toggleOpenNotes}
+			>
+				<Icon name="chat" className="w-3.5 h-3.5" />
+				Has open notes
+				{#if state.openNotesCount > 0}<span class="font-mono tabular-nums">{state.openNotesCount}</span>{/if}
+			</button>
+		{/if}
 	{/snippet}
 
 	{#snippet filters(s)}
@@ -214,6 +238,20 @@
 								value={state.filters.mediaType}
 								onchange={handleMediaTypeChange}
 							/>
+						</div>
+					{/if}
+					{#if s !== 'full'}
+						<div class="col-span-2">
+							<span class="block text-sm uppercase tracking-[0.07em] text-fg-subtle mb-1">Notes</span>
+							<button
+								type="button"
+								class="flex w-full items-center gap-1.5 rounded border border-line-strong bg-surface-2/50 px-2 py-1.5 text-left text-sm {state.filters.hasOpenNotes ? 'text-signal' : 'text-fg-muted'}"
+								aria-pressed={!!state.filters.hasOpenNotes}
+								on:click={toggleOpenNotes}
+							>
+								<Icon name="chat" className="w-3.5 h-3.5" />
+								Has open notes
+							</button>
 						</div>
 					{/if}
 					<IncludeSubcollections

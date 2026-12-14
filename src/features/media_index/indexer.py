@@ -287,6 +287,8 @@ class MediaIndexer:
         (written asynchronously later, so a miss here can still resolve on a
         retry); mesh files render (and persist) their own thumbnail right
         here; audio has nothing to resolve."""
+        if item.file_type == "VECTOR":
+            return None
         if item.file_type == "IMAGE":
             relative = item.file_path
         elif item.file_type == "MESH":

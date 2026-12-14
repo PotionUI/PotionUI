@@ -64,7 +64,7 @@ def _resize_cover_center_crop_01(frames: torch.Tensor, height: int, width: int) 
 
 
 def _unload_idle_te(bundle: Any, models: Any) -> float:
-    return release_idle_te(bundle, models, "H3_UPSCALE")
+    return release_idle_te(bundle, models, "H3_UPSCALE").freed_ram_gb
 
 
 def _upsample_activation_gb(upsampler: Any, latent_frames: int, latent_height: int, latent_width: int) -> float:

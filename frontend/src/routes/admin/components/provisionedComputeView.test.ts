@@ -8,7 +8,14 @@ import {
 	isBringingUp,
 	bringUpTitle,
 	canStart,
-	isNearBottom
+	isNearBottom,
+	computeRowActions,
+	canClone,
+	cloneConfirmMessage,
+	confirmTitle,
+	confirmMessage,
+	isComputeGone,
+	acceptsComputeRow
 } from './provisionedComputeView';
 import type { ProvisionProgressEntry } from '$lib/services/admin-api';
 
@@ -168,5 +175,85 @@ describe('latestPercent', () => {
 	it('clamps out-of-range percent to 0-100', () => {
 		expect(latestPercent([entry(150)])).toBe(100);
 		expect(latestPercent([entry(-5)])).toBe(0);
+	});
+});
+
+describe('computeRowActions', () => {
+	it('offers only Terminate while bringing up or failed', () => {
+		for (const status of ['provisioning', 'starting', 'failed']) {
+			expect(computeRowActions(status)).toEqual({ primary: null, primaryEnabled: false });
+		}
+	});
+
+	it('offers Start for startable statuses', () => {
+		for (const status of ['stopped', 'unreachable', 'unknown']) {
+			expect(computeRowActions(status)).toEqual({ primary: 'start', primaryEnabled: true });
+		}
+	});
+
+	it('offers Stop, enabled only while running', () => {
+		expect(computeRowActions('running')).toEqual({ primary: 'stop', primaryEnabled: true });
+		expect(computeRowActions('missing')).toEqual({ primary: 'stop', primaryEnabled: false });
+	});
+});
+
+describe('confirm copy', () => {
+	const row = (status: string) => ({ status, profile_name: 'Pod A' });
+
+	it('titles by kind', () => {
+		expect(confirmTitle('stop')).toBe('Stop compute');
+		expect(confirmTitle('terminate')).toBe('Terminate compute');
+	});
+
+	it('words stop and the three terminate cases distinctly', () => {
+		expect(confirmMessage('stop', row('running'))).toContain('Stop "Pod A"?');
+		expect(confirmMessage('terminate', row('provisioning'))).toContain('Cancel provisioning of "Pod A"');
+		expect(confirmMessage('terminate', row('starting'))).toContain('Cancel starting "Pod A"');
+		expect(confirmMessage('terminate', row('running'))).toContain('This cannot be undone.');
+	});
+});
+
+describe('canClone', () => {
+	it('is true for a pod that exists in any settled state', () => {
+		for (const status of ['running', 'stopped', 'unreachable', 'unknown', 'failed']) {
+			expect(canClone({ handle: 'pod-1', status })).toBe(true);
+		}
+	});
+
+	it('is false while bringing up, when missing, or with nothing rented', () => {
+		expect(canClone({ handle: 'pod-1', status: 'provisioning' })).toBe(false);
+		expect(canClone({ handle: 'pod-1', status: 'starting' })).toBe(false);
+		expect(canClone({ handle: 'pod-1', status: 'missing' })).toBe(false);
+		expect(canClone({ handle: '', status: 'failed' })).toBe(false);
+	});
+});
+
+describe('cloneConfirmMessage', () => {
+	it('states the separate billing and shared storage', () => {
+		const message = cloneConfirmMessage({ profile_name: 'Pod A' });
+		expect(message).toContain('"Pod A"');
+		expect(message).toContain('billed separately');
+		expect(message).toContain('same storage');
+	});
+});
+
+describe('isComputeGone', () => {
+	it('is true only for a not_found failure', () => {
+		expect(isComputeGone({ success: false, error: 'not_found' })).toBe(true);
+		expect(isComputeGone({ success: false, error: 'unknown_provider' })).toBe(false);
+		expect(isComputeGone({ success: true })).toBe(false);
+	});
+});
+
+describe('acceptsComputeRow', () => {
+	it('rejects a row that was removed, however late it arrives', () => {
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(['r1']))).toBe(false);
+		expect(acceptsComputeRow({ id: 'r2' }, new Set(['r1']))).toBe(true);
+	});
+
+	it('for a poll result also requires it to still be the row on screen', () => {
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(), null, true)).toBe(false);
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(), { id: 'r2' }, true)).toBe(false);
+		expect(acceptsComputeRow({ id: 'r1' }, new Set(), { id: 'r1' }, true)).toBe(true);
 	});
 });

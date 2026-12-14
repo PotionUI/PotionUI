@@ -15,6 +15,7 @@ Every family below except SDXL and RIFE runs on the native engine ([Native Engin
 
 - [Flux1 / Flux2 (Klein)](flux.md) — text-to-image, image-to-image
 - [FLUX 3 Image Klein](flux3.md) — text-to-image, multi-reference edit
+- [Ideogram 4.6](ideogram4.md) — text-to-image, edit with reference images (non-commercial weights, gated download)
 - [Krea-2](krea2.md) — text-to-image, image-to-image
 - [MOSS-Image](moss_image.md) — text-to-image, inpaint
 - [Qwen-Image](qwen_image.md) — text-to-image, image-to-image
@@ -27,6 +28,8 @@ Every family below except SDXL and RIFE runs on the native engine ([Native Engin
 - [MiniMax-H3](minimax_h3.md) — Text to Video, Image to Video, First to Last Frame, Video Director, Perfect loop, references, extend, remix, talk, motion transfer and upscale (territorially restricted weights)
 - [MiniMax-Music3](minimax_music3.md) — text-to-music, structured caption + tagged lyrics
 - [YuE2](yue2.md) — text-to-music, style tags + tagged lyrics, optional chain-of-thought
+- [Unlimited-SVG](unlimited_svg.md) — image to editable SVG (preset, recipe, quality by image type)
+- [DeepSeek-OCR / Unlimited-SVG architecture](deepseek_ocr.md) — the native port behind it: numerics, pipes, measurements
 - [SDXL](sdxl.md) — text-to-image, image-to-image, inpaint (diffusers pipeline)
 - [SeedVR2](seedvr2.md) — image and video upscaling
 - [RIFE](rife.md) — video frame interpolation, to a multiple of the frame rate or to a target rate (Video Tools)
@@ -54,6 +57,7 @@ family, using only their transformer.
 | MiniMax-H3 | yes | yes |
 | LTX-2 / 2.3 | yes | no |
 | MiniMax-Music3, YuE2 | yes | no |
+| DeepSeek-OCR / Unlimited-SVG | yes (all five signature keys) | no |
 | SDXL, SD 1.x / 2.x, SD3, Chroma | yes (as checkpoints) | no |
 
 TRELLIS.2 and Pixal3D are not in this table: model indexing does not read their headers, so their

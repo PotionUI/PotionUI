@@ -268,6 +268,27 @@ class TestOverrides:
         prepared = prepare(build_service(world.sessions, world.storage), tag_ids=["t1"], collection_ids=["c1"], idempotency_key="nightly")
         assert (prepared.request.tag_ids, prepared.request.collection_ids, prepared.request.idempotency_key) == (["t1"], ["c1"], "nightly")
 
+    def test_a_backend_override_rides_into_the_request(self, world):
+        save(world.sessions)
+        prepared = prepare(build_service(world.sessions, world.storage), backend="Main GPU")
+        assert prepared.request.backend == "Main GPU"
+        assert prepared.resolved_request["backend"] == "Main GPU"
+
+    def test_without_a_backend_override_the_request_has_none(self, world):
+        save(world.sessions)
+        prepared = prepare(build_service(world.sessions, world.storage))
+        assert prepared.request.backend is None
+        assert "backend" not in prepared.resolved_request
+
+    def test_the_http_body_hands_its_backend_to_the_overrides(self):
+        from src.features.sessions.dto import GenerateFromSessionRequest
+        from src.features.sessions.generate import overrides_from
+
+        body = GenerateFromSessionRequest.model_validate({"overrides": {"backend": "Main GPU"}})
+
+        assert overrides_from(body).backend == "Main GPU"
+        assert overrides_from(GenerateFromSessionRequest()).backend is None
+
     def test_the_prompt_the_session_has_is_used_when_nothing_overrides_it(self, world):
         save(world.sessions)
         prepared = prepare(build_service(world.sessions, world.storage))

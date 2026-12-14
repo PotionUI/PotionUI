@@ -706,6 +706,7 @@ class EditorRunManager:
             prompt=prompt,
             mode=offer.mode_name,
             form_data=self._form(offer, body, stored, prepared.geometry, count=1 if offer.task.grows else None),
+            backend=body.setup.backend,
         )
         request._editor_run = True
         return request
@@ -1022,6 +1023,7 @@ class EditorRunManager:
                 form_data=self._form(
                     job.offer, job.body, stored, geometry, crop.get("scale"), output, 1 if passes > 1 else None
                 ),
+                backend=job.body.setup.backend,
             )
             seed_name = job.offer.spec.inputs.get("seed") or self._seed_field(job.offer)
             if number and job.body.seed is not None and seed_name:
@@ -1159,8 +1161,12 @@ class EditorRunManager:
             count = min(len(files) for files in held)
             rendered = await asyncio.to_thread(self._render_parts, run, held, count)
             output = (run.crop or {}).get("output")
+            seen_patches: set = set()
             for data, file_ids, seed in rendered:
                 stored = await self._put(run.user_id, "editor-patch.png", data)
+                if stored.id in seen_patches:
+                    continue
+                seen_patches.add(stored.id)
                 candidate = {
                     "patch": {"item_id": stored.id},
                     "url": stored.url,

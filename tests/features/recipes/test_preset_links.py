@@ -108,6 +108,46 @@ def test_admin_sees_linked_recipes_with_readiness_and_size(catalog):
     assert set(by_preset) == {"P1", "P2", "P3"}
 
 
+class _Planner:
+    def __init__(self, summaries):
+        self.summaries = summaries
+
+    def summary(self, preset_id, selected=(), locked=()):
+        return self.summaries.get(preset_id)
+
+
+def _modes_catalog(tmp_path):
+    root = tmp_path / "modes" / "marketplace"
+    _write(root, "modes-recipe", ["P1"])
+    path = root / "modes-recipe.yml"
+    path.write_text(
+        path.read_text()
+        + """  - key: "modes.plan"
+    kind: "modes.plan"
+    title: "Pick modes"
+    params:
+      preset_id: "P1"
+      selected: []
+"""
+    )
+    return RecipeCatalog(str(tmp_path / "modes"), plugin_registry=None)
+
+
+def test_linked_recipe_size_is_what_is_left_to_download(tmp_path):
+    catalog = _modes_catalog(tmp_path)
+    planner = _Planner({"P1": {"total_bytes": 300, "missing_bytes": 120}})
+    links = RecipePresetLinks(catalog, _Runner(), mode_planner=planner)
+
+    assert links.recipes_for_preset("P1", ADMIN)[0]["total_download_bytes"] == 120
+
+
+def test_linked_recipe_shows_no_size_when_nothing_is_planned_or_left(tmp_path):
+    catalog = _modes_catalog(tmp_path)
+    for summary in ({"total_bytes": None, "missing_bytes": None}, {"total_bytes": 300, "missing_bytes": 0}):
+        links = RecipePresetLinks(catalog, _Runner(), mode_planner=_Planner({"P1": summary}))
+        assert links.recipes_for_preset("P1", ADMIN)[0]["total_download_bytes"] is None
+
+
 def test_non_admin_sees_no_recipes(catalog):
     links = RecipePresetLinks(catalog, _Runner())
 

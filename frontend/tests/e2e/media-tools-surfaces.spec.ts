@@ -715,7 +715,7 @@ test.describe('details action bar', () => {
 		await page.locator('[data-library-card]').filter({ hasText: 'harbour.png' }).locator('.media-zoom').click();
 
 		await expect(bar(page)).toBeVisible();
-		await expect(barItems(page)).toHaveText([/^\s*Edit/, /^\s*Effects/, /^\s*Favorite/, /^\s*Tags/, 'Auto-file…', 'Download', /^\s*More/]);
+		await expect(barItems(page)).toHaveText([/^\s*Edit/, /^\s*Effects/, /^\s*Favorite/, /^\s*Tags/, 'Auto-file…', /^\s*Notes/, 'Download', /^\s*More/]);
 		await expect(page.locator('[data-library-favorite]')).toHaveAttribute('aria-pressed', 'false');
 		const barBox = (await bar(page).boundingBox())!;
 		const mediaBox = (await page.getByRole('dialog').locator('img[alt="harbour.png"]').boundingBox())!;
@@ -785,6 +785,7 @@ test.describe('details action bar', () => {
 			'Copy to Library',
 			'Add to kit',
 			'Auto-file…',
+			/^\s*Notes/,
 			/^\s*Download/,
 			/^\s*More/
 		]);
@@ -837,9 +838,10 @@ test.describe('details action bar', () => {
 		await page.locator('[data-generation-card]').first().locator('.media-zoom').click();
 
 		const dialog = page.getByRole('dialog', { name: 'Generation Details' });
-		await expect(barItems(dialog)).toHaveText([/^\s*Edit/, /^\s*Effects/, /^\s*Favorite/, /^\s*Tags/, /^\s*More/]);
+		await expect(barItems(dialog)).toHaveText([/^\s*Edit/, /^\s*Effects/, /^\s*Favorite/, /^\s*Notes/, /^\s*More/]);
 		const more = await openBarMenu(page, 'More');
 		expect(await rowLabels(more)).toEqual([
+			'Tags…',
 			'Reuse settings',
 			'Copy to Library',
 			'Add to kit',

@@ -35,7 +35,7 @@ import numbers
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Sequence, Union
 
-from src.features.media.validators import UPLOAD_PURPOSE_USER, UPLOAD_PURPOSES
+from src.features.media.validators import UPLOAD_PURPOSE_DERIVED, UPLOAD_PURPOSE_USER, UPLOAD_PURPOSES
 from src.pipelines.pipes._shared.media.frame_extract import extract_frame as _extract_video_frame
 from src.pipelines.pipes.interpolator.rife.cadence import (
     Slot,
@@ -44,8 +44,12 @@ from src.pipelines.pipes.interpolator.rife.cadence import (
     slot,
     source_per_output,
 )
-from src.platform.filesystem.active_content import ACTIVE_CONTENT_EXTENSIONS
 from src.platform.filesystem import audio_formats, visual_formats
+from src.platform.filesystem.active_content import (
+    SVG_MEDIA_TYPE,
+    VECTOR_MEDIA_TYPE,
+    is_active_media_type,
+)
 from src.platform.filesystem.mesh_formats import mesh_format_registry
 from src.platform.filesystem.storage_driver import local_copy, validate_key
 from src.platform.plugins.runtime_registries import get_container
@@ -95,6 +99,7 @@ __all__ = [
     "VideoTranscodeError",
     "convert_image_to_base64",
     "copy_media_file",
+    "delete_user_media",
     "detect_faces",
     "embed_faces",
     "embed_images",
@@ -198,7 +203,7 @@ async def _store(container, data: bytes, filename: str, content_type: str, user_
         raise MediaRefError("upload_rejected", str(exc)) from exc
     return {
         "value": stored.relative_path,
-        "media_type": content_type.split("/", 1)[0],
+        "media_type": VECTOR_MEDIA_TYPE if content_type == SVG_MEDIA_TYPE else content_type.split("/", 1)[0],
         "original_filename": filename,
         "origin": None,
         "ref": None if stored.id is None else {"kind": "library", "item_id": stored.id},
@@ -237,10 +242,38 @@ async def save_user_media(user, path: Union[str, Path], purpose: str = UPLOAD_PU
     container = get_container()
     store = container.media_store
     content_type = store.media_types.get_media_type(source.suffix)
-    if not store.media_types.is_valid_media_type(content_type):
-        raise MediaRefError("unsupported_media", "Only image, video, audio and 3D model files can be stored")
+    refused = is_active_media_type(content_type) and content_type != SVG_MEDIA_TYPE
+    if not store.media_types.is_valid_media_type(content_type) or refused:
+        raise MediaRefError("unsupported_media", "Only image, video, audio, vector and 3D model files can be stored")
     data = await asyncio.to_thread(_read_admitted, store, source, user_id, purpose, content_type)
     return await _store(container, data, source.name, content_type, user_id, purpose)
+
+
+def _derived_upload(store, user_id: str, ref: LibraryMediaRef):
+    if not isinstance(ref, dict) or ref.get("kind") != "library" or set(ref) != {"kind", "item_id"}:
+        raise MediaRefError("invalid_ref", "Only a library reference can be deleted")
+    item_id = ref["item_id"]
+    if not isinstance(item_id, str) or not item_id:
+        raise MediaRefError("invalid_ref", "A library reference needs item_id")
+    upload = store.upload_repo.get_by_id(item_id, user_id)
+    if upload is None or upload.purpose != UPLOAD_PURPOSE_DERIVED:
+        raise MediaRefError("not_found", "The referenced media is not available")
+    return upload
+
+
+def _delete_derived(store, user_id: str, ref: LibraryMediaRef) -> None:
+    upload = _derived_upload(store, user_id, ref)
+    try:
+        store.delete_upload(upload.filename, user_id)
+    except ValueError:
+        raise MediaRefError("not_found", "The referenced media is not available") from None
+
+
+async def delete_user_media(user, ref: LibraryMediaRef) -> None:
+    user_id = getattr(user, "id", None)
+    if not user_id:
+        raise PermissionError("A user is required to delete media")
+    await asyncio.to_thread(_delete_derived, get_container().media_store, user_id, ref)
 
 
 _COPY_CHUNK = 1 << 20
@@ -267,10 +300,11 @@ def copy_media_file(user, ref: Union[HistoryMediaRef, LibraryMediaRef], target: 
 
 def upload_formats() -> Dict[str, List[str]]:
     return {
-        "image": sorted(visual_formats.IMAGE_EXTENSIONS - ACTIVE_CONTENT_EXTENSIONS),
+        "image": sorted(visual_formats.IMAGE_EXTENSIONS),
         "video": sorted(visual_formats.VIDEO_EXTENSIONS),
         "audio": sorted(audio_formats.AUDIO_EXTENSIONS),
         "model": sorted(mesh_format_registry.extensions()),
+        VECTOR_MEDIA_TYPE: [".svg"],
     }
 
 

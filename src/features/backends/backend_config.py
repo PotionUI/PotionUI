@@ -155,6 +155,8 @@ class BaseBackendConfig(BaseModel):
                 continue
 
             extra = field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
+            if extra.get("hidden"):
+                continue
             default = field.get_default(call_default_factory=True)
 
             specs.append({
@@ -424,6 +426,12 @@ class NativeRemoteBackendConfig(NativeEngineFlagsMixin, BaseBackendConfig):
         title="Worker Token",
         description="Bearer token the worker's POTIONUI_WORKER_TOKEN was started with",
         json_schema_extra={"secret": True},
+    )
+    tls_certificate: Optional[str] = Field(
+        default=None,
+        title="Worker TLS Certificate",
+        description="PEM certificate this worker is pinned to; when set, only this certificate is trusted",
+        json_schema_extra={"hidden": True},
     )
     connect_timeout_seconds: float = Field(
         default=10.0,

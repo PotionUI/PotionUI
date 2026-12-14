@@ -85,3 +85,7 @@ def test_scale_one_skips_upscale():
     config.update({"scale": 1.0, "tile_size": 1024, "tile_overlap": 128, "device": "cpu"})
     result, _ = _run(config, img)
     assert result.output["image"][0].size == (1024, 1024)
+
+
+def test_the_refiner_declares_that_its_gallery_mirrors_the_images_it_outputs():
+    assert TiledRefiner.gallery_mirrors_result is True

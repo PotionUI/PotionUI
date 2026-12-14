@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 from typing import List, Optional, Dict, Any, Tuple
 from datetime import datetime, timedelta, timezone
+from src.features.notes.sql import generation_has_note
 from src.features.generation.history_filter import HistoryFilter
 from src.features.generation.origin import KIND_TAB
 from src.features.generation.records import Generation, File, GenerationFile
@@ -92,8 +93,8 @@ class GenerationRepository:
                 INSERT INTO generations (
                     id, preset_id, preset_version, form_data, user_id, status, progress,
                     mode, prompt_state, backend_id, tab_id, form_name, source_prompt_id, idempotency_key, idempotency_fingerprint,
-                    grid_id, grid_x, grid_y, axis_values, origin
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    grid_id, grid_x, grid_y, axis_values, origin, pinned_backend_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 generation.id,
                 generation.preset_id,
@@ -115,6 +116,7 @@ class GenerationRepository:
                 generation.grid_y,
                 json.dumps(generation.axis_values) if generation.axis_values is not None else None,
                 json.dumps(generation.origin, separators=(",", ":")) if generation.origin is not None else None,
+                generation.pinned_backend_id,
             ))
             bump_history_revision(cursor, generation.user_id)
 
@@ -223,6 +225,11 @@ class GenerationRepository:
             else:
                 conditions.append(f"{kind} = ?")
                 params.append(flt.origin)
+
+        if flt.has_open_notes or flt.note_tag:
+            clause, note_params = generation_has_note(f"{a}id", f"{a}user_id", flt.has_open_notes, flt.note_tag)
+            conditions.append(clause)
+            params.extend(note_params)
 
         if flt.user_id:
             conditions.append(f"{a}user_id = ?")

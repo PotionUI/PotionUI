@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import Icon from '$lib/components/Icon.svelte';
@@ -145,7 +145,8 @@
 		type SavedCopy
 	} from '$lib/tool-tabs/video/videoState';
 	import { loadPeaks, runStrip } from '$lib/tool-tabs/video/stripScheduler';
-	import { createFrameGrabber } from '$lib/tool-tabs/video/frameGrabber';
+	import { createScrubSeek } from '$lib/tool-tabs/video/scrubSeek';
+	import { acquireFrameGrabber } from '$lib/tool-tabs/video/frameGrabber';
 	import { frameCache, settleWidth, tileLayout, tileTimes } from '$lib/tool-tabs/video/stripTiles';
 	import { effectTiles, tileById, tileMatches, type EffectTile } from '$lib/tool-tabs/video/effectTiles';
 	import { abortableWait, findRun, percentOf, secondsLeft, trackRun, type RenderRunApi } from '$lib/tool-tabs/video/renderRun';
@@ -692,17 +693,23 @@
 		setParams('trim', { start: current.start, end: Math.round(end * 1000) / 1000 });
 	}
 
-	function seekTo(seconds: number) {
-		const next = Math.max(0, Math.min(duration || 0, seconds));
-		playhead = next;
-		if (video && Number.isFinite(next)) video.currentTime = next;
-		closeClipPreview();
-	}
+	const scrub = createScrubSeek({
+		video: () => video ?? null,
+		duration: () => duration,
+		setPlayhead: (seconds) => {
+			playhead = seconds;
+			closeClipPreview();
+		},
+		storePlayhead: (seconds) => (storedPlayhead = seconds)
+	});
+
+	const commitPlayhead = scrub.commit;
+	const seekTo = scrub.seekNow;
 
 	function step(direction: -1 | 1) {
 		video?.pause();
 		seekTo(playhead + direction / fps);
-		storedPlayhead = playhead;
+		commitPlayhead(playhead);
 	}
 
 	function togglePlay() {
@@ -745,8 +752,9 @@
 		if (video?.ended && loop) return;
 		playing = false;
 		cancelAnimationFrame(raf);
+		if (scrub.pending()) return;
 		if (video) playhead = video.currentTime;
-		storedPlayhead = playhead;
+		commitPlayhead(playhead);
 	}
 
 	function onEnded() {
@@ -1444,6 +1452,7 @@
 	});
 
 	const STRIP_HEIGHT = 48;
+	let hasDuration = $derived(duration > 0);
 	let stripWidthRaw = $state(0);
 	let stripWidth = $state(0);
 	let stripLayout = $derived(tileLayout(stripWidth, STRIP_HEIGHT, clip.width > 0 && clip.height > 0 ? clip.width / clip.height : 16 / 9, typeof window === 'undefined' ? 1 : window.devicePixelRatio));
@@ -1469,27 +1478,30 @@
 		if (initial[0]) hostApi.setThumbnail(initial[0]);
 		if (missing.size === 0) return;
 		const controller = new AbortController();
-		const grabber = createFrameGrabber(href, STRIP_HEIGHT, { width: layout.pixelWidth, height: layout.pixelHeight, quality: 0.85 });
+		const grabber = acquireFrameGrabber(href);
+		const grabSize = { width: layout.pixelWidth, height: layout.pixelHeight, quality: 0.85 };
 		const times = tileTimes(length, width, layout);
 		void runStrip({
 			count: layout.count,
 			signal: controller.signal,
-			work: (index, signal) => (missing.has(index) ? grabber.grab(times[index], signal) : Promise.resolve(initial[index] as string)),
+			work: (index, signal) => (missing.has(index) ? grabber.grab(times[index], signal, grabSize) : Promise.resolve(initial[index] as string)),
 			onResult: (index, value) => {
 				frameCache.set(cacheKey, index, value);
 				frames = frames.map((frame, i) => (i === index ? value : frame));
 				if (index === 0) hostApi.setThumbnail(value);
 			},
-			pause: () => abortableWait(0, controller.signal)
+			pause: async () => {
+				await abortableWait(0, controller.signal);
+				while ((playing || scrub.pending()) && !controller.signal.aborted) await abortableWait(200, controller.signal);
+			}
 		}).finally(() => grabber.dispose());
 		return () => controller.abort();
 	});
 
 	$effect(() => {
 		const href = url;
-		const length = duration;
 		peaks = null;
-		if (!href || !(length > 0) || phone) return;
+		if (!href || !hasDuration || phone) return;
 		const controller = new AbortController();
 		void loadPeaks(href, 160, controller.signal).then((result) => {
 			if (!controller.signal.aborted) peaks = result;
@@ -1558,9 +1570,19 @@
 		}
 	});
 
+	function hostStateFor(playheadAt: number) {
+		return withEditLink({ ...writeVideoState({ ...stateSnapshot(), playhead: playheadAt }) }, editLink);
+	}
+
 	$effect(() => {
 		hostApi.setState(withEditLink({ ...writeVideoState(stateSnapshot()) }, editLink));
 	});
+
+	function flushPlayhead() {
+		scrub.flush();
+		flushSync();
+		tabsStore.persistNow();
+	}
 
 	$effect(() => {
 		const doc = videoEditDoc(stateSnapshot(), clipNow);
@@ -1689,6 +1711,8 @@
 	onDestroy(() => void autosave.close());
 
 	onDestroy(() => {
+		const held = scrub.dispose();
+		if (held !== null) hostApi.setState(hostStateFor(held));
 		destroyed = true;
 		generate.dispose();
 		if (liveTimer) clearTimeout(liveTimer);
@@ -1701,6 +1725,9 @@
 		hostApi.setActions(null);
 	});
 </script>
+
+<svelte:window onpagehide={flushPlayhead} />
+<svelte:document onvisibilitychange={() => document.hidden && flushPlayhead()} />
 
 {#snippet emptyState()}
 	<VideoStartScreen {tabId} onpick={openReplacePicker} />
@@ -1954,9 +1981,8 @@
 					compact={phone}
 					active={ready && !pickers && !saveSheetOpen}
 					onseek={(seconds) => {
-						video?.pause();
-						seekTo(seconds);
-						storedPlayhead = seconds;
+						scrub.scrub(seconds);
+						scrub.schedule(seconds);
 					}}
 					onin={setIn}
 					onout={setOut}

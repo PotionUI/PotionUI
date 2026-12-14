@@ -76,3 +76,24 @@ class TestVramCapSet:
         # Uncapped this would be ~27.2GB (32 * 0.85 safety margin); capped it
         # must never exceed the simulated 8GB card.
         assert g.get_vram_budget() <= 8.0
+
+
+class TestConfiguredVramCap:
+    def test_no_cap_is_none_whatever_the_free_memory(self, monkeypatch):
+        g = _gpu_with_real_vram(monkeypatch, total_gb=32.0, free_gb=2.0)
+        assert g.get_configured_vram_cap() is None
+
+    def test_the_backend_cap_alone(self, monkeypatch):
+        g = _gpu_with_real_vram(monkeypatch, total_gb=32.0, free_gb=2.0)
+        g.set_vram_cap_gb(12)
+        assert g.get_configured_vram_cap() == 12.0
+
+    @pytest.mark.parametrize("hint,expected", [(8.0, 8.0), (20.0, 12.0)])
+    def test_the_backend_cap_and_the_hint_take_the_lower(self, monkeypatch, hint, expected):
+        g = _gpu_with_real_vram(monkeypatch, total_gb=32.0, free_gb=2.0)
+        g.set_vram_cap_gb(12)
+        assert g.get_configured_vram_cap(hint) == expected
+
+    def test_the_hint_alone(self, monkeypatch):
+        g = _gpu_with_real_vram(monkeypatch, total_gb=32.0, free_gb=2.0)
+        assert g.get_configured_vram_cap(6.0) == 6.0

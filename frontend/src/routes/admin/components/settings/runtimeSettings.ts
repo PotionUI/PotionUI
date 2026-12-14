@@ -183,6 +183,58 @@ export const RUNTIME_SETTINGS: RuntimeSettingDescriptor[] = [
 		defaultValue: true
 	},
 	{
+		key: 'native_model_cache_scope',
+		applies: 'live',
+		group: 'memory',
+		scope: 'backend',
+		kind: 'choice',
+		label: 'Model RAM cache',
+		description:
+			'Per preset drops the previous preset\'s models from RAM when you switch preset. Keep all presets holds every preset\'s models in RAM until the RAM runs short.',
+		guidance:
+			'Keep all presets avoids re-reading large models from disk when you alternate between presets, which matters most on a slow network disk, but uses more RAM.',
+		defaultLabel: 'Per preset',
+		defaultValue: 'preset',
+		choices: [
+			{ value: 'preset', label: 'Per preset' },
+			{ value: 'global', label: 'Keep all presets' }
+		]
+	},
+	{
+		key: 'native_weight_read_mode',
+		applies: 'next_load',
+		group: 'memory',
+		scope: 'backend',
+		kind: 'choice',
+		label: 'Model file reading',
+		description:
+			'Automatic reads model files fully into RAM on network disks and remote workers, and maps them from the file on local disks. Read into RAM always loads them into memory the app owns. Map from file always uses the file pages.',
+		guidance:
+			'Mapped files on a network disk are fetched page by page while the model is placed on the GPU, and the operating system can drop them from RAM again. Reading into RAM uses parallel reads and keeps the model cached in RAM for good, which needs enough free RAM.',
+		defaultLabel: 'Automatic',
+		defaultValue: 'auto',
+		choices: [
+			{ value: 'auto', label: 'Automatic' },
+			{ value: 'eager', label: 'Read into RAM' },
+			{ value: 'mmap', label: 'Map from file' }
+		]
+	},
+	{
+		key: 'native_weight_read_threads',
+		applies: 'next_load',
+		group: 'memory',
+		scope: 'backend',
+		kind: 'int',
+		label: 'Parallel file reads',
+		description: 'How many reads run at once when a model file is read into RAM. 0 uses the default of 16.',
+		guidance: 'Network disks backed by object storage read faster with more parallel reads. Lower it if the disk or the mount throttles.',
+		defaultLabel: '0 (automatic)',
+		defaultValue: 0,
+		min: 0,
+		max: 64,
+		step: 1
+	},
+	{
 		key: 'native_fp8_quantize',
 		applies: 'next_load',
 		group: 'memory',

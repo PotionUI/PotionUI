@@ -135,6 +135,17 @@ report = {
             t.name == "tab_drafts" for t in c.housekeeping_worker.tasks
         ),
     },
+    "note_wiring": {
+        "controller_uses_the_container_manager": c.note_controller.manager is c.note_manager,
+        "manager_has_a_repository": c.note_manager.repository is not None,
+        "presenter_resolves_current_key_names": c.note_manager.presenter.key_names is not None,
+        "history_reads_the_container_note_counts": c.generation_history_facade._query.note_counts is not None,
+        "library_reads_the_container_note_counts": c.library_collaborators.note_counts is not None,
+        "mcp_tools_use_the_container_manager": c.mcp_tool_collaborators.services.notes is c.note_manager,
+        "writes_notify_and_push": any(
+            getattr(o, "hub", None) is notification_connection_hub for o in c.note_manager.observers
+        ),
+    },
     "mcp_domain_wiring": {
         "uploads_use_the_container_media_store": c.mcp_tool_collaborators.services.media_store is c.media_store,
         "automation_is_the_container_controller": c.mcp_tool_collaborators.services.domains.automation is c.automation_controller,
@@ -424,6 +435,10 @@ def test_tab_drafts_are_composed_and_swept_by_housekeeping(report):
     assert [k for k, v in report["tab_draft_wiring"].items() if not v] == []
 
 
+def test_review_notes_are_composed(report):
+    assert [k for k, v in report["note_wiring"].items() if not v] == []
+
+
 def test_chat_mcp_and_automation_run_media_tools_through_the_one_service_and_catalog(report):
     assert [k for k, v in report["media_tool_wiring"].items() if not v] == []
 
@@ -572,14 +587,18 @@ def test_the_mcp_tool_routes_are_mounted_and_session_only(report):
     wiring = report["api_keys_wiring"]
     assert wiring["mcp_tool_routes"] == [
         "DELETE /api/mcp/tokens/{token_id}",
+        "GET /api/admin/mcp/push",
         "GET /api/admin/mcp/tools",
         "GET /api/mcp/admin/users/{user_id}",
         "GET /api/mcp/keys/{key_id}/tools",
+        "GET /api/mcp/push",
         "GET /api/mcp/status",
         "GET /api/mcp/tokens",
         "GET /api/mcp/tools",
+        "PATCH /api/admin/mcp/push",
         "PATCH /api/admin/mcp/tools",
         "PATCH /api/mcp/keys/{key_id}/tools",
+        "PATCH /api/mcp/push",
         "PATCH /api/mcp/tools",
         "POST /api/mcp/tokens",
         "PUT /api/mcp/admin/users/{user_id}",

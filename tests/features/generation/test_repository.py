@@ -83,6 +83,29 @@ class TestGenerationRepository(PersistenceTestBase):
 
         self.assertIsNone(created.backend_id)
 
+    def test_create_generation_persists_the_pinned_backend(self):
+        generation = Generation(
+            id=generate_ulid(),
+            preset_id="test_preset",
+            form_data=self.test_form_data,
+            user_id=self.test_user_id,
+            status="pending",
+            backend_id="b1",
+            pinned_backend_id="b1",
+        )
+
+        self.repo.create(generation)
+        fetched = self.repo.get_by_id(generation.id)
+
+        self.assertEqual(fetched.pinned_backend_id, "b1")
+        self.assertEqual(fetched.to_dict()["pinned_backend_id"], "b1")
+
+    def test_a_generation_that_was_not_pinned_reads_back_without_a_pin(self):
+        created = self.repo.create(self.test_generation)
+
+        self.assertIsNone(created.pinned_backend_id)
+        self.assertIsNone(created.to_dict()["pinned_backend_id"])
+
     def test_create_generation_persists_mode_and_prompt_state(self):
         """Test that a non-default mode and nested prompt_state round-trip via get_by_id"""
         prompt_state = {

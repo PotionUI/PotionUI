@@ -256,6 +256,28 @@ class TestRemoteDownloadHappyPath(RemoteDestinationTestCase):
         self.assertTrue(final_progress_calls)
 
 
+class TestRemoteDownloadTransferVisibility(RemoteDestinationTestCase):
+    async def test_the_destination_backend_counts_as_transferring_only_while_the_fetch_runs(self):
+        download = self._download(url="https://cdn.example.invalid/model.safetensors")
+        worker = self._worker(download=download)
+        worker.session = MagicMock()
+        seen = []
+        fetch = worker._fetch_remote
+
+        async def observed_fetch(target):
+            seen.append(worker.is_transferring_to(BACKEND_ID))
+            seen.append(worker.is_transferring_to("another-backend"))
+            return await fetch(target)
+
+        worker._fetch_remote = observed_fetch
+        self.assertFalse(worker.is_transferring_to(BACKEND_ID))
+
+        await worker._process_download(download.id)
+
+        self.assertEqual(seen, [True, False])
+        self.assertFalse(worker.is_transferring_to(BACKEND_ID))
+
+
 class TestRemoteDownloadChecksumNormalization(RemoteDestinationTestCase):
     async def test_an_uppercase_checksum_is_lowercased_for_the_pod_fetch(self):
         download = self._download(url="https://cdn.example.invalid/model.safetensors")

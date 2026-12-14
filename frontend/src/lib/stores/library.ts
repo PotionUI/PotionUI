@@ -6,6 +6,7 @@ import { tagCatalog } from '$lib/stores/tagCatalog';
 import { libraryCollectionsStore } from '$lib/stores/collections';
 import type { BulkDeleteLibraryByCriteriaRequest, LibraryFacetScope, LibraryItem } from '$lib/services/api/library';
 import { collectionQueryParams } from '$lib/components/collections/selection';
+import { createLatestRequest } from '$lib/models/latestRequest';
 import type { Tag } from '$lib/types/history';
 import {
 	DEFAULT_LIBRARY_FILTERS,
@@ -47,6 +48,7 @@ export interface LibraryPageState {
 	selectedIds: string[];
 	availableTags: Tag[];
 	mediaTypeCounts: Record<string, number>;
+	openNotesCount: number;
 	freshIds: string[];
 	placedIds: string[];
 }
@@ -64,6 +66,7 @@ const initialState: LibraryPageState = {
 	selectedIds: [],
 	availableTags: [],
 	mediaTypeCounts: {},
+	openNotesCount: 0,
 	freshIds: [],
 	placedIds: []
 };
@@ -100,6 +103,7 @@ function createLibraryStore() {
 	}
 
 	let facetsScopeKey = '{}';
+	const listRequest = createLatestRequest();
 
 	function facetScope(filters: LibraryFilters): LibraryFacetScope {
 		return {
@@ -112,10 +116,12 @@ function createLibraryStore() {
 		if (!opts?.silent) update((state) => ({ ...state, loading: true }));
 
 		const { filters, currentPage, itemsPerPage } = snapshot();
+		const ticket = listRequest.begin();
 		try {
 			const response = await api.listLibraryItems(
 				buildLibraryQuery(filters, currentPage, itemsPerPage)
 			);
+			if (!listRequest.isCurrent(ticket)) return;
 			if (response.success && response.data) {
 				const data = response.data;
 				update((state) => ({
@@ -131,6 +137,7 @@ function createLibraryStore() {
 				update((state) => ({ ...state, loading: false }));
 			}
 		} catch (error) {
+			if (!listRequest.isCurrent(ticket)) return;
 			logger.error('Failed to load library items:', getErrorMessage(error));
 			update((state) => ({ ...state, loading: false }));
 		}
@@ -143,7 +150,7 @@ function createLibraryStore() {
 			if (response.success && response.data) {
 				const counts = response.data.media_types ?? {};
 				facetsScopeKey = JSON.stringify(scope);
-				update((state) => ({ ...state, mediaTypeCounts: counts }));
+				update((state) => ({ ...state, mediaTypeCounts: counts, openNotesCount: response.data?.has_open_notes ?? 0 }));
 			}
 		} catch (error) {
 			logger.error('Failed to load library facets:', getErrorMessage(error));

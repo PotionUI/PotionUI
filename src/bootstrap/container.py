@@ -36,7 +36,10 @@ from typing import Any, Callable, Optional, TYPE_CHECKING
 import src.platform.plugins.runtime_registries as _rr
 
 from src.features.generation.engine import GenerationEngine
+from src.features.generation.finished_feed import FinishedFeed
+from src.features.generation.finished_repository import FinishedGenerationRepository
 from src.features.generation.history_facade import GenerationHistoryFacade
+from src.features.mcp.push import McpPushSwitch
 from src.platform.templating import TemplateProcessor
 from src.platform.runtime.gpu import GpuMonitor
 from src.platform.observability.system_probe import SystemMonitor
@@ -53,6 +56,7 @@ from src.features.pipes import PipeInstallRunner
 from src.features.presets import PresetTemplateLoader, PresetProcessor
 from src.platform.settings.settings import Settings
 from src.features.backends.backend_registry import BackendRegistry
+from src.features.generation.backend_pin import BackendPinPolicy
 from src.platform.plugins import PluginRegistry
 from src.platform.plugins.router_mounter import PluginRouterMounter
 from src.features.generation.hooks import OUTPUT_TYPE_HOOKS
@@ -199,10 +203,19 @@ from src.features.llm.tools.governance import ToolGovernanceRepository, ToolGove
 from src.features.auth.repository import ExternalIdentityRepository
 from src.features.phrasebook import operations as phrasebook_operations
 from src.features.provisioning.monitor import ComputeStatusMonitor
+from src.features.providers.registry import ensure_providers_discovered, get_provider_registry
+from src.features.remote_execution.known_sources import KnownDownloadSources
+from src.features.remote_execution.model_stager import RemoteModelStager
+from src.features.remote_execution.transfers import RemotePushTracker
 from src.features.provisioning.operations import ComputeProvisioningJobs
 from src.features.provisioning.registry import ComputeProvisionerRegistry
 from src.features.provisioning.repository import ProvisionedComputeRepository
 from src.features.provisioning.routes import ProvisioningController
+from src.features.model_packages.fetcher import ModelPackageFetcher
+from src.features.model_packages.manager import ModelPackageManager
+from src.features.model_packages.repository import ModelPackageRepository
+from src.features.model_packages.routes import ModelPackageController
+from src.features.model_packages.sizes import PackageSizeManager
 from src.features.system_monitor.routes import SystemMonitorController
 from src.features.plugins.routes import PluginController
 from src.features.llm.routes import LLMController
@@ -264,6 +277,12 @@ from src.features.media import (
 from src.features.media.routes import MediaController
 from src.features.media.access import MediaAccess
 from src.features.media.thumbnail_regeneration import ThumbnailRegeneration
+from src.features.notes.manager import NoteManager
+from src.features.notes.observers import NoteNotifier
+from src.features.notes.presenter import NotePresenter
+from src.features.notes.repository import NoteRepository
+from src.features.notes.routes import NoteController
+from src.features.notes.subject_repository import NoteSubjects
 from src.features.tab_drafts.manager import TabDraftManager
 from src.features.tab_drafts.repository import TabDraftRepository
 from src.features.tab_drafts.routes import TabDraftController
@@ -421,8 +440,10 @@ class AppContainer:
     # Compute provisioning
     provisioned_compute_repository: "ProvisionedComputeRepository"
     compute_status_monitor: "ComputeStatusMonitor"
+    remote_push_tracker: "RemotePushTracker"
     indexing_progress_broadcaster: "IndexingProgressBroadcaster"
     provisioning_controller: "ProvisioningController"
+    model_package_controller: "ModelPackageController"
 
     # LLM
     llm_repository: LLMRepository
@@ -497,10 +518,13 @@ class AppContainer:
 
     # Generation
     generation_status_tracker: GenerationStatusTracker
+    finished_feed: FinishedFeed
+    mcp_push: McpPushSwitch
     pipeline_builder: PipelineBuilder
     output_processor: OutputProcessor
     connection_hub: "ConnectionHub"
     generation_orchestrator: GenerationOrchestrator
+    backend_pins: BackendPinPolicy
     file_service: FileStore
     phrasebook_controller: "PhrasebookController"
     generation_repository: GenerationRepository
@@ -623,6 +647,9 @@ class AppContainer:
 
     tab_draft_manager: "TabDraftManager"
     tab_draft_controller: "TabDraftController"
+
+    note_manager: "NoteManager"
+    note_controller: "NoteController"
 
     edit_manager: "EditManager"
     edit_controller: "EditController"
@@ -1064,6 +1091,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     compute_provisioning_jobs = ComputeProvisioningJobs(
         compute_provisioner_registry, provisioned_compute_repository, backend_registry, admin_connection_hub
     )
+    remote_push_tracker = RemotePushTracker()
     compute_status_monitor = ComputeStatusMonitor(
         compute_provisioner_registry,
         provisioned_compute_repository,
@@ -1071,6 +1099,11 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         admin_connection_hub,
         compute_provisioning_jobs,
         settings=settings,
+        load_source=lambda backend_id: generation_orchestrator.backend_load_snapshot(backend_id),
+        transfer_source=lambda backend_id: (
+            remote_push_tracker.is_pushing_to(backend_id)
+            or (download_queue.worker is not None and download_queue.worker.is_transferring_to(backend_id))
+        ),
     )
     provisioning_controller = ProvisioningController(
         compute_provisioner_registry,
@@ -1359,6 +1392,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     from src.features.generation.applied_prompt_repository import GenerationAppliedPromptRepository
     preset_fixed_prompt_repository = PresetFixedPromptRepository()
     generation_applied_prompt_repository = GenerationAppliedPromptRepository()
+    backend_pins = BackendPinPolicy(settings, backend_registry)
     generation_orchestrator = GenerationOrchestrator(
         pipeline_builder, backend_registry, connection_hub, settings, output_processor,
         preset_template_loader, status_tracker=generation_status_tracker,
@@ -1383,10 +1417,12 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         fixed_prompt_repository=preset_fixed_prompt_repository,
         applied_prompt_repository=generation_applied_prompt_repository,
         kit_expander=kit_expander,
+        backend_pins=backend_pins,
     )
 
     # Initialize generation history manager
     api_key_repository = ApiKeyRepository()
+    note_repository = NoteRepository()
     generation_repository = GenerationRepository()
     generation_parameter_repository = GenerationParameterRepository()
     generation_model_repository = GenerationModelRepository()
@@ -1402,6 +1438,8 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         content_safety=content_safety,
         limit_guard=limit_guard,
         origin_key_names=api_key_repository.names_for_user,
+        note_counts=note_repository.counts_for_generations,
+        note_facets=note_repository.open_generation_facets,
     )
 
     # Phrasebook controller (needs generation_orchestrator)
@@ -1452,6 +1490,23 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     )
 
     backend_registry.bind_model_digests(model_index_manager.digests)
+
+    async def _reindex_remote_backend(backend_id: str) -> None:
+        backend = backend_registry.get_backend(backend_id)
+        if backend is not None:
+            await backend_model_indexer.index_backend(backend)
+
+    model_stager = RemoteModelStager(
+        settings=settings,
+        model_repository=model_repository,
+        model_locator=model_locator,
+        downloads=download_queue,
+        known_sources=KnownDownloadSources(preset_template_loader),
+        provider_registry=get_provider_registry,
+        push_tracker=remote_push_tracker,
+        index_backend=_reindex_remote_backend,
+    )
+    backend_registry.bind_model_stager(model_stager)
 
     from src.features.models.progress_broadcast import IndexingProgressBroadcaster, indexing_is_active
     from src.platform.websocket.admin_connection_hub import admin_connection_hub as _indexing_hub
@@ -1622,6 +1677,12 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
     tab_draft_manager = TabDraftManager(TabDraftRepository(), notifier=tab_draft_hub)
     tab_draft_controller = TabDraftController(tab_draft_manager)
 
+    note_subjects = NoteSubjects()
+    note_presenter = NotePresenter(note_repository, note_subjects, key_names=api_key_repository.names_for_user)
+    note_manager = NoteManager(note_repository, note_subjects, note_presenter)
+    note_manager.observe(NoteNotifier(notification_manager, tab_draft_hub))
+    note_controller = NoteController(note_manager)
+
     edit_repository = EditRepository()
     edit_manager = EditManager(edit_repository, upload_repository)
     edit_controller = EditController(edit_manager)
@@ -1734,6 +1795,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         storage_driver=storage_driver,
         limit_guard=limit_guard,
         edit_repository=edit_repository,
+        note_counts=note_repository.counts_for_library,
     )
     library_controller = LibraryController(library_collaborators)
     from src.features.library import operations as library_operations
@@ -1820,6 +1882,32 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         type_manager=model_index_manager.types,
         availability_repository=model_availability_repo,
     )
+    model_package_repository = ModelPackageRepository()
+    model_package_controller = ModelPackageController(
+        ModelPackageManager(model_package_repository, mode_planner, model_repository),
+        PackageSizeManager(
+            mode_planner,
+            model_repository,
+            lambda package_id: [
+                {"id": row.id, "backend_id": row.backend_id, "profile_name": row.profile_name, "status": row.status}
+                for row in provisioned_compute_repository.list_all()
+                if package_id in row.package_ids
+            ],
+        ),
+    )
+    compute_provisioning_jobs.bind_package_fetcher(ModelPackageFetcher(
+        repository=model_package_repository,
+        mode_planner=mode_planner,
+        model_repository=model_repository,
+        model_locator=model_locator,
+        digests=model_index_manager.digests,
+        stager=model_stager,
+        downloads=download_queue,
+        backend_registry=backend_registry,
+        push_tracker=remote_push_tracker,
+        provider_registry_factory=ensure_providers_discovered,
+        index_backend=_reindex_remote_backend,
+    ))
     mode_file_removal = ModeFileRemoval(
         recipe_catalog,
         mode_planner,
@@ -2022,6 +2110,7 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
         content_safety=content_safety,
         library_collaborators=library_collaborators,
         tab_drafts=tab_draft_manager,
+        notes=note_manager,
         media_tool_service=media_tool_service,
         elixirs=elixir_assistant,
         sessions=session_requests,
@@ -2044,6 +2133,17 @@ def build_container(generation_engine_factory: Optional[Callable[[], Any]] = Non
 
 
     mcp_tool_counts = functools.partial(counts_for_keys, mcp_tool_collaborators)
+    mcp_push = McpPushSwitch(settings)
+
+    def finished_preset_name(preset_id: str) -> Optional[str]:
+        try:
+            return getattr(preset_collaborators.file_repo.find_preset_by_id(preset_id), "name", None)
+        except Exception:
+            return None
+
+    finished_feed = FinishedFeed(
+        generation_status_tracker, FinishedGenerationRepository(), mcp_push.effective, finished_preset_name
+    )
     mcp_tools_documenter = McpToolsDocumenter(mcp_tool_collaborators)
     docs_controller = DocsController(
         plugin_registry,

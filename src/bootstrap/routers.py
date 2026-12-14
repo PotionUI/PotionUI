@@ -26,6 +26,7 @@ from src.features.organize.routes import build_router as build_organize_router
 from src.features.plans.routes import build_admin_router as build_plans_admin_router
 from src.features.plans.routes import build_router as build_plans_router
 from src.features.workspaces.routes import build_router as build_workspace_router
+from src.features.notes.routes import build_router as build_note_router
 from src.features.tab_drafts.routes import build_router as build_tab_draft_router
 from src.features.presets.routes import build_router as build_preset_router
 from src.features.presets.fixed_prompt_routes import build_router as build_preset_fixed_prompt_router
@@ -37,6 +38,7 @@ from src.features.downloads.routes import (
     build_router as build_downloads_router,
     build_ws_router as build_downloads_ws_router,
 )
+from src.features.generation.finished_routes import build_router as build_generation_finished_router
 from src.features.generation.grids.routes import build_router as build_generation_grids_router
 from src.features.generation.routes import (
     build_router as build_generation_router,
@@ -54,6 +56,7 @@ from src.features.backup.routes import build_admin_router as build_backup_admin_
 from src.features.housekeeping.routes import build_admin_router as build_housekeeping_admin_router
 from src.features.logs.routes import build_admin_router as build_logs_admin_router
 from src.features.provisioning.routes import build_admin_router as build_provisioning_admin_router
+from src.features.model_packages.routes import build_admin_router as build_model_packages_admin_router
 from src.features.remote_execution.routes import build_admin_router as build_remote_models_admin_router
 from src.features.media.routes import (
     build_router as build_media_router,
@@ -132,6 +135,7 @@ def register_routers(app: FastAPI, container: AppContainer) -> None:
     app.include_router(build_plans_admin_router(container))
     app.include_router(build_workspace_router(container))  # Workspace management routes
     app.include_router(build_tab_draft_router(container))
+    app.include_router(build_note_router(container))
     app.include_router(build_preset_router(container))
     app.include_router(build_preset_fixed_prompt_router(container))
     app.include_router(build_form_router(container))
@@ -140,6 +144,7 @@ def register_routers(app: FastAPI, container: AppContainer) -> None:
     app.include_router(build_docs_router(container))  # Documentation feature endpoints
     app.include_router(build_downloads_router(container))  # Download queue endpoints
     app.include_router(build_downloads_ws_router(container))  # Download WebSocket
+    app.include_router(build_generation_finished_router(container))
     app.include_router(build_generation_grids_router(container))
     app.include_router(build_generation_router(container))
     app.include_router(build_generation_ws_router(container))  # WebSocket routes
@@ -154,6 +159,7 @@ def register_routers(app: FastAPI, container: AppContainer) -> None:
     app.include_router(build_backend_router(container))  # All backend endpoints consolidated here
     app.include_router(build_cloud_router(container))
     app.include_router(build_provisioning_admin_router(container))  # Compute provisioning (admin-only)
+    app.include_router(build_model_packages_admin_router(container))
     app.include_router(build_remote_models_admin_router(container))  # Remote worker model sync (admin-only)
     app.include_router(build_media_router(container))  # Media endpoints
     app.include_router(build_media_tools_router(container))

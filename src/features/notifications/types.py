@@ -94,3 +94,22 @@ notification_type_registry.register(NotificationTypeSpec(
     description="Someone commented on one of your published inspirations.",
     category="inspirations",
 ))
+
+notification_type_registry.register(NotificationTypeSpec(
+    key="note.reply",
+    label="Note replies",
+    description="A connected client replied to one of your notes.",
+    category="notes",
+))
+notification_type_registry.register(NotificationTypeSpec(
+    key="note.resolved",
+    label="Notes resolved by Claude",
+    description="A connected client resolved one of your notes.",
+    category="notes",
+))
+notification_type_registry.register(NotificationTypeSpec(
+    key="note.flagged",
+    label="Findings flagged by Claude",
+    description="A connected client added a note to one of your outputs or library items.",
+    category="notes",
+))

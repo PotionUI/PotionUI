@@ -73,6 +73,11 @@ GATED = [
     ("post", "/api/admin/provisioning/row-1/stop", None),
     ("post", "/api/admin/provisioning/row-1/start", None),
     ("post", "/api/admin/provisioning/row-1/terminate", None),
+    ("post", "/api/admin/provisioning/row-1/clone", None),
+    ("post", "/api/admin/provisioning/row-1/bid", {"price": 0.5}),
+    ("post", "/api/admin/provisioning/rent", {"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}}),
+    ("get", "/api/admin/provisioning/spend", None),
+    ("put", "/api/admin/provisioning/row-1/idle-stop", {"idle_stop_minutes": 5}),
 ]
 
 
@@ -285,7 +290,7 @@ def test_fields_route_delegates_to_the_provisioner():
     assert response.status_code == 200
     fields = response.json()["data"]["fields"]
     assert fields[0]["key"] == "gpu_type_id"
-    assert fields[0]["options"] == [{"value": "fake-gpu", "label": "Fake GPU", "detail": "24 GB VRAM"}]
+    assert fields[0]["options"] == [{"value": "fake-gpu", "label": "Fake GPU", "detail": "24 GB VRAM", "badges": []}]
     assert fields[0]["depends_on"] == []
 
 
@@ -303,7 +308,7 @@ def test_fields_route_passes_values_through_for_dependent_fields():
     fields = response.json()["data"]["fields"]
     volume_field = next(f for f in fields if f["key"] == "network_volume_id")
     assert volume_field["depends_on"] == ["gpu_type_id"]
-    assert volume_field["options"] == [{"value": "vol-fake-gpu-1", "label": "1x NVMe (fake-gpu)", "detail": None}]
+    assert volume_field["options"] == [{"value": "vol-fake-gpu-1", "label": "1x NVMe (fake-gpu)", "detail": None, "badges": []}]
 
 
 def test_fields_route_unknown_provider_is_a_clean_error_not_a_500():
@@ -334,3 +339,281 @@ def _seed_remote_backend_sync(backend_registry, **kwargs):
     import asyncio
 
     asyncio.run(_seed_remote_backend(backend_registry, **kwargs))
+
+
+def _running_source_client(provisioner=None):
+    app, provisioner, repository, backend_registry = _make_client(provisioner=provisioner)
+    app.dependency_overrides[get_current_active_user] = lambda: _user(AccountType.ADMIN)
+    _seed_remote_backend_sync(backend_registry, backend_id="remote-1", name="RunPod A100")
+    return app, provisioner, repository, backend_registry
+
+
+def _provision_source(client, backend_registry):
+    row_id = client.post(
+        "/api/admin/provisioning",
+        json={"provider_id": "fake", "backend_id": "remote-1", "values": {"gpu_type_id": "fake-gpu"}},
+    ).json()["data"]["id"]
+    _wait_until_enabled(backend_registry, "remote-1")
+    return row_id
+
+
+def test_clone_without_a_body_rents_a_new_backend_with_a_derived_name():
+    app, provisioner, repository, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+
+        response = client.post(f"/api/admin/provisioning/{source_id}/clone")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["success"] is True
+        data = body["data"]
+        assert data["id"] != source_id
+        assert data["status"] == "provisioning"
+        assert data["backend_id"] != "remote-1"
+        assert data["profile_name"] == "RunPod A100 2"
+        clone_backend = backend_registry.backend_config_store.get_backend(data["backend_id"])
+        assert clone_backend.name == "RunPod A100 2"
+        _wait_until_enabled(backend_registry, data["backend_id"])
+        assert provisioner.provisioned[-1].values == {"gpu_type_id": "fake-gpu"}
+
+
+def test_clone_with_a_name_uses_it():
+    app, _, _, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+
+        data = client.post(f"/api/admin/provisioning/{source_id}/clone", json={"name": "Second pod"}).json()["data"]
+
+        assert data["profile_name"] == "Second pod"
+        _wait_until_enabled(backend_registry, data["backend_id"])
+
+
+def test_clone_unknown_row_reports_not_found():
+    app, *_ = _running_source_client()
+
+    with TestClient(app) as client:
+        body = client.post("/api/admin/provisioning/nope/clone").json()
+
+    assert body["success"] is False
+    assert body["error"] == "not_found"
+
+
+def test_clone_with_a_name_already_in_use_is_reported_and_leaves_no_backend():
+    app, _, _, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+        before = len(backend_registry.backend_config_store.get_backends())
+
+        body = client.post(f"/api/admin/provisioning/{source_id}/clone", json={"name": "RunPod A100"}).json()
+
+        assert body["success"] is False
+        assert body["error"] == "compute_name_in_use"
+        assert len(backend_registry.backend_config_store.get_backends()) == before
+
+
+def test_clone_of_compute_that_does_not_exist_is_a_409():
+    app, _, repository, backend_registry = _running_source_client()
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+        repository.get_by_id(source_id).status = "missing"
+
+        response = client.post(f"/api/admin/provisioning/{source_id}/clone")
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["error"] == "not_cloneable"
+
+
+def test_clone_provider_failure_is_reported_and_leaves_no_backend():
+    class _RejectsCloneProvisioner(FakeProvisioner):
+        async def describe_fields(self, values=None):
+            if values and values.get("rent_again"):
+                raise ComputeProvisionerError("RunPod API error 401: RunPod API key was rejected")
+            return await super().describe_fields(values)
+
+    app, _, repository, backend_registry = _running_source_client(_RejectsCloneProvisioner())
+
+    with TestClient(app) as client:
+        source_id = _provision_source(client, backend_registry)
+        repository.get_by_id(source_id).submitted_values = {"gpu_type_id": "fake-gpu", "rent_again": True}
+        before = len(backend_registry.backend_config_store.get_backends())
+
+        body = client.post(f"/api/admin/provisioning/{source_id}/clone").json()
+
+        assert body["success"] is False
+        assert body["error"] == "provision_failed"
+        assert "rejected" in body["message"]
+        assert len(backend_registry.backend_config_store.get_backends()) == before
+
+
+def _admin_client(provisioner=None):
+    app, provisioner, repository, backend_registry = _make_client(provisioner=provisioner)
+    app.dependency_overrides[get_current_active_user] = lambda: _user(AccountType.ADMIN)
+    return app, repository, backend_registry
+
+
+def test_rent_creates_a_backend_and_returns_its_provisioning_row():
+    app, repository, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}},
+        )
+
+        body = response.json()
+        assert response.status_code == 200
+        assert body["success"] is True
+        data = body["data"]
+        assert data["status"] == "provisioning"
+        assert data["profile_name"] == "Fake Provider"
+        backend = backend_registry.backend_config_store.get_backend(data["backend_id"])
+        assert backend is not None
+        assert backend.name == "Fake Provider"
+        _wait_until_enabled(backend_registry, data["backend_id"])
+        assert repository.get_by_id(data["id"]).backend_id == data["backend_id"]
+
+
+def test_rent_with_a_name_uses_it():
+    app, _, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        data = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "name": "My pod", "values": {"gpu_type_id": "fake-gpu"}},
+        ).json()["data"]
+
+        assert backend_registry.backend_config_store.get_backend(data["backend_id"]).name == "My pod"
+        _wait_until_enabled(backend_registry, data["backend_id"])
+
+
+def test_rent_with_a_taken_name_is_reported_and_creates_no_backend():
+    app, _, backend_registry = _admin_client()
+    _seed_remote_backend_sync(backend_registry, backend_id="remote-1", name="My pod")
+
+    with TestClient(app) as client:
+        body = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "name": "My pod", "values": {"gpu_type_id": "fake-gpu"}},
+        ).json()
+
+        assert body["success"] is False
+        assert body["error"] == "compute_name_in_use"
+        assert len(backend_registry.backend_config_store.get_backends()) == 1
+
+
+def test_rent_unknown_provider_is_a_clean_error_not_a_500():
+    app, _, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.post("/api/admin/provisioning/rent", json={"provider_id": "nope", "values": {}})
+
+        assert response.status_code == 200
+        assert response.json()["error"] == "unknown_provider"
+        assert backend_registry.backend_config_store.get_backends() == []
+
+
+def test_rent_illegal_values_are_reported_and_leave_no_backend():
+    app, _, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        body = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "values": {"gpu_type_id": "not-a-gpu"}},
+        ).json()
+
+        assert body["success"] is False
+        assert body["error"] == "invalid_values"
+        assert backend_registry.backend_config_store.get_backends() == []
+
+
+def test_rent_provider_failure_is_reported_and_leaves_no_backend():
+    app, repository, backend_registry = _admin_client(_AuthFailingProvisioner())
+
+    with TestClient(app) as client:
+        body = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}},
+        ).json()
+
+        assert body["success"] is False
+        assert body["error"] == "provision_failed"
+        assert "rejected" in body["message"]
+        assert backend_registry.backend_config_store.get_backends() == []
+        assert repository.list_all() == []
+
+
+def test_rent_path_is_not_swallowed_by_the_row_routes():
+    app, _, _ = _admin_client()
+    paths = [route.path for route in app.routes if hasattr(route, "methods") and "POST" in route.methods]
+
+    assert paths.index("/api/admin/provisioning/rent") >= 0
+    assert "/api/admin/provisioning/{row_id}" not in paths
+
+
+def test_spend_route_reports_today_and_this_month_and_is_not_swallowed_by_the_row_route():
+    app, _, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.get("/api/admin/provisioning/spend")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {"today": 1.25, "month": 12.5, "currency": "USD"}
+
+
+def test_rent_stores_the_idle_stop_override_and_the_row_reports_it():
+    app, repository, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}, "idle_stop_minutes": 20},
+        )
+
+        data = response.json()["data"]
+        assert data["idle_stop_minutes"] == 20
+        _wait_until_enabled(backend_registry, data["backend_id"])
+
+
+def test_rent_rejects_a_negative_idle_stop_override():
+    app, _, _ = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/admin/provisioning/rent",
+            json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}, "idle_stop_minutes": -1},
+        )
+
+    assert response.status_code == 422
+
+
+def test_idle_stop_route_sets_and_clears_the_override():
+    app, repository, backend_registry = _admin_client()
+
+    with TestClient(app) as client:
+        rented = client.post(
+            "/api/admin/provisioning/rent", json={"provider_id": "fake", "values": {"gpu_type_id": "fake-gpu"}},
+        ).json()["data"]
+        _wait_until_enabled(backend_registry, rented["backend_id"])
+
+        set_response = client.put(
+            f"/api/admin/provisioning/{rented['id']}/idle-stop", json={"idle_stop_minutes": 45}
+        )
+        cleared = client.put(f"/api/admin/provisioning/{rented['id']}/idle-stop", json={"idle_stop_minutes": None})
+
+    assert set_response.json()["data"]["idle_stop_minutes"] == 45
+    assert cleared.json()["data"]["idle_stop_minutes"] is None
+
+
+def test_idle_stop_route_for_an_unknown_row_is_not_found():
+    app, _, _ = _admin_client()
+
+    with TestClient(app) as client:
+        response = client.put("/api/admin/provisioning/nope/idle-stop", json={"idle_stop_minutes": 5})
+
+    assert response.json()["success"] is False
+    assert response.json()["error"] == "not_found"

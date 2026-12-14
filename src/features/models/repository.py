@@ -171,6 +171,11 @@ class ModelRepository:
 
             return model
 
+    def get_all_by_sha256(self, sha256: str) -> List[Model]:
+        with get_cursor() as cursor:
+            cursor.execute("SELECT * FROM models WHERE sha256 = ?", (sha256,))
+            return [Model.from_row(row) for row in cursor.fetchall()]
+
     def get_by_identity(
         self, model_type: str, filename: str, include_providers: bool = True
     ) -> Optional[Model]:

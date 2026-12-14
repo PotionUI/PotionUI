@@ -10,9 +10,12 @@
 	import { chatPanelStore, isChatPanelOpen } from '$lib/stores/chatPanel';
 	import { isMobile } from '$lib/stores/viewport';
 	import { init as initKeyboard, destroy as destroyKeyboard } from '$lib/services/keyboard';
-	import { registerComponent } from '$lib/plugin-api/componentRegistry';
-	import { initHostApi } from '$lib/plugin-api/host';
-	import { refreshPluginExtensions } from '$lib/plugin-api/extensionRefresh';
+	import { registerLazyComponent } from '$lib/plugin-api/componentRegistry';
+	import { whenIdle } from '$lib/utils/idle';
+	import { toasts } from '$lib/stores/toast';
+	import { logger } from '$lib/utils/logger';
+	import { modeInstallRequest } from '$lib/stores/modeInstall';
+	import { isHelpOpen } from '$lib/stores/keybindings';
 	import { loadPresets } from '$lib/stores/presetsCatalog';
 	import { loadModeLabels } from '$lib/utils/modeLabel.svelte';
 	import { canInstall, initPwaInstall, promptInstall } from '$lib/stores/pwaInstall';
@@ -21,8 +24,6 @@
 	import LibraryModalHost from '$lib/components/library/LibraryModalHost.svelte';
 	import ToolRunChip from '$lib/components/tools/ToolRunChip.svelte';
 	import ConfirmHost from '$lib/components/modals/ConfirmHost.svelte';
-	import ModeInstallHost from '$lib/components/recipes/modeInstall/ModeInstallHost.svelte';
-	import IndexingChoiceModal from '$lib/models-location/IndexingChoiceModal.svelte';
 	import AccountSwitchOverlay from '$lib/components/accounts/AccountSwitchOverlay.svelte';
 	import { initCrossTab } from '$lib/stores/accounts';
 	import { notifications } from '$lib/stores/notifications';
@@ -40,6 +41,7 @@
 	let mounted = false;
 	let keyboardInitialized = false;
 	let notificationsInitialized = false;
+	let cancelNotificationsIdle: (() => void) | null = null;
 	let authenticatedRuntimeInitialized = false;
 	let authenticatedRuntimeReady = false;
 	let installDismissed = false;
@@ -49,6 +51,38 @@
 	let ChatSheetComponent: any = null;
 	let KeyboardShortcutsModalComponent: any = null;
 	let NotificationPanelComponent: any = null;
+	let ModeInstallHostComponent: any = null;
+	let IndexingChoiceModalComponent: any = null;
+
+	const loadSidebar = () => import('$lib/components/Sidebar.svelte');
+	const loadMobileTabBar = () => import('$lib/components/MobileTabBar.svelte');
+	const loadHostApi = () => import('$lib/plugin-api/host');
+	const loadExtensionRefresh = () => import('$lib/plugin-api/extensionRefresh');
+	const loadBuiltinFields = () => import('$lib/fields/builtin');
+
+	if (browser && storage.get('auth_token')) {
+		void loadSidebar();
+		void loadMobileTabBar();
+		void loadHostApi();
+		void loadBuiltinFields();
+		void import('$lib/generation/prepareRequest');
+		void loadExtensionRefresh().then((module) => module.prefetchExtensionSnapshot());
+	}
+
+	const pendingLoads = new Set<string>();
+
+	function loadLazy(key: string, label: string, load: () => Promise<{ default: any }>, assign: (component: any) => void, onFail?: () => void, notify = true) {
+		if (pendingLoads.has(key)) return;
+		pendingLoads.add(key);
+		load()
+			.then((module) => assign(module.default))
+			.catch((error) => {
+				logger.error(`Failed to load ${label}:`, error);
+				if (notify) toasts.error(`Could not load ${label}. Try again.`);
+				onFail?.();
+			})
+			.finally(() => pendingLoads.delete(key));
+	}
 
 	onMount(() => {
 		mounted = true;
@@ -79,66 +113,88 @@
 		// each caller handles its own.
 		loadPresets().catch(() => {});
 
-		const [
-			sidebar,
-			mobileTabBar,
-			globalChatPanel,
-			chatSheet,
-			keyboardModal,
-			notificationPanel,
-			historyModal,
-			builtinFields,
-			textInput,
-			selectField,
-			checkboxField,
-			numberInput,
-			mediaLoaderField,
-			modelField,
-			promptModelField,
-			userPicker,
-			pluginModal
-		] = await Promise.all([
-			import('$lib/components/Sidebar.svelte'),
-			import('$lib/components/MobileTabBar.svelte'),
-			import('$lib/components/GlobalChatPanel.svelte'),
-			import('$lib/components/ChatSheet.svelte'),
-			import('$lib/components/KeyboardShortcutsModal.svelte'),
-			import('$lib/components/notifications/NotificationPanel.svelte'),
-			import('$lib/components/modals/GenerationHistoryModal.svelte'),
-			import('$lib/fields/builtin'),
-			import('$lib/components/form-fields/TextInput.svelte'),
-			import('$lib/components/form-fields/SelectField.svelte'),
-			import('$lib/components/form-fields/CheckboxField.svelte'),
-			import('$lib/components/form-fields/NumberInput.svelte'),
-			import('$lib/components/form-fields/MediaLoaderField.svelte'),
-			import('$lib/components/form-fields/ModelField.svelte'),
-			import('./prompts/components/PromptModelField.svelte'),
-			import('$lib/components/ui/UserPicker.svelte'),
-			import('$lib/components/modals/PluginModal.svelte')
+		void loadSidebar().then((module) => (SidebarComponent = module.default));
+		void loadMobileTabBar().then((module) => (MobileTabBarComponent = module.default));
+		whenIdle(() => {
+			ensureKeyboardModal(false);
+			ensureNotificationPanel(false);
+			ensureChatPanel(false);
+		});
+
+		registerLazyComponent('GenerationHistoryModal', () => import('$lib/components/modals/GenerationHistoryModal.svelte'));
+		registerLazyComponent('TextInput', () => import('$lib/components/form-fields/TextInput.svelte'));
+		registerLazyComponent('SelectField', () => import('$lib/components/form-fields/SelectField.svelte'));
+		registerLazyComponent('CheckboxField', () => import('$lib/components/form-fields/CheckboxField.svelte'));
+		registerLazyComponent('NumberInput', () => import('$lib/components/form-fields/NumberInput.svelte'));
+		registerLazyComponent('MediaLoaderField', () => import('$lib/components/form-fields/MediaLoaderField.svelte'));
+		registerLazyComponent('ModelField', () => import('$lib/components/form-fields/ModelField.svelte'));
+		registerLazyComponent('PromptModelField', () => import('./prompts/components/PromptModelField.svelte'));
+		registerLazyComponent('UserPicker', () => import('$lib/components/ui/UserPicker.svelte'));
+		registerLazyComponent('PluginModal', () => import('$lib/components/modals/PluginModal.svelte'));
+
+		const [hostApi, builtinFields, extensionRefresh] = await Promise.all([
+			loadHostApi(),
+			loadBuiltinFields(),
+			loadExtensionRefresh()
 		]);
-
-		SidebarComponent = sidebar.default;
-		MobileTabBarComponent = mobileTabBar.default;
-		GlobalChatPanelComponent = globalChatPanel.default;
-		ChatSheetComponent = chatSheet.default;
-		KeyboardShortcutsModalComponent = keyboardModal.default;
-		NotificationPanelComponent = notificationPanel.default;
-
-		registerComponent('GenerationHistoryModal', historyModal.default);
-		registerComponent('TextInput', textInput.default);
-		registerComponent('SelectField', selectField.default);
-		registerComponent('CheckboxField', checkboxField.default);
-		registerComponent('NumberInput', numberInput.default);
-		registerComponent('MediaLoaderField', mediaLoaderField.default);
-		registerComponent('ModelField', modelField.default);
-		registerComponent('PromptModelField', promptModelField.default);
-		registerComponent('UserPicker', userPicker.default);
-		registerComponent('PluginModal', pluginModal.default);
-		initHostApi();
+		await hostApi.whenHostReady();
+		hostApi.initHostApi();
 		builtinFields.registerBuiltinFieldComponents();
-		await refreshPluginExtensions();
+		await extensionRefresh.refreshPluginExtensions();
 		authenticatedRuntimeReady = true;
 	}
+
+	function ensureKeyboardModal(notify = true) {
+		if (!KeyboardShortcutsModalComponent) {
+			loadLazy('keyboard-modal', 'the shortcuts', () => import('$lib/components/KeyboardShortcutsModal.svelte'), (component) => (KeyboardShortcutsModalComponent = component), undefined, notify);
+		}
+	}
+
+	function ensureNotificationPanel(notify = true) {
+		if (!NotificationPanelComponent) {
+			loadLazy('notification-panel', 'notifications', () => import('$lib/components/notifications/NotificationPanel.svelte'), (component) => (NotificationPanelComponent = component), undefined, notify);
+		}
+	}
+
+	function ensureChatPanel(notify = true) {
+		if ($isMobile) {
+			if (!ChatSheetComponent) {
+				loadLazy('chat-sheet', 'the chat', () => import('$lib/components/ChatSheet.svelte'), (component) => (ChatSheetComponent = component), undefined, notify);
+			}
+		} else if (!GlobalChatPanelComponent) {
+			loadLazy('chat-panel', 'the chat', () => import('$lib/components/GlobalChatPanel.svelte'), (component) => (GlobalChatPanelComponent = component), undefined, notify);
+		}
+	}
+
+	function ensureModeInstallHost(notify = true) {
+		if (!ModeInstallHostComponent) {
+			loadLazy('mode-install', 'the install dialog', () => import('$lib/components/recipes/modeInstall/ModeInstallHost.svelte'), (component) => (ModeInstallHostComponent = component), undefined, notify);
+		}
+	}
+
+	let indexingModalRequested = false;
+	let cancelIndexingIdle: (() => void) | null = null;
+	function requestIndexingModal() {
+		if (indexingModalRequested) return;
+		indexingModalRequested = true;
+		cancelIndexingIdle = whenIdle(() => {
+			loadLazy(
+				'indexing-modal',
+				'the indexing dialog',
+				() => import('$lib/models-location/IndexingChoiceModal.svelte'),
+				(component) => (IndexingChoiceModalComponent = component),
+				() => (indexingModalRequested = false),
+				false
+			);
+		});
+	}
+
+	$: isAdminAccount = $authStore.user?.account_type === 'ADMIN';
+	$: if ($isHelpOpen) ensureKeyboardModal();
+	$: if ($notifications.panelOpen) ensureNotificationPanel();
+	$: if ($isChatPanelOpen && $isMobile !== undefined) ensureChatPanel();
+	$: if ($modeInstallRequest) ensureModeInstallHost();
+	$: if (isAdminAccount) requestIndexingModal();
 
 	$: if (mounted && $authStore.isAuthenticated) {
 		initializeAuthenticatedRuntime();
@@ -165,19 +221,32 @@
 	// and tear it back down on logout (mirrors the keyboard init gating above).
 	$: if (mounted && $authStore.isAuthenticated && !notificationsInitialized) {
 		notificationsInitialized = true;
-		notifications.load();
-		notificationsWebSocket.connect();
 		installLimitsWatcher();
-		refreshLimits();
+		cancelNotificationsIdle?.();
+		cancelNotificationsIdle = whenIdle(() => {
+			cancelNotificationsIdle = null;
+			notifications.load();
+			notificationsWebSocket.connect();
+			refreshLimits();
+		}, 1000);
 	}
 	$: if (mounted && !$authStore.isAuthenticated && notificationsInitialized) {
 		notificationsInitialized = false;
+		cancelNotificationsIdle?.();
+		cancelNotificationsIdle = null;
 		notificationsWebSocket.disconnect();
 		notifications.reset();
 		resetLimitsState();
 	}
 
 	let tabDraftSyncStarted = false;
+	let prefetchSettled = false;
+	$: if (mounted && !$authStore.loading && !$authStore.isAuthenticated && !prefetchSettled) {
+		prefetchSettled = true;
+		void loadExtensionRefresh().then((module) => module.clearPrefetchedSnapshot());
+	}
+	$: if ($authStore.isAuthenticated) prefetchSettled = false;
+
 	$: if (mounted && $authStore.isAuthenticated && !tabDraftSyncStarted) {
 		tabDraftSyncStarted = true;
 		tabDraftSync.start();
@@ -221,6 +290,8 @@
 
 	onDestroy(() => {
 		destroyKeyboard();
+		cancelNotificationsIdle?.();
+		cancelIndexingIdle?.();
 		notificationsWebSocket.disconnect();
 		themeStore.destroy();
 	});
@@ -335,9 +406,9 @@
 		<AddToKitHost />
 		<ToolRunChip />
 		<ToastContainer />
-		<ModeInstallHost />
+		{#if ModeInstallHostComponent}<svelte:component this={ModeInstallHostComponent} />{/if}
 		<ConfirmHost />
-		<IndexingChoiceModal />
+		{#if IndexingChoiceModalComponent}<svelte:component this={IndexingChoiceModalComponent} />{/if}
 		<AccountSwitchOverlay />
 	</div>
 {:else}

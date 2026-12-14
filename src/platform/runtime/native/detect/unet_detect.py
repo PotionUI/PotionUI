@@ -39,6 +39,9 @@ from src.platform.runtime.model_headers.signatures import (
     FLUX3_SIG2,
     FLUX3_SIG2_FUSED,
     FLUX_SIG,
+    IDEOGRAM46_SIG,
+    IDEOGRAM4_SIG,
+    IDEOGRAM4_SIG2,
     KREA2_SIG,
     LTX_SIG,
     LUMINA2_SIG,
@@ -63,6 +66,7 @@ from src.platform.runtime.model_headers.signatures import (
     WAN_SIG,
     YUE2_SIG,
     YUE2_SIG2,
+    is_deepseek_ocr_signature,
 )
 
 from ..errors import NativeEngineUnsupportedError
@@ -94,6 +98,9 @@ def detect_unet_config(sd: dict[str, torch.Tensor], metadata: dict[str, str] | N
 
     if MOSS_IMAGE_SIG in sd and MOSS_IMAGE_SIG2 in sd:
         return _detect_moss_image(sd)
+
+    if IDEOGRAM4_SIG in sd and IDEOGRAM4_SIG2 in sd:
+        return _detect_ideogram4(sd, metadata)
 
     if QWEN_IMAGE21_SIG in sd and QWEN_IMAGE21_SIG2 in sd:
         return _detect_qwen_image21(sd)
@@ -127,6 +134,9 @@ def detect_unet_config(sd: dict[str, torch.Tensor], metadata: dict[str, str] | N
 
     if YUE2_SIG in sd and YUE2_SIG2 in sd:
         return _detect_yue2(sd)
+
+    if is_deepseek_ocr_signature(sd):
+        return _detect_deepseek_ocr(sd)
 
     if FLUX_SIG not in sd:
         return None
@@ -342,6 +352,35 @@ def _detect_moss_image(sd: dict[str, torch.Tensor]) -> dict:
     logger.debug(
         "detected moss_image DiT: hidden=%d heads=%d depth=%d ffn=%d ctx=%d",
         hidden, config["num_heads"], config["depth"], config["ffn_dim"], config["context_in_dim"],
+    )
+    return config
+
+
+IDEOGRAM4_UNCOND_MODEL_TYPE = "ideogram4_uncond"
+
+
+def _detect_ideogram4(sd: dict[str, torch.Tensor], metadata: dict[str, str] | None) -> dict:
+    hidden = int(sd["input_proj.weight"].shape[0])
+    head_dim = int(sd["layers.0.attention.norm_q.weight"].shape[0])
+    reference_input = IDEOGRAM46_SIG in sd
+    model_type = str((metadata or {}).get("model_type", "")).strip()
+    config = {
+        "image_model": "ideogram4",
+        "hidden_size": hidden,
+        "num_layers": count_blocks(sd, "layers.{}."),
+        "num_attention_heads": hidden // head_dim,
+        "attention_head_dim": head_dim,
+        "intermediate_size": int(sd["layers.0.feed_forward.w1.weight"].shape[0]),
+        "adaln_dim": int(sd["adaln_proj.weight"].shape[0]),
+        "llm_features_dim": int(sd["llm_cond_norm.weight"].shape[0]),
+        "in_channels": linear_in_features(sd, "input_proj.weight"),
+        "reference_input": reference_input,
+        "ref_channels": linear_in_features(sd, IDEOGRAM46_SIG) if reference_input else None,
+        "role": "uncond" if model_type == IDEOGRAM4_UNCOND_MODEL_TYPE else "cond",
+    }
+    logger.debug(
+        "detected ideogram4 DiT: hidden=%d heads=%d depth=%d references=%s role=%s",
+        hidden, config["num_attention_heads"], config["num_layers"], reference_input, config["role"],
     )
     return config
 
@@ -1058,5 +1097,21 @@ def _detect_yue2(sd: dict[str, torch.Tensor]) -> dict:
         "ffn=%d vocab=%d latent_dim=%d",
         hidden_size, num_layers, num_attention_heads, num_key_value_heads,
         head_dim, intermediate_size, vocab_size, latent_dim,
+    )
+    return config
+
+
+def _detect_deepseek_ocr(sd: dict[str, torch.Tensor]) -> dict:
+    from ..arch.deepseek_ocr.detect import detect_deepseek_ocr_config
+
+    try:
+        config = detect_deepseek_ocr_config({key: tuple(value.shape) for key, value in sd.items()})
+    except ValueError as exc:
+        raise NativeEngineUnsupportedError(f"unsupported DeepSeek-OCR checkpoint: {exc}") from exc
+    lm = config["lm"]
+    logger.debug(
+        "detected DeepSeek-OCR: SAM %d blocks, CLIP %d layers, LM hidden=%d layers=%d experts=%d",
+        config["sam"]["depth"], config["clip"]["layers"], lm["hidden_size"], lm["num_hidden_layers"],
+        lm["n_routed_experts"],
     )
     return config

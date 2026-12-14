@@ -337,13 +337,15 @@
 				? 'ring-2 ring-accent border-transparent'
 				: ''} {disabled ? 'opacity-50 cursor-not-allowed hover:bg-field-bg' : 'cursor-pointer'}"
 		>
-			{#if triggerInfo}
+			{#if triggerInfo || selectedOpt}
 				{@const [rw, rh] = getRatioNums(selectedOpt ?? { value: localValue }, triggerInfo)}
 				{@const g = glyphBox(rw, rh, 14)}
 				<svg viewBox="0 0 24 24" class="w-4 h-4 flex-shrink-0 text-signal" fill="none" stroke="currentColor">
 					<rect x={g.x} y={g.y} width={g.w} height={g.h} stroke-width="1.5" rx="1.5" />
 				</svg>
-				<span class="font-mono text-sm font-semibold tabular-nums text-fg">{formatDims(localValue)}</span>
+				<span class="font-mono text-sm font-semibold tabular-nums text-fg"
+					>{triggerInfo ? formatDims(localValue) : (selectedOpt && getOptDescription(selectedOpt)) || localValue}</span
+				>
 				{#if triggerRatioLabel}
 					<span class="font-mono text-2xs tabular-nums text-fg-subtle">{triggerRatioLabel}</span>
 				{/if}
@@ -419,42 +421,42 @@
 							{#each section.options as opt, oi (opt.value)}
 								{@const idx = rowIndex(si, oi)}
 								{@const info = getResolutionInfo(opt.value)}
-								{#if info}
-									{@const isSelected = opt.value === localValue}
-									{@const isActive = idx === activeRowIndex}
-									{@const [rw, rh] = getRatioNums(opt, info)}
-									{@const g = glyphBox(rw, rh, 14)}
-									<button
-										type="button"
-										data-row-index={idx}
-										role="option"
-										aria-selected={isSelected}
-										on:click={() => handleSelect(opt.value)}
-										on:mouseenter={() => (activeRowIndex = idx)}
-										class="w-full flex items-center gap-2.5 px-3 py-1.5 text-left border-l-2 transition-colors {isSelected
-											? 'border-signal bg-gradient-to-b from-signal/[0.16] to-signal/[0.05]'
-											: isActive
-												? 'border-transparent bg-surface-2'
-												: 'border-transparent hover:bg-surface-2'}"
+								{@const isSelected = opt.value === localValue}
+								{@const isActive = idx === activeRowIndex}
+								{@const [rw, rh] = getRatioNums(opt, info)}
+								{@const g = glyphBox(rw, rh, 14)}
+								<button
+									type="button"
+									data-row-index={idx}
+									role="option"
+									aria-selected={isSelected}
+									on:click={() => handleSelect(opt.value)}
+									on:mouseenter={() => (activeRowIndex = idx)}
+									class="w-full flex items-center gap-2.5 px-3 py-1.5 text-left border-l-2 transition-colors {isSelected
+										? 'border-signal bg-gradient-to-b from-signal/[0.16] to-signal/[0.05]'
+										: isActive
+											? 'border-transparent bg-surface-2'
+											: 'border-transparent hover:bg-surface-2'}"
+								>
+									<svg
+										viewBox="0 0 24 24"
+										class="w-3.5 h-3.5 flex-shrink-0 {isSelected ? 'text-signal' : 'text-fg-subtle'}"
+										fill="none"
+										stroke="currentColor"
 									>
-										<svg
-											viewBox="0 0 24 24"
-											class="w-3.5 h-3.5 flex-shrink-0 {isSelected ? 'text-signal' : 'text-fg-subtle'}"
-											fill="none"
-											stroke="currentColor"
-										>
-											<rect x={g.x} y={g.y} width={g.w} height={g.h} stroke-width="1.5" rx="1.5" />
-										</svg>
-										<span
-											class="flex-1 min-w-0 truncate text-xs {isSelected
-												? 'text-signal font-medium'
-												: 'text-fg-muted'}">{getOptDescription(opt) || opt.value}</span
-										>
+										<rect x={g.x} y={g.y} width={g.w} height={g.h} stroke-width="1.5" rx="1.5" />
+									</svg>
+									<span
+										class="flex-1 min-w-0 truncate text-xs {isSelected
+											? 'text-signal font-medium'
+											: 'text-fg-muted'}">{getOptDescription(opt) || opt.value}</span
+									>
+									{#if info}
 										<span class="font-mono text-2xs tabular-nums {isSelected ? 'text-signal' : 'text-fg-subtle'}"
 											>{formatDims(opt.value)}</span
 										>
-									</button>
-								{/if}
+									{/if}
+								</button>
 							{/each}
 						{/each}
 					{/if}

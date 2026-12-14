@@ -180,6 +180,7 @@ test.describe('the bar on History', () => {
 			'copy-to-library',
 			'add-to-kit',
 			'auto-file',
+			'notes',
 			'download',
 			'more'
 		]);
@@ -270,9 +271,10 @@ test.describe('the bar on History', () => {
 		await page.setViewportSize({ width: 1024, height: 768 });
 		await openHistoryDetails(page);
 
-		expect(await barIds(page)).toEqual(['edit', 'effects', 'favorite', 'tags', 'more']);
+		expect(await barIds(page)).toEqual(['edit', 'effects', 'favorite', 'notes', 'more']);
 		const more = await openMenu(page, 'More');
 		expect(await rowLabels(more)).toEqual([
+			'Tags…',
 			'Reuse settings',
 			'Copy to Library',
 			'Add to kit',
@@ -289,9 +291,9 @@ test.describe('the bar on History', () => {
 	test('folds Tags, then Favorite, and keeps Edit, Effects and More down to 320px', async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 800 });
 		await openHistoryDetails(page);
-		expect(await barIds(page)).toEqual(['edit', 'effects', 'favorite', 'more']);
+		expect(await barIds(page)).toEqual(['edit', 'effects', 'notes', 'more']);
 		await page.setViewportSize({ width: 320, height: 800 });
-		await expect.poll(() => barIds(page)).toEqual(['edit', 'effects', 'more']);
+		await expect.poll(() => barIds(page)).toEqual(['edit', 'effects', 'notes', 'more']);
 		const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
 		expect(scrollWidth).toBeLessThanOrEqual(320);
 	});
@@ -328,7 +330,7 @@ test.describe('the bar on the Library', () => {
 		const backend = await mockBackend(page);
 		await openLibraryDetails(page);
 
-		expect(await barIds(page)).toEqual(['edit', 'effects', 'favorite', 'tags', 'auto-file', 'download', 'more']);
+		expect(await barIds(page)).toEqual(['edit', 'effects', 'favorite', 'tags', 'auto-file', 'notes', 'download', 'more']);
 		await expect(bar(page).getByRole('button', { name: 'Download' })).not.toHaveAttribute('aria-haspopup', 'menu');
 		const favorite = bar(page).getByRole('button', { name: 'Favorite' });
 		await favorite.click();

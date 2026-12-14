@@ -1,4 +1,3 @@
-import uuid
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Dict, Any, List, Optional
 from fastapi import APIRouter, Depends, Query
@@ -14,6 +13,7 @@ from src.features.backends.dto import (
     BackendUpdateRequest,
     EngineFlagsRequest,
 )
+from src.features.backends import backend_lifecycle
 from src.features.backends.backend_registry import BackendRegistry
 from src.platform.settings.settings import Settings
 from src.platform.plugins.runtime_registries import get_global_plugin_registry
@@ -93,9 +93,12 @@ class BackendController(BaseController):
         model_lifecycle=None,
         model_indexing_coordinator=None,
         load_source=None,
+        *,
+        backend_pins,
     ):
         super().__init__()
         self.load_source = load_source
+        self.backend_pins = backend_pins
         self.settings = settings
         self.backend_registry = backend_registry
         self.model_lifecycle = model_lifecycle
@@ -196,6 +199,10 @@ class BackendController(BaseController):
         """Get all enabled backends sorted by priority"""
         return self.success_response(data=enabled_backends_payload(self.backend_config_store))
 
+    @guarded(None, _failed("pickable_backends_failed", "Failed to list pickable backends"))
+    async def get_pickable_backends(self, acts_as_admin: bool) -> APIResponse:
+        return self.success_response(data=self.backend_pins.pickable(acts_as_admin).to_dict())
+
     @guarded(None, _failed("default_backend_failed", "Failed to get default backend"))
     async def get_default_backend(self, engine: str) -> APIResponse:
         """Get the default backend for an engine"""
@@ -247,31 +254,7 @@ class BackendController(BaseController):
     )
     async def create_backend(self, backend_data: Dict[str, Any]) -> APIResponse:
         """Create a new backend configuration"""
-        if 'id' not in backend_data or not backend_data['id']:
-            backend_data['id'] = str(uuid.uuid4())
-
-        plugin_registry = get_global_plugin_registry()
-        if plugin_registry and plugin_registry.hook_chain:
-            context, _ = plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.before_create,
-                initial_data={"backend_data": backend_data}
-            )
-            backend_data = context.get("backend_data", backend_data)
-
-        backend_config = self.backend_config_store.validate_backend_config(backend_data)
-
-        if backend_config.enabled and not backend_config.is_configured():
-            backend_config.enabled = False
-
-        self.backend_config_store.add_backend(backend_config)
-
-        await self.backend_registry.refresh_backends()
-
-        if plugin_registry and plugin_registry.hook_chain:
-            plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.after_create,
-                initial_data={"backend_config": backend_config.model_dump()}
-            )
+        backend_config = await backend_lifecycle.create_backend(self.backend_registry, backend_data)
 
         self.logger.info(f"Created backend: {backend_config.id}")
         return self.success_response(
@@ -339,22 +322,7 @@ class BackendController(BaseController):
     )
     async def delete_backend(self, backend_id: str) -> APIResponse:
         """Delete a backend configuration"""
-        plugin_registry = get_global_plugin_registry()
-        if plugin_registry and plugin_registry.hook_chain:
-            plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.before_delete,
-                initial_data={"backend_id": backend_id}
-            )
-
-        self.backend_config_store.remove_backend(backend_id)
-
-        await self.backend_registry.refresh_backends()
-
-        if plugin_registry and plugin_registry.hook_chain:
-            plugin_registry.hook_chain.execute(
-                BACKEND_HOOKS.after_delete,
-                initial_data={"backend_id": backend_id}
-            )
+        await backend_lifecycle.delete_backend(self.backend_registry, backend_id)
 
         self.logger.info(f"Deleted backend: {backend_id}")
         return self.success_response(message=f"Backend '{backend_id}' deleted successfully")
@@ -851,6 +819,7 @@ def build_router(container: "AppContainer") -> APIRouter:
         container.model_lifecycle,
         model_indexing_coordinator=container.model_index_manager.indexing,
         load_source=getattr(getattr(container, "generation_orchestrator", None), "backend_load_snapshot", None),
+        backend_pins=container.backend_pins,
     )
     router = APIRouter(prefix="/api/backends", tags=["Backends"], dependencies=[key_access(read=ApiScope.READ, write=ApiScope.ADMIN)])
 
@@ -863,6 +832,19 @@ def build_router(container: "AppContainer") -> APIRouter:
     async def get_enabled_backends(current_user=Depends(get_current_active_user)):
         """Get all enabled backends sorted by priority for load balancing."""
         return await controller.get_enabled_backends()
+
+    @router.get(
+        "/pickable",
+        response_model=APIResponse,
+        summary="Get Backends A Generation Can Be Pinned To",
+        description=(
+            "The backends the caller may name in a generation request's backend field: id, name and engine only. "
+            "allowed is false when an administrator has not let regular users choose a backend; "
+            "administrators always get every enabled backend."
+        ),
+    )
+    async def get_pickable_backends(current_user=Depends(get_current_active_user)):
+        return await controller.get_pickable_backends(current_user.account_type == AccountType.ADMIN)
 
     @router.get("/default", response_model=APIResponse, summary="Get Default Backend For Engine")
     async def get_default_backend(engine: str, current_user=Depends(get_current_active_user)):

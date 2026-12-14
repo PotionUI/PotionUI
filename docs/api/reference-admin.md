@@ -1021,6 +1021,8 @@ JSON body, `ProvisionComputeRequest`:
 - `backend_id` (string, required)
 - `name` (string, optional)
 - `values` (object, optional)
+- `package_ids` (array of string, optional)
+- `idle_stop_minutes` (integer, optional, at least 0.0)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
@@ -1060,6 +1062,55 @@ JSON body, `ProviderFieldsRequest`:
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
+### GET /api/admin/provisioning/providers/{provider_id}/settings/{name}/options
+
+**List Live Options For A Provider Setting**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `provider_id` (string, required)
+- `name` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/admin/provisioning/providers/{provider_id}/test-connection
+
+**Test A Provider Connection**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `provider_id` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/admin/provisioning/rent
+
+**Rent Compute On A New Backend (starts a background bring-up)**
+
+Key permission: `admin`.
+
+JSON body, `RentComputeRequest`:
+
+- `provider_id` (string, required)
+- `name` (string, optional)
+- `values` (object, optional)
+- `package_ids` (array of string, optional)
+- `idle_stop_minutes` (integer, optional, at least 0.0)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### GET /api/admin/provisioning/spend
+
+**Rented GPU Spend Today And This Month**
+
+Key permission: `admin`.
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
 ### GET /api/admin/provisioning/{row_id}
 
 **Refresh Provisioned Compute Status**
@@ -1069,6 +1120,52 @@ Key permission: `admin`.
 Path parameters:
 
 - `row_id` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/admin/provisioning/{row_id}/bid
+
+**Change The Bid Of Interruptible Compute**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `row_id` (string, required)
+
+JSON body, `ChangeBidRequest`:
+
+- `price` (number, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/admin/provisioning/{row_id}/clone
+
+**Rent Another Like This (starts a background bring-up)**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `row_id` (string, required)
+
+JSON body (optional): CloneComputeRequest.
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### PUT /api/admin/provisioning/{row_id}/idle-stop
+
+**Set Or Clear The Stop-When-Idle Override**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `row_id` (string, required)
+
+JSON body, `IdleStopRequest`:
+
+- `idle_stop_minutes` (integer, optional, at least 0.0)
 
 Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
@@ -1935,6 +2032,72 @@ Response `200`, `ModelLayoutListResponse`:
 
 - `layouts` (array of ModelLayoutSummary, optional)
 - `load_errors` (object of array of string, optional)
+
+## Model Packages
+
+### GET /api/admin/model-packages
+
+**List Model Packages**
+
+Key permission: `admin`.
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### POST /api/admin/model-packages
+
+**Create Model Package**
+
+Key permission: `admin`.
+
+JSON body, `ModelPackageRequest`:
+
+- `name` (string, required)
+- `description` (string, optional, default '')
+- `items` (array of ModePackageItem or ModelPackageItem or LinkPackageItem, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### PUT /api/admin/model-packages/{package_id}
+
+**Update Model Package**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `package_id` (string, required)
+
+JSON body, `ModelPackageRequest`:
+
+- `name` (string, required)
+- `description` (string, optional, default '')
+- `items` (array of ModePackageItem or ModelPackageItem or LinkPackageItem, optional)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
+
+### DELETE /api/admin/model-packages/{package_id}
+
+**Delete Model Package**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `package_id` (string, required)
+
+Response `204`: no body.
+
+### GET /api/admin/model-packages/{package_id}/summary
+
+**Model Package Sizes And Usage**
+
+Key permission: `admin`.
+
+Path parameters:
+
+- `package_id` (string, required)
+
+Response `200`: the standard envelope (`success`, `data`, `message`, `error`). The shape of `data` is not described in the schema.
 
 ## Model Roots
 

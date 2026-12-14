@@ -115,6 +115,7 @@ export function beginGenerationOwnership(
 				current_video: output.current_video,
 				current_audio: output.current_audio,
 				current_mesh: output.current_mesh,
+				current_vector: output.current_vector,
 				file_type: output.file_type
 			}
 		: { id: generationId, generation_id: generationId, status: 'running' };
@@ -133,6 +134,7 @@ export function beginGenerationOwnership(
 			batchVideos: output.batchVideos,
 			batchAudios: output.batchAudios,
 			batchMeshes: output.batchMeshes,
+			batchVectors: output.batchVectors,
 			workbenchIndex: output.workbenchIndex,
 			workbenchTotal: output.workbenchTotal,
 			pipeTimers: {}

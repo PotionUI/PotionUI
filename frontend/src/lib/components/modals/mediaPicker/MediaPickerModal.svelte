@@ -565,7 +565,7 @@
 	{isOpen}
 	hideCloseButton
 	labelledBy={titleId}
-	sizeClass="md:max-w-6xl md:w-full md:h-[min(860px,90vh)]"
+	sizeClass="md:max-w-6xl 2xl:max-w-[88rem] min-[2200px]:max-w-[100rem] md:w-full md:h-[min(860px,90vh)] 2xl:h-[min(1100px,90vh)]"
 	on:close={handleCancel}
 >
 	<svelte:fragment slot="header">

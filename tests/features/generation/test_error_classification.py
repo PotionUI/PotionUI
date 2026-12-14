@@ -111,6 +111,27 @@ def test_a_missing_safetensors_file_classifies_as_missing_model_file():
     assert classification.suggestions
 
 
+def test_a_missing_mediapipe_task_file_classifies_as_missing_model_file():
+    exc = FileNotFoundError("The MediaPipe face detection model is not installed (models/mediapipe/face_landmarker.task).")
+
+    classification = classify_generation_error(exc)
+
+    assert classification is not None
+    assert classification.category == "missing_model_file"
+
+
+def test_an_unselected_detector_model_classifies_as_model_not_selected():
+    from src.platform.runtime.native.errors import ModelNotSelectedError
+
+    exc = ModelNotSelectedError("detailer/native: no mediapipe face detector model selected")
+
+    classification = classify_generation_error(exc)
+
+    assert classification.category == "model_not_selected"
+    assert classification.suggestions
+    assert user_classification_for_code("model_not_selected").category == "model_not_selected"
+
+
 def test_a_missing_file_without_a_model_extension_does_not_classify_as_missing_model_file():
     """Conservative: a FileNotFoundError for a config/JSON file is not
     necessarily a missing model weight."""

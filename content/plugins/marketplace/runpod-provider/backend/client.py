@@ -67,6 +67,15 @@ class RunPodFeatureUnavailable(Exception):
     pass
 
 
+def _number(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class Pod:
     id: str
@@ -78,12 +87,18 @@ class Pod:
     ports: List[str]
     cost_per_hr: Optional[float]
     network_volume_id: Optional[str]
+    global_volume_id: Optional[str] = None
+    last_started_at: Optional[str] = None
+    container_disk_gb: float = 0.0
+    volume_gb: float = 0.0
 
     @classmethod
     def from_api(cls, data: Dict[str, Any]) -> "Pod":
         runtime_ports = (data.get("runtime") or {}).get("ports") or []
         public_ports = [item for item in runtime_ports if item.get("public") is not None]
-        network_mounts = (data.get("mounts") or {}).get("network") or []
+        mounts = data.get("mounts") or {}
+        network_mounts = mounts.get("network") or []
+        global_mounts = mounts.get("global") or []
         return cls(
             id=data["id"],
             name=data.get("name", ""),
@@ -92,8 +107,12 @@ class Pod:
             public_ip=next((item["ip"] for item in public_ports if item.get("ip")), None),
             port_mappings={str(item["private"]): item["public"] for item in public_ports if "private" in item},
             ports=data.get("ports") or [],
-            cost_per_hr=data.get("cost"),
+            cost_per_hr=_number(data.get("cost")),
             network_volume_id=network_mounts[0].get("volumeId") if network_mounts else None,
+            global_volume_id=global_mounts[0].get("volumeId") if global_mounts else None,
+            last_started_at=data.get("startedAt") or None,
+            container_disk_gb=_number(data.get("disk")) or 0.0,
+            volume_gb=_number((mounts.get("persistent") or {}).get("size")) or 0.0,
         )
 
 
@@ -113,6 +132,15 @@ class NetworkVolume:
             data_center_id=data.get("dataCenter", ""),
         )
 
+
+@dataclass(frozen=True)
+class GlobalVolume:
+    id: str
+    name: str
+
+    @classmethod
+    def from_api(cls, data: Dict[str, Any]) -> "GlobalVolume":
+        return cls(id=data["id"], name=data.get("name", ""))
 
 def _error_message(response: httpx.Response) -> str:
     try:
@@ -272,6 +300,10 @@ class RunPodClient:
         items = await self._list("/network-volumes", "networkVolumes")
         return [NetworkVolume.from_api(item) for item in items]
 
+    async def list_global_volumes(self) -> List[GlobalVolume]:
+        items = await self._list("/global-volumes", "globalVolumes")
+        return [GlobalVolume.from_api(item) for item in items]
+
     async def delete_network_volume(self, volume_id: str) -> None:
         await self._request("DELETE", f"/network-volumes/{volume_id}")
 
@@ -288,11 +320,14 @@ class RunPodClient:
         container_disk_in_gb: int = 20,
         volume_in_gb: int = 20,
         network_volume_id: Optional[str] = None,
+        global_volume_id: Optional[str] = None,
         volume_mount_path: str = "/workspace",
         cloud_type: str = "SECURE",
         data_center_ids: Optional[List[str]] = None,
         container_registry_auth_id: Optional[str] = None,
         allowed_cuda_versions: Optional[List[str]] = None,
+        min_ram_per_gpu_gb: Optional[int] = None,
+        min_vcpu_per_gpu: Optional[int] = None,
     ) -> Pod:
         payload: Dict[str, Any] = {
             "name": name,
@@ -302,8 +337,13 @@ class RunPodClient:
             "disk": container_disk_in_gb,
             "cloud": cloud_type,
         }
-        if network_volume_id:
-            payload["mounts"] = {"network": [{"volumeId": network_volume_id, "path": volume_mount_path}]}
+        if network_volume_id or global_volume_id:
+            mounts: Dict[str, Any] = {}
+            if network_volume_id:
+                mounts["network"] = [{"volumeId": network_volume_id, "path": volume_mount_path}]
+            if global_volume_id:
+                mounts["global"] = [{"volumeId": global_volume_id, "path": volume_mount_path}]
+            payload["mounts"] = mounts
         else:
             payload["mounts"] = {"persistent": {"size": max(volume_in_gb, 10), "path": volume_mount_path}}
         if data_center_ids:
@@ -313,6 +353,10 @@ class RunPodClient:
         gpu: Dict[str, Any] = {"count": 1}
         if allowed_cuda_versions:
             gpu["allowedCudaVersions"] = list(allowed_cuda_versions)
+        if min_ram_per_gpu_gb:
+            gpu["minRamPerGpu"] = min_ram_per_gpu_gb
+        if min_vcpu_per_gpu:
+            gpu["minVcpuCountPerGpu"] = min_vcpu_per_gpu
 
         last_error: Optional[RunPodAPIError] = None
         for gpu_type_id in gpu_type_ids:
@@ -328,6 +372,9 @@ class RunPodClient:
                     raise
                 last_error = RunPodPlacementError(400, exc.message)
         raise last_error or RunPodAPIError(0, "no GPU type given for the pod")
+
+    async def get_balance(self) -> Dict[str, Any]:
+        return await self._request("GET", "/billing/balance")
 
     async def list_pods(self) -> List[Pod]:
         items = await self._list("/pods", "pods")

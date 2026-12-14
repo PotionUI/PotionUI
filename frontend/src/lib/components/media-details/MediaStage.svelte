@@ -4,6 +4,7 @@
 	import LoopToggle from '$lib/components/media/LoopToggle.svelte';
 	import MeshPreview from '$lib/components/workbench/renderers/MeshPreview.svelte';
 	import AudioPlayer from '$lib/components/AudioPlayer.svelte';
+	import type { Snippet } from 'svelte';
 	import { loopVideos } from '$lib/stores/loopVideos';
 	import { formatBytes } from '$lib/utils/format';
 	import type { AudioTrack } from '$lib/types/audio';
@@ -24,6 +25,9 @@
 		alphaCheckerboard = false,
 		imageLoading = false,
 		imageEl = $bindable(),
+		videoEl = $bindable(),
+		nativeControls = true,
+		overlay,
 		onImageSettled,
 		audioTracks = [],
 		tagNames = [],
@@ -43,6 +47,9 @@
 		alphaCheckerboard?: boolean;
 		imageLoading?: boolean;
 		imageEl?: HTMLImageElement | undefined;
+		videoEl?: HTMLVideoElement | undefined;
+		nativeControls?: boolean;
+		overlay?: Snippet;
 		onImageSettled?: () => void;
 		audioTracks?: AudioTrack[];
 		tagNames?: string[];
@@ -102,9 +109,10 @@
 
 {#if isVideoFile(file)}
 	<video
+		bind:this={videoEl}
 		{src}
 		class="absolute inset-0 h-full w-full object-contain p-3 md:p-6 {blur ? 'blur-3xl' : ''}"
-		controls={!blur}
+		controls={!blur && nativeControls}
 		loop={$loopVideos}
 		playsinline
 	>
@@ -135,6 +143,9 @@
 		{alt}
 		class="absolute inset-0 h-full w-full object-contain p-3 md:p-6 {blur ? 'blur-3xl' : ''} {alphaCheckerboard ? 'alpha-checkerboard' : ''}"
 	/>
+{/if}
+{#if !blur}
+	{@render overlay?.()}
 {/if}
 {#if blur}
 	<button

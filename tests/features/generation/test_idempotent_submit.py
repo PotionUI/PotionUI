@@ -1,4 +1,4 @@
-from tests.fixtures.kits import inert_kit_expander
+from tests.fixtures.kits import inert_kit_expander, inert_pins
 import asyncio
 import hashlib
 import json
@@ -51,7 +51,7 @@ class Harness:
             settings=Mock(get_setting=Mock(return_value="/outputs")),
             output_processor=Mock(process_output=AsyncMock(return_value={"handler": "H", "processed": True})),
             preset_template_loader=loader,
-            status_tracker=self.tracker, kit_expander=inert_kit_expander(),
+            status_tracker=self.tracker, kit_expander=inert_kit_expander(), backend_pins=inert_pins(),
         )
 
     def request(self, key=None, prompt="a cat", form_data=None):
@@ -359,3 +359,42 @@ async def test_a_cancelled_submit_is_settled_as_failed_and_a_retry_returns_that_
     assert retry["generation_id"] == rows[0]["id"]
     assert retry["status"]["status"] == "failed"
     harness.orchestrator._queue_dispatcher.enqueue.assert_not_awaited()
+
+
+def test_a_request_without_a_backend_keeps_the_fingerprint_it_always_had():
+    request = GenerationRequest(preset_id="p", prompt="x", form_data={"a": 1}, mode="m", form_name="f")
+    expected = hashlib.sha256(json.dumps({
+        "preset_id": "p", "mode": "m", "form_name": "f", "form_data": {"a": 1},
+        "prompt": "x", "negative_prompt": "", "prompts": [{"positive": "x", "negative": ""}],
+    }, sort_keys=True).encode()).hexdigest()
+
+    assert request.backend is None
+    assert _submission_fingerprint(request) == expected
+
+
+def test_a_blank_backend_does_not_change_the_fingerprint():
+    plain = GenerationRequest(preset_id="p", prompt="x")
+
+    assert _submission_fingerprint(GenerationRequest(preset_id="p", prompt="x", backend="  ")) == _submission_fingerprint(plain)
+
+
+def test_a_backend_changes_the_fingerprint_and_each_backend_has_its_own():
+    plain = _submission_fingerprint(GenerationRequest(preset_id="p", prompt="x"))
+    pinned_a = _submission_fingerprint(GenerationRequest(preset_id="p", prompt="x", backend="a"))
+    pinned_b = _submission_fingerprint(GenerationRequest(preset_id="p", prompt="x", backend="b"))
+
+    assert len({plain, pinned_a, pinned_b}) == 3
+
+
+@pytest.mark.asyncio
+async def test_the_same_key_with_a_different_backend_is_a_conflict(harness):
+    first = await harness.orchestrator.start_generation(
+        GenerationRequest(preset_id="preset-1", prompt="a cat", idempotency_key="k1"), "u1"
+    )
+
+    with pytest.raises(IdempotencyKeyConflict):
+        await harness.orchestrator.start_generation(
+            GenerationRequest(preset_id="preset-1", prompt="a cat", idempotency_key="k1", backend="b1"), "u1"
+        )
+
+    assert [r["id"] for r in harness.rows()] == [first["generation_id"]]

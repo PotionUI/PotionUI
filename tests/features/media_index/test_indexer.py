@@ -908,3 +908,24 @@ class TestAudioPass(IndexerTestBase):
         row = self._queue_row("a1", PASS_CLIP_EMBED)
         assert row["status"] == "done"
         assert row["attempts"] == 0
+
+
+class TestVectorPass(IndexerTestBase):
+    def _assert_skips(self, pass_type):
+        self._make_file("v1", file_type="VECTOR", thumbnail="thumb.webp")
+        self.repo.enqueue_files(["v1"], pass_type)
+        manager = self._indexer()
+
+        result = manager.process_pending(pass_type, batch_size=10)
+
+        assert result == {"processed": 1, "failed": 0}
+        assert self.tagger.calls == []
+        row = self._queue_row("v1", pass_type)
+        assert row["status"] == "done"
+        assert row["attempts"] == 0
+
+    def test_vector_file_skips_immediately_for_tags(self):
+        self._assert_skips(PASS_TAGS)
+
+    def test_vector_file_skips_immediately_for_clip_embed(self):
+        self._assert_skips(PASS_CLIP_EMBED)

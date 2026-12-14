@@ -2,12 +2,12 @@
 	import { pushState } from '$app/navigation';
 	import { page } from '$app/state';
 	import ConfirmModal from '$lib/components/modals/ConfirmModal.svelte';
-	import LibraryItemModal from '$lib/components/library/LibraryItemModal.svelte';
 	import { closeLibraryResultModal, libraryModalRequest } from '$lib/library/landing';
 	import { libraryItemDisplayName } from '$lib/library/libraryItemMeta';
 	import type { LibraryItem } from '$lib/services/api/library';
 	import { libraryStore } from '$lib/stores/library';
 	import { toasts } from '$lib/stores/toast';
+	import { logger } from '$lib/utils/logger';
 	import { returnToDetails } from '$lib/tools/detailsReturn';
 
 	let request = $derived($libraryModalRequest);
@@ -16,6 +16,19 @@
 	let pushedFor = $state<string | null>(null);
 	let stateSeen = $state(false);
 	let itemToDelete = $state<LibraryItem | null>(null);
+	let ItemModal = $state<any>(null);
+
+	$effect(() => {
+		if (request && !ItemModal) {
+			import('$lib/components/library/LibraryItemModal.svelte')
+				.then((module) => (ItemModal = module.default))
+				.catch((error) => {
+					logger.error('Failed to load the library item:', error);
+					toasts.error('Could not open that item. Try again.');
+					dismiss();
+				});
+		}
+	});
 
 	$effect(() => {
 		if (!request || onLibraryPage) return;
@@ -58,13 +71,13 @@
 	}
 </script>
 
-{#if request && item && !onLibraryPage}
-	<LibraryItemModal
+{#if request && item && !onLibraryPage && ItemModal}
+	<ItemModal
 		{item}
 		generationLink={request.source}
 		onBackToGeneration={dismiss}
 		onClose={dismiss}
-		onDeleteRequest={(target) => (itemToDelete = target)}
+		onDeleteRequest={(target: LibraryItem) => (itemToDelete = target)}
 	/>
 {/if}
 

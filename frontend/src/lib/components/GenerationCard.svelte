@@ -12,6 +12,7 @@
 	import Tooltip from './Tooltip.svelte';
 	import { placeholderTint } from '$lib/utils/placeholderTint';
 	import { resolveMeshFormat } from '$lib/components/workbench/renderers/meshUrl';
+	import { api } from '$lib/services/api/index';
 	import StarRating from './StarRating.svelte';
 	import { Badge, CopyButton, IconButton } from '$lib/components/ui';
 	import { historyStore } from '$lib/stores/history';
@@ -25,6 +26,7 @@
 	import { isStackEntry, isLooseCell, stackBadge, stackInfo, cellChip, gridIdOf } from '$lib/generation/compare/view/historyGrid';
 	import { getIconPath } from '$lib/utils/IconLibrary';
 	import GenerationOriginChip from '$lib/components/GenerationOriginChip.svelte';
+	import NoteBadge from '$lib/components/notes/NoteBadge.svelte';
 	import { describeOrigin } from '$lib/generation/origin';
 	import EntryActions from '$lib/components/tools/EntryActions.svelte';
 	import ToolRunBand from '$lib/components/tools/ToolRunBand.svelte';
@@ -146,7 +148,13 @@
 		),
 		nsfwMode
 	);
-	$: mediaFiles = [...imageFiles, ...videoFiles, ...audioFiles, ...meshFiles];
+	$: vectorFiles = visibleMediaFiles(
+		(generation.files ?? []).filter(
+			(file) => file.is_final !== false && file.file_type?.toLowerCase() === 'vector'
+		),
+		nsfwMode
+	);
+	$: mediaFiles = [...imageFiles, ...videoFiles, ...audioFiles, ...meshFiles, ...vectorFiles];
 	$: liveSeen = liveTile && !liveTile.previewSuppressed ? liveTile : null;
 	$: liveShowsPicture = !!liveSeen && (!!liveSeen.clip || !!liveSeen.preview) && mediaFiles.length === 0;
 	$: liveProgress = liveTile?.progress ?? generation.progress;
@@ -177,6 +185,10 @@
 	$: isCurrentMediaVideo = currentMediaFile?.file_type?.toLowerCase() === 'video';
 	$: isCurrentMediaAudio = currentMediaFile?.file_type?.toLowerCase() === 'audio';
 	$: isCurrentMediaMesh = currentMediaFile?.file_type?.toLowerCase() === 'mesh';
+	$: isCurrentMediaVector = currentMediaFile?.file_type?.toLowerCase() === 'vector';
+	$: currentVectorUrl = isCurrentMediaVector
+		? api.getGenerationImageURL(generation.id, (currentMediaFile?.file_path ?? '').split('/').pop() ?? '')
+		: null;
 	$: currentMeshFormat = resolveMeshFormat(currentMediaFile).toUpperCase();
 	$: metaParts = [
 		currentMediaFile?.width && currentMediaFile?.height
@@ -223,6 +235,12 @@
 	$: barRunLabel = chromeBucket?.showBarDuration ? generationRunLabel(generation) : null;
 	$: durationReplacesResolution = !!(barRunLabel && chromeBucket?.durationReplacesResolution);
 	$: cardResolution = resolveCardResolution(currentMediaFile, generation.form_data);
+	$: noteBadgeBottom =
+		(mediaChipShown ? 1 : 0) + (tile && showOriginChip ? 1 : 0) >= 2
+			? 'bottom-[3.75rem]'
+			: mediaChipShown || (tile && showOriginChip)
+				? 'bottom-8'
+				: 'bottom-1.5';
 	$: fullResolutionTitle = cardResolution ? `${cardResolution.width}×${cardResolution.height}` : undefined;
 	$: barResolutionText =
 		chromeBucket && cardResolution
@@ -466,6 +484,16 @@
 							<span class="font-mono text-2xs uppercase tracking-[0.07em] text-fg-subtle">{currentMeshFormat}</span>
 						</div>
 					{/if}
+				{:else if isCurrentMediaVector && currentVectorUrl}
+					<img
+						src={currentVectorUrl}
+						alt={label ? `SVG output of ${label}` : 'SVG output'}
+						class="w-full h-full object-contain bg-surface-2"
+						loading="lazy"
+						decoding="async"
+						draggable="false"
+						data-testid="generation-card-vector"
+					/>
 				{:else if isCurrentMediaAudio}
 					<!-- No waveform in the grid tile - a compact affordance (icon + duration)
 					     rather than embedding the full AudioPlayer, mirroring the mesh marker. -->
@@ -572,7 +600,7 @@
 				</div>
 			{/if}
 
-			{#if currentMediaFile?.label && !isCurrentMediaVideo && !isCurrentMediaAudio && !isCurrentMediaMesh}
+			{#if currentMediaFile?.label && !isCurrentMediaVideo && !isCurrentMediaAudio && !isCurrentMediaMesh && !isCurrentMediaVector}
 				<div class="absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[60%] flex" data-output-label>
 					<Tooltip text={currentMediaFile.label} position="bottom" wrapperClass="inline-flex items-center max-w-full min-w-0">
 						<Badge size="lg" class="max-w-full font-mono uppercase tracking-[0.07em] bg-black/70 text-white border-white/20">
@@ -605,6 +633,14 @@
 				<div class="absolute left-1.5 z-30 flex max-w-[calc(100%-12px)] {mediaChipShown ? 'bottom-8' : 'bottom-1.5'}" data-editor-origin-host>
 					<GenerationOriginChip {generation} iconOnly={tile.width < 200} />
 				</div>
+			{/if}
+
+			{#if (generation.notes_open ?? 0) > 0 || generation.has_unread_reply}
+				<NoteBadge
+					class="absolute left-1.5 z-30 {noteBadgeBottom}"
+					open={generation.notes_open ?? 0}
+					reply={!!generation.has_unread_reply}
+				/>
 			{/if}
 
 			<!-- Justified tile: duration/fps/size, bottom-right, on hover only (resolution

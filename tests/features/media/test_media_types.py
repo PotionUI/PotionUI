@@ -72,7 +72,7 @@ class TestMediaTypeResolver:
         assert resolver.is_image('.gif') is True
         assert resolver.is_image('.webp') is True
         assert resolver.is_image('.bmp') is True
-        assert resolver.is_image('.svg') is True
+        assert resolver.is_image('.svg') is False
 
     def test_is_image_false(self, resolver):
         """Test is_image returns False for non-image extensions."""

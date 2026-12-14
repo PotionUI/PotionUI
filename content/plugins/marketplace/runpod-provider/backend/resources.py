@@ -113,6 +113,16 @@ class RunPodResourceManager:
             )
             return [ResourceRecord.from_row(row) for row in cursor.fetchall()]
 
+    def list_by_type(self, resource_type: str) -> List[ResourceRecord]:
+        self._ensure_table()
+        from src.plugin_api import db
+        with db.get_cursor() as cursor:
+            cursor.execute(
+                f"SELECT * FROM {TABLE_NAME} WHERE resource_type = ? ORDER BY profile_name",
+                (resource_type,),
+            )
+            return [ResourceRecord.from_row(row) for row in cursor.fetchall()]
+
     def delete(self, profile_name: str, resource_type: str) -> bool:
         self._ensure_table()
         from src.plugin_api import db

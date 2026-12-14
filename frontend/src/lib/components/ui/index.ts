@@ -21,3 +21,4 @@ export { default as AdminOnlyMark } from './AdminOnlyMark.svelte';
 export { default as ModelPickTrigger } from './ModelPickTrigger.svelte';
 export { default as Menu } from './Menu.svelte';
 export { default as ChoiceCard } from './ChoiceCard.svelte';
+export { default as RichSelect } from './RichSelect.svelte';

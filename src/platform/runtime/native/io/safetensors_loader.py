@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import struct
+import time
 from pathlib import Path
 
 import torch
@@ -19,6 +20,7 @@ from safetensors.torch import load_file
 from src.platform.runtime.model_headers.signatures import detect_denoiser_prefix
 
 from ..errors import NativeEngineUnsupportedError
+from . import weight_reader
 from .quant_formats import extract_convrot_config, parse_comfy_quant
 
 logger = logging.getLogger(__name__)
@@ -78,6 +80,36 @@ def _read_metadata(path: Path) -> dict[str, str]:
     return {str(k): str(v) for k, v in meta.items()}
 
 
+def _metadata_of(header: dict) -> dict[str, str]:
+    return {str(k): str(v) for k, v in header.get("__metadata__", {}).items()}
+
+
+def _load_selected(
+    path: Path,
+    header: dict,
+    data_start: int,
+    keys: list[str],
+    device: str,
+    *,
+    whole_file: bool,
+) -> dict[str, torch.Tensor]:
+    nbytes = weight_reader.tensor_bytes(header, keys)
+    plan = weight_reader.plan_read(path, nbytes)
+    started = time.perf_counter()
+    if plan.mode == weight_reader.MODE_EAGER:
+        tensors = weight_reader.read_tensors(path, header, data_start, keys, threads=plan.threads)
+        if device != "cpu":
+            tensors = {k: v.to(device) for k, v in tensors.items()}
+        state_dict = {k: tensors[k] for k in keys}
+    elif whole_file:
+        state_dict = load_file(str(path), device=device)
+    else:
+        with safe_open(str(path), framework="pt", device=device) as f:
+            state_dict = {k: f.get_tensor(k) for k in keys}
+    weight_reader.log_read(path, nbytes, plan, time.perf_counter() - started)
+    return state_dict
+
+
 def load_torch_file(
     path: str | Path,
     *,
@@ -95,9 +127,10 @@ def load_torch_file(
 
     device_str = str(device)
     logger.debug("loading safetensors %s onto %s", path.name, device_str)
-    state_dict = expand_int4_layers(load_file(str(path), device=device_str))
-    metadata = _read_metadata(path)
-    return state_dict, metadata
+    header, data_start = weight_reader.read_header(path)
+    keys = [k for k in header if k != "__metadata__"]
+    state_dict = _load_selected(path, header, data_start, keys, device_str, whole_file=True)
+    return expand_int4_layers(state_dict), _metadata_of(header)
 
 
 def load_torch_file_prefixed(
@@ -127,13 +160,12 @@ def load_torch_file_prefixed(
 
     device_str = str(device)
     logger.debug("loading safetensors %s (prefix=%r) onto %s", path.name, prefix, device_str)
-    with safe_open(str(path), framework="pt", device=device_str) as f:
-        keys = list(f.keys())
-        matched = [k for k in keys if k.startswith(prefix)]
-        wanted = matched if matched else keys
-        state_dict = expand_int4_layers({k: f.get_tensor(k) for k in wanted})
-    metadata = _read_metadata(path)
-    return state_dict, metadata
+    header, data_start = weight_reader.read_header(path)
+    keys = [k for k in header if k != "__metadata__"]
+    matched = [k for k in keys if k.startswith(prefix)]
+    wanted = matched if matched else keys
+    state_dict = _load_selected(path, header, data_start, wanted, device_str, whole_file=False)
+    return expand_int4_layers(state_dict), _metadata_of(header)
 
 
 def load_torch_file_stripped(
@@ -142,8 +174,10 @@ def load_torch_file_stripped(
     device: str | torch.device = "cpu",
 ) -> tuple[dict[str, torch.Tensor], dict[str, str]]:
     path = _require_safetensors(path)
-    with safe_open(str(path), framework="pt", device=str(device)) as f:
-        keys = list(f.keys())
-        prefix = detect_denoiser_prefix(keys) or ""
-        state_dict = expand_int4_layers({k[len(prefix):]: f.get_tensor(k) for k in keys if k.startswith(prefix)})
-    return state_dict, _read_metadata(path)
+    header, data_start = weight_reader.read_header(path)
+    keys = [k for k in header if k != "__metadata__"]
+    prefix = detect_denoiser_prefix(keys) or ""
+    wanted = [k for k in keys if k.startswith(prefix)]
+    loaded = _load_selected(path, header, data_start, wanted, str(device), whole_file=False)
+    state_dict = {k[len(prefix):]: loaded[k] for k in wanted}
+    return expand_int4_layers(state_dict), _metadata_of(header)

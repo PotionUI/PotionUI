@@ -40,25 +40,16 @@ models from RAM, so the next generation on the old preset reloads from disk).
 
 ## How to enable it
 
-There is no preset key or environment variable for this, and no dedicated admin UI control — the
-Settings tab (`frontend/src/routes/admin/components/SystemSettingsTab.svelte`) only surfaces a
-hand-picked allowlist of settings, which does not include `model_cache_scope`. The code does read a
-`model_cache_scope` setting (`"preset"`, the default eviction-on-switch behavior described above,
-versus `"global"`, which keeps every preset's models cached until plain RAM pressure forces
-eviction) through the standard settings-by-key API, and the row IS seeded — the
-baseline schema inserts it (default `"preset"`). That makes it reachable through the generic `PUT /api/settings/model_cache_scope` endpoint
-(`{"value": "global"}`), which any admin account can call directly even without a UI control for it —
-it's a `SYSTEM`-typed setting, so `src/features/settings/routes.py`'s admin check is the only gate.
-Treat this as a setting with no dedicated admin control today, changeable only by calling the
-settings API directly as an admin.
+Set **Model RAM cache** to *Keep all presets* in Admin → Backends → the backend → Optimizations
+(`native_model_cache_scope`, `preset` by default). It is a per-backend setting, so a remote GPU
+backend can keep every preset's models in RAM while the local one does not. The older
+`model_cache_scope` system setting (`PUT /api/settings/model_cache_scope`, `{"value": "global"}`) still
+works and applies to the local backend; either one set to `global` keeps every preset cached.
 
 ## Tradeoffs and limitations
 
 - Switching presets mid-session costs a reload the next time you switch back, since the previous
   preset's models are evicted from RAM (not just VRAM) on the switch.
-- The `model_cache_scope: "global"` alternative exists in the code and its settings row is seeded,
-  but there is no admin UI control for it — opting into keeping multiple presets' models cached
-  simultaneously means calling `PUT /api/settings/model_cache_scope` directly as an admin.
 - Eviction under RAM pressure is LRU-based and can still evict a model you're about to reuse if
   enough other large loads intervene first.
 - This is host-RAM caching only; it says nothing about whether a model is resident on the GPU at

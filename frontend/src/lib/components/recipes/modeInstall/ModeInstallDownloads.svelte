@@ -32,7 +32,7 @@
 	});
 </script>
 
-<div class="rounded-lg border border-line bg-surface-1 p-5" data-mode-downloads>
+<div class="mode-downloads rounded-lg border border-line bg-surface-1 p-5" data-mode-downloads>
 	<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
 		<div class="font-mono tabular-nums">
 			<span class="text-xl text-fg">{sizeLabel(totals.done)}</span>
@@ -55,21 +55,21 @@
 
 	<ul class="mt-3 divide-y divide-line">
 		{#each progress.files as file (file.slot_id)}
-			<li class="grid grid-cols-[minmax(0,1fr)_minmax(0,160px)_56px] items-center gap-4 py-2.5 max-sm:grid-cols-[minmax(0,1fr)_56px]" data-download-file={file.slot_id}>
+			<li class="download-file items-center gap-x-4 gap-y-1.5 py-2.5" data-download-file={file.slot_id}>
 				<div class="min-w-0">
 					<div class="truncate text-base text-fg">{file.display_name}</div>
 					{#if file.size_bytes != null}
 						<div class="font-mono text-sm tabular-nums text-fg-muted">{sizeLabel(file.size_bytes)}</div>
 					{/if}
 				</div>
-				<div class="h-1 overflow-hidden rounded-sm bg-surface-3 max-sm:hidden">
+				<div class="download-file-bar h-1 overflow-hidden rounded-sm bg-surface-3">
 					<div
 						class="h-full bg-signal-solid transition-all duration-300"
 						style="width: {file.status === 'completed' ? 100 : fileProgressPercent(file)}%"
 					></div>
 				</div>
 				<span
-					class="text-right font-mono text-sm tabular-nums {file.status === 'completed'
+					class="download-file-label whitespace-nowrap text-right font-mono text-sm tabular-nums {file.status === 'completed'
 						? 'text-success'
 						: file.status === 'failed'
 							? 'text-danger'
@@ -81,13 +81,57 @@
 		{/each}
 	</ul>
 
-	<div class="mt-2 flex items-center justify-between gap-4 border-t border-line pt-4 max-sm:flex-col max-sm:items-start">
+	<div class="download-footer mt-2 border-t border-line pt-4">
 		<p class="text-sm text-fg-muted">
 			Two files at a time. If you cancel, finished files stay and the rest resume next time.
 		</p>
-		<Button variant="secondary" size="sm" loading={cancelBusy} onclick={onCancel}>Cancel download</Button>
+		<div class="download-cancel">
+			<Button variant="secondary" size="sm" loading={cancelBusy} onclick={onCancel}>Cancel download</Button>
+		</div>
 	</div>
 	{#if cancelError}
 		<p class="mt-2 text-sm text-danger">{cancelError}</p>
 	{/if}
 </div>
+
+<style>
+	.mode-downloads {
+		container-type: inline-size;
+	}
+
+	.download-file {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 160px) 56px;
+	}
+
+	.download-footer {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.75rem;
+	}
+
+	@container (min-width: 28rem) {
+		.download-footer {
+			flex-direction: row;
+			align-items: center;
+			justify-content: space-between;
+			gap: 1rem;
+		}
+
+		.download-cancel {
+			flex-shrink: 0;
+		}
+	}
+
+	@container (max-width: 27.99rem) {
+		.download-file {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+
+		.download-file-bar {
+			grid-column: 1 / -1;
+			grid-row: 2;
+		}
+	}
+</style>

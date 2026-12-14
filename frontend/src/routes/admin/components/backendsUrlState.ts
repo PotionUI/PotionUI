@@ -1,4 +1,5 @@
 import { CATALOG_FILTER_PARAMS } from './cloudCatalog';
+import type { BackendLibrarySection } from './backends/backendsLibrarySections';
 
 const BACKEND_PARAM = 'backend';
 const VIEW_PARAM = 'view';
@@ -46,4 +47,36 @@ export function writeBackendsUrlState(url: URL, state: BackendsUrlState): URL {
 
 export function readAddBackendDriver(searchParams: URLSearchParams): string | null {
 	return searchParams.get(ADD_PARAM) || null;
+}
+
+const SECTION_PARAM = 'section';
+
+export function readBackendsSection(searchParams: URLSearchParams): BackendLibrarySection {
+	return searchParams.get(SECTION_PARAM) === 'packages' ? 'packages' : 'all';
+}
+
+export function writeBackendsSection(url: URL, section: BackendLibrarySection): URL {
+	const next = new URL(url);
+	if (section === 'all') next.searchParams.delete(SECTION_PARAM);
+	else next.searchParams.set(SECTION_PARAM, section);
+	next.searchParams.delete(PACKAGE_PARAM);
+	return next;
+}
+
+const PACKAGE_PARAM = 'package';
+export const NEW_PACKAGE_ID = 'new';
+
+export function readPackageParam(searchParams: URLSearchParams): string | null {
+	return searchParams.get(PACKAGE_PARAM) || null;
+}
+
+export function writePackageParam(url: URL, packageId: string | null): URL {
+	const next = new URL(url);
+	if (packageId) next.searchParams.set(PACKAGE_PARAM, packageId);
+	else next.searchParams.delete(PACKAGE_PARAM);
+	return next;
+}
+
+export function packagesSectionHref(pathname: string): string {
+	return `${pathname}?${new URLSearchParams({ tab: 'backends', [SECTION_PARAM]: 'packages' }).toString()}`;
 }

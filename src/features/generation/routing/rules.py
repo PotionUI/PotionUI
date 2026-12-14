@@ -1,10 +1,12 @@
 """Built-in routing rules, applied in this fixed order (`registry.BUILTIN_RULES`):
 
 1. `EnabledForEngine` - seeds the candidate list.
-2. `ModelAvailability` - drops a backend that doesn't hold every selected model.
-3. `RequirementsEligibility` - drops a backend with a cached hard-missing requirement.
-4. `HealthEligibility` - drops a backend whose last health probe failed, unless every survivor is down.
-5. `Preference` - annotates (never drops) which survivor is preferred.
+2. `PinnedBackend` - when the request names one backend, drops every other candidate.
+3. `PresetDriver` - drops a backend whose driver the preset doesn't accept.
+4. `ModelAvailability` - drops a backend that doesn't hold every selected model.
+5. `RequirementsEligibility` - drops a backend with a cached hard-missing requirement.
+6. `HealthEligibility` - drops a backend whose last health probe failed, unless every survivor is down.
+7. `Preference` - annotates (never drops) which survivor is preferred.
 
 See docs/generation-routing.md for the full picture (a flowchart of this
 chain, a decision table per rule, and worked examples) - the docstring on
@@ -14,7 +16,12 @@ each rule below is the terse version.
 import logging
 from typing import List, Set
 
-from src.features.generation.routing.contracts import Candidate, RoutingContext, RoutingRequest
+from src.features.generation.routing.contracts import (
+    Candidate,
+    PinnedBackendUnavailableError,
+    RoutingContext,
+    RoutingRequest,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +44,26 @@ class EnabledForEngine:
     ) -> List[Candidate]:
         backends = ctx.backend_registry.get_backends_for_engine(request.engine)
         return [Candidate(backend=b) for b in backends]
+
+
+class PinnedBackend:
+    name = "pinned_backend"
+
+    async def apply(
+        self, candidates: List[Candidate], request: RoutingRequest, ctx: RoutingContext
+    ) -> List[Candidate]:
+        pinned = request.pinned_backend_id
+        if not pinned:
+            return candidates
+        chosen = next((c for c in candidates if c.backend_id == pinned), None)
+        if chosen is None:
+            raise PinnedBackendUnavailableError(pinned)
+        for c in candidates:
+            if c is chosen or c.dropped:
+                continue
+            c.drop(f"the request is pinned to '{chosen.name}'")
+        chosen.annotate("pinned by the request")
+        return candidates
 
 
 class PresetDriver:
@@ -70,7 +97,11 @@ class ModelAvailability:
     async def apply(
         self, candidates: List[Candidate], request: RoutingRequest, ctx: RoutingContext
     ) -> List[Candidate]:
-        from src.features.models.availability import has_authoritative_listing, require_candidate_backends
+        from src.features.models.availability import (
+            NoBackendHoldsAllModelsError,
+            has_authoritative_listing,
+            require_candidate_backends,
+        )
         from src.features.models.availability_repository import model_availability_repo
         from src.features.models.form_refs import collect_model_ids
 
@@ -96,9 +127,30 @@ class ModelAvailability:
         # user-facing explanation of which model blocks and where it lives -
         # it propagates through `route()` unchanged rather than being
         # flattened into a generic drop reason.
-        allowed = set(require_candidate_backends(request.engine, model_ids, ctx.backend_registry))
+        no_holder = None
+        try:
+            allowed = set(require_candidate_backends(request.engine, model_ids, ctx.backend_registry))
+        except NoBackendHoldsAllModelsError as exc:
+            allowed = set()
+            no_holder = exc
+
+        fetchers = set()
         for c in live:
-            if c.backend_id not in allowed:
+            if c.backend_id in allowed:
+                continue
+            if c.backend.can_obtain_models(model_ids) is True:
+                fetchers.add(c.backend_id)
+
+        if no_holder is not None and not fetchers:
+            raise no_holder
+
+        for c in live:
+            if c.backend_id in allowed:
+                continue
+            if c.backend_id in fetchers:
+                c.needs_models = True
+                c.annotate("fetches the selected models first")
+            else:
                 c.drop("does not hold every selected model")
         return candidates
 

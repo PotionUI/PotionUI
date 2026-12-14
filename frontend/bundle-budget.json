@@ -1,0 +1,14 @@
+{
+	"js_raw": 607232,
+	"css_raw": 236544,
+	"routes": {
+		"/generate": {
+			"js_raw": 2406400,
+			"css_raw": 47104
+		}
+	},
+	"target": {
+		"js_raw": 819200,
+		"css_raw": 153600
+	}
+}

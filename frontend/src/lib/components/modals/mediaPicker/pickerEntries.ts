@@ -17,7 +17,7 @@ import {
 import { filterFilesByMediaType } from '../generationHistoryMediaFilter';
 import { kitItemKey } from './pickerSelection';
 
-export type EntryKind = PickerMediaType | 'text';
+export type EntryKind = PickerMediaType | 'text' | 'vector';
 
 export interface PickerEntry {
 	key: string;
@@ -53,6 +53,7 @@ function kindOf(raw: string | null | undefined): EntryKind {
 	if (type.startsWith('video')) return 'video';
 	if (type.startsWith('audio')) return 'audio';
 	if (type.startsWith('mesh')) return 'mesh';
+	if (type.startsWith('vector')) return 'vector';
 	if (type.startsWith('text')) return 'text';
 	return 'image';
 }

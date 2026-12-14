@@ -51,6 +51,8 @@
 	export let canBatch: boolean;
 	export let negativePromptSupported: boolean;
 	export let negativeInert: boolean;
+	export let promptWeightsSupported = true;
+	export let promptWeightsPictures = false;
 	export let promptlessActive: boolean;
 	export let dynamicFormRefs: Record<string, DynamicForm>;
 	export let onFormDataChange: (data: Record<string, unknown>) => void;
@@ -82,6 +84,7 @@
 		description: modeDescription(m),
 		icon: m.icon,
 		requirementsMissing: m.requirements_missing,
+		unvalidated: m.unvalidated,
 		install: m.install
 	}));
 	$: presetName = presets.find((p: any) => p.id === tab.selectedPreset)?.name;
@@ -154,6 +157,8 @@
 		{canBatch}
 		{negativePromptSupported}
 		{negativeInert}
+		{promptWeightsSupported}
+		{promptWeightsPictures}
 		onClose={closeSheet}
 	/>
 {:else if openSheet === 'settings'}

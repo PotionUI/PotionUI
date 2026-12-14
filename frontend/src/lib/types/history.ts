@@ -146,6 +146,7 @@ export interface GenerationHistoryItem {
 	segments?: GenerationSegment[];
 	/** Id of the backend instance that actually executed this generation. */
 	backend_id?: string | null;
+	pinned_backend_id?: string | null;
 	/** Same value as `form_data.seed`, surfaced top-level for a stable contract.
 	 *  `-1` is honest and means the generation asked to randomize — the seed
 	 *  actually rolled for a `-1` submission is never persisted, so `-1`
@@ -161,6 +162,9 @@ export interface GenerationHistoryItem {
 	grid_cols?: number | null;
 	axis_values?: Record<string, string> | null;
 	origin?: GenerationOrigin | null;
+	notes_open?: number;
+	notes_total?: number;
+	has_unread_reply?: boolean;
 }
 
 export interface HistoryGridAxis {
@@ -211,7 +215,7 @@ export interface Collection {
 
 export type DatePreset = 'all' | 'today' | 'yesterday' | 'last_week' | 'last_month';
 
-export type MediaType = 'all' | 'image' | 'video' | 'audio' | 'mesh';
+export type MediaType = 'all' | 'image' | 'video' | 'audio' | 'mesh' | 'vector';
 
 export type SortBy = 'created_at' | 'completed_at' | 'rating' | 'file_size';
 
@@ -243,6 +247,7 @@ export interface GenerationHistoryFilters {
 	/** Auto-tagger system-tag facet (exact tag name). */
 	systemTag?: string;
 	origin?: HistoryOriginFilter;
+	hasOpenNotes?: boolean;
 	sortBy?: SortBy;
 	sortDir?: SortDir;
 }
@@ -251,6 +256,7 @@ export interface HistoryFacets {
 	modes: Array<{ value: string; count: number }>;
 	presets: Array<{ id: string; name: string; count: number }>;
 	models: Array<{ name: string; label?: string; count: number }>;
+	notes?: { open_generations: number };
 }
 
 export interface HistoryPageState {

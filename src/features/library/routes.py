@@ -64,6 +64,7 @@ class LibraryController(BaseController):
         favorites_only: bool = False,
         sort_by: str = "added",
         sort_dir: Optional[str] = None,
+        has_open_notes: bool = False,
     ) -> APIResponse:
         """List the current user's library, newest first unless sorted."""
         parsed_tag_ids = [t.strip() for t in tag_ids.split(',')] if tag_ids else None
@@ -82,6 +83,7 @@ class LibraryController(BaseController):
             favorites_only=favorites_only,
             sort_by=sort_by,
             sort_dir=sort_dir,
+            has_open_notes=has_open_notes,
         )
         return self.success_response(data=result.model_dump())
 
@@ -223,6 +225,7 @@ def build_router(container: "AppContainer") -> APIRouter:
         favorites_only: bool = Query(False, description="Only favorite items"),
         sort_by: Optional[LibrarySortBy] = Query(None, description="'added' (default) | 'name' | 'size'"),
         sort_dir: Optional[SortDirection] = Query(None, description="'asc' | 'desc'; default is desc for added and size, asc for name"),
+        has_open_notes: bool = Query(False, description="Only items with an open note, counting their source output's thread"),
         limit: int = 50,
         offset: int = 0,
         current_user=Depends(get_current_active_user)
@@ -232,6 +235,7 @@ def build_router(container: "AppContainer") -> APIRouter:
             current_user, media_type, tag_ids, collection_id, search, limit, offset,
             include_descendants, unsorted, favorites_only,
             sort_by.value if sort_by else "added", sort_dir.value if sort_dir else None,
+            has_open_notes,
         )
 
     @router.get("/facets", response_model=APIResponse, summary="Library Facets")

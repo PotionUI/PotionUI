@@ -48,7 +48,7 @@ The tools are grouped by what they work on:
 
 | Group | What it covers |
 | --- | --- |
-| Generation | Search your gallery, list Library items, start a generation (also from a saved session), follow it with `get_generation_status`, `wait_for_generation` and `get_generation_results`, `cancel_generation`, send a file with `upload_media`, list your sessions, delete a generation or Library item, organize the gallery, run a media tool. |
+| Generation | Search your gallery, list Library items, start a generation (also from a saved session), list the backends you may pin it to with `list_backends`, follow it with `get_generation_status`, `wait_for_generation` and `get_generation_results`, `cancel_generation`, send a file with `upload_media`, list your sessions, delete a generation or Library item, organize the gallery, run a media tool. |
 | Models & presets | List and search models, describe a model or a preset, list presets. Administrators only: search the model marketplaces, queue a model download and follow it. |
 | Saved prompts | List, read, add, edit and delete saved prompts. |
 | Prompt writing | Improve a prompt and find example prompts in your prompt library. |
@@ -59,9 +59,14 @@ The tools are grouped by what they work on:
 | Elixirs | List, describe and brew your elixirs, and follow a brew. |
 | Automation | List, trigger and follow automations (administrators only). |
 | Notifications | Read your notifications and mark them read. |
+| Notes | List and read your review notes, reply to them, resolve them, and flag findings with `add_note`. `get_generation_results` lists each output's notes. See Review notes. |
 | Sharing | Browse the Inspirations feed and publish a generation to it. |
 
 Ten tools of the in-app assistant cannot run over MCP, because they need the live Generate form that only the web app has (for example reading the open form or the Video Director document). They are listed in the settings, marked as unavailable, and a client does not see them. The complete, current list with each tool's description and arguments is in the app under Administration, Documentation, MCP Tools.
+
+## Choosing a backend
+
+`start_generation` takes an optional `backend` (a backend name or id). Without it the server picks one. With it the generation runs only there: it waits when the backend is down and is refused with a tool error when the backend is unknown, ambiguous, disabled or cannot run it. `list_backends` returns `{"can_choose_backend": true, "backends": [{"name", "id", "engine"}]}`, never an address; when an administrator has not allowed regular users to choose, it returns `can_choose_backend: false` and an empty list, and a `backend` argument is refused. The token acts as its user, so it has the user's permission: administrators always, others only when `generation.backend_pin_users` is on (see the Backends page).
 
 ## Attaching a LoRA
 
@@ -101,3 +106,14 @@ A generation started this way is marked in the app: its `origin` is `{"kind": "m
 The two delete tools, `delete_generation` and `delete_library_item`, are destructive. No policy turns them on by itself, not even "all tools on": the administrator switches each one on in the administrator list, then you switch it on in your default. A key can still turn it off. Tools for automation and model downloads need an administrator's key that holds the `admin` permission.
 
 These settings live in the browser session only: the routes that change them refuse API keys, so a connected assistant cannot give itself more tools.
+
+## Hearing when a generation finishes
+
+A script or an agent session does not have to poll for results. `GET /api/generations/finished` is a feed of your own finished generations (completed, failed or cancelled), and an API key with the `read` permission can use it.
+
+Call it without `after` to get a cursor for "now". Call it again with `after=<cursor>` to get what finished since, oldest first, and add `wait=<seconds>` (up to 300) to hold the request open until something finishes. Each answer is `{"items": [...], "cursor": "..."}`; send that cursor next time, so a generation that finishes between two calls is still reported. `limit` is 20 by default and 100 at most. A malformed cursor answers 400 `invalid_cursor`, and more than four open waits for one account answer 429 `too_many_waits`.
+
+An item has `generation_id`, `status`, `completed_at`, `preset_id`, `preset_name`, `mode`, `outputs` (the number of final files) and `error` (the plain message of a failed run, else `null`). The prompt is never included.
+
+Two small programs built on the feed live in `scripts/agent/`: `potionui_wait.py` prints a line and exits when a generation finishes, which wakes a Claude Code session that started it in the background, and `potionui_channel.py` pushes each finished generation into a running Claude Code session. Its README has the setup. The push program sends `push=true`, which is refused with 403 `push_disabled` until the account has turned on Push to agent sessions and the administrator allows it.
+

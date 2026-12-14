@@ -12,6 +12,7 @@ from src.features.generation.handlers import (
     AudioGenerationOutputHandler,
     MeshGenerationOutputHandler,
     CostGenerationOutputHandler, ModelFileGenerationOutputHandler,
+    VectorGenerationOutputHandler,
 )
 from src.features.generation.output_types import output_type_registry
 from src.pipelines.outputs import (
@@ -894,6 +895,7 @@ class TestDefaultOutputTypeRegistry:
             ParamGenerationOutputHandler,
             ModelFileGenerationOutputHandler,
             CostGenerationOutputHandler,
+            VectorGenerationOutputHandler,
         }
 
         registered_handlers = {

@@ -552,6 +552,9 @@ def _make_encoder(te_type: str, variant: str, module: Any, device: str | torch.d
                   te_variant: str | None = None, config: dict | None = None) -> NativeTextEncoder:
     if te_variant == "flux3" and te_type in ("qwen3", "qwen3vl"):
         return Flux3TextEncoder(module, Flux3Tokenizer(), device=device)
+    if te_variant == "ideogram4" and te_type in ("qwen3", "qwen3vl"):
+        from .ideogram4 import Ideogram4TextEncoder, Ideogram4Tokenizer
+        return Ideogram4TextEncoder(module, Ideogram4Tokenizer(), variant=variant, device=device)
     if te_type == "qwen3":
         if variant == "qwen3_06b":
             # Anima's TE: same Qwen3 arch, but last-hidden extraction + a T5

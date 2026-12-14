@@ -1,11 +1,11 @@
 """Admin operations for pushing the host's model files onto a `native.remote`
 worker's depot - Admin -> Backends -> <name> -> Models.
 
-Model sync is admin configuration, never a silent side effect of a user's
-generation: `RemoteNativeBackend._dispatch` only ever *checks* worker
-inventory (`model_bundle_staging.find_unstaged_entries`) and fails fast when
-something is missing; pushing bytes onto a worker's depot happens only
-through the operations here, admin-triggered.
+Model sync is admin-triggered through the operations here. A generation only
+*checks* worker inventory (`model_bundle_staging.find_unstaged_entries`); when
+something is missing it fails fast, unless the `remote.auto_fetch_models`
+setting is on, in which case `RemoteModelStager` gets the models onto the
+worker first.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from src.features.remote_execution.model_bundle_builder import (
     build_bundle_manifest,
     resolve_bundle_entry,
 )
+from src.features.remote_execution.transfers import RemotePushTracker
 from src.features.remote_execution.transport import WorkerTransport
 from src.platform.filesystem.model_types import type_to_directory
 from src.platform.worker_protocol import ModelBundleEntryV1
@@ -64,6 +65,7 @@ def transport_for(
         connect_timeout=config.connect_timeout_seconds,
         request_timeout=config.request_timeout_seconds,
         transport=transport_override,
+        tls_certificate=config.tls_certificate,
     )
 
 
@@ -122,6 +124,7 @@ async def push_models(
     model_ids: List[str], *,
     model_repository: ModelRepository, transport: WorkerTransport, model_locator: ModelLocator,
     digests: Optional[Any] = None,
+    push_tracker: Optional[RemotePushTracker] = None, backend_id: Optional[str] = None,
 ) -> List[dict]:
     """Ensure a digest for each requested model (hashing on demand) and push
     it onto the worker's depot as a fire-and-forget upload - the worker's own
@@ -154,7 +157,11 @@ async def push_models(
 
     before_ids: Set[str] = {t["id"] for t in await transport.list_transfers()}
     for _, entry, source_path in to_upload:
-        asyncio.create_task(transport.upload_model(manifest.bundle_id, entry, source_path))
+        upload = transport.upload_model(manifest.bundle_id, entry, source_path)
+        if push_tracker is not None and backend_id is not None:
+            push_tracker.track(backend_id, upload)
+        else:
+            asyncio.create_task(upload)
 
     for model_id, entry, _source_path in to_upload:
         transfer_id = await _await_transfer_registration(transport, entry.relative_path, before_ids)

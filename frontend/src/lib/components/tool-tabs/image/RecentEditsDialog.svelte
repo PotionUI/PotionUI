@@ -140,7 +140,7 @@
 	}
 </script>
 
-<BaseModal isOpen={true} title="Recent edits" {subtitle} sizeClass="md:w-[min(1100px,92vw)] md:h-[85vh]" on:close={onclose}>
+<BaseModal isOpen={true} title="Recent edits" {subtitle} sizeClass="md:w-[min(1100px,92vw)] 2xl:w-[min(1500px,92vw)] md:h-[85vh]" on:close={onclose}>
 	<div class="flex min-h-full flex-col gap-4 p-5 max-md:p-3" data-recent-edits data-state={$recent.status}>
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
 			<p class="flex min-w-0 flex-1 items-start gap-2 text-sm text-fg-subtle" data-edits-note>

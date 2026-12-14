@@ -26,7 +26,6 @@ requires:
 # Preset-wide constants. Reference them in pipeline.yml as {{ preset.vars.<name> }}.
 vars:
   default_steps: 30
-  default_guidance: 3.5
   default_sampler: "euler"
 
 # Admin-set values (Admin -> Presets -> Configuration). Model pickers reference
@@ -48,6 +47,18 @@ configuration:
     type: "model_tags"
     label: "LoRA tags"
     description: "Only LoRAs with any of these tags appear in the LoRA picker."
+  upscaler_tags:
+    type: "model_tags"
+    label: "Upscaler tags"
+    description: "Only models with any of these tags appear in the Upscaler picker."
+  mediapipe_tags:
+    type: "model_tags"
+    label: "Mediapipe tags"
+    description: "Only models with any of these tags appear in the Mediapipe picker."
+  mediapipe_hand_tags:
+    type: "model_tags"
+    label: "Mediapipe hand tags"
+    description: "Only models with any of these tags appear in the Hand Detection Model picker."
 
 llm:
   guide: |
@@ -58,6 +69,10 @@ llm:
     exact words in quotes. Describe what you WANT - Flux runs guidance-distilled with no
     negative prompt, so express constraints positively ("empty street" not "no people").
     More concrete detail yields better results; think of briefing a photographer.
+    Edit mode takes 1-4 reference images: the first sets the output's size and is the
+    image being edited; describe the change you want (e.g. "put a red bandana around
+    the dog's neck"), and refer to the other images by position ("the dog from the
+    second image").
 
 formulas:
   groups:
@@ -65,6 +80,7 @@ formulas:
     size:   { label: "Size" }
     loras:  { label: "LoRAs" }
     cache:  { label: "Step cache" }
+    enhance: { label: "Upscale and refine" }
     models: { label: "Models", preselect: false }
 
 negative_prompt:
@@ -73,3 +89,13 @@ negative_prompt:
 modes:
   - txt2img
   - img2img
+  - edit
+  - inpaint
+  - upscale
+  - refine_faces
+
+modes_unvalidated:
+  - edit
+  - inpaint
+  - upscale
+  - refine_faces

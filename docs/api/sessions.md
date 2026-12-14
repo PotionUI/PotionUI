@@ -237,7 +237,7 @@ Invoke-RestMethod -Method Post -Uri "$base/api/sessions/SESSION_ID/generate" -He
 | `count` | Sets the form's `quantity` field. A form whose count field has another name (see `shortcuts` in the template) refuses it with `count_not_supported`; set that field through `form` instead. |
 | `form` | Any field of the session's form, by name, applied after `seed` and `count` and checked like `/start` checks a form. |
 
-Other keys of the body: `mode`, `if_settings_hash` (see below), `idempotency_key`, `tag_ids`, `collection_ids` and `dry_run`. You cannot override the preset, the form variant, the layout or a Director document.
+`overrides.backend` pins the generation to one backend, with the rules of `backend` on `/api/generations/start`. Other keys of the body: `mode`, `if_settings_hash` (see below), `idempotency_key`, `tag_ids`, `collection_ids` and `dry_run`. You cannot override the preset, the form variant, the layout or a Director document.
 
 The answer is the answer of `/api/generations/start` plus what was resolved:
 
@@ -299,4 +299,4 @@ Errors that `/api/generations/start` can give, such as `model_not_found`, `idemp
 
 ## From an MCP assistant
 
-The same session can be used from MCP. The `list_sessions` tool lists your sessions, or describes one when you give its `session_id`. The `start_generation` tool takes `session_id` instead of `preset_id`, together with `prompt`, `seed`, `count`, `variables` and `form_overrides` (the `form` override); the two ids cannot be combined. Giving both ids is refused with `conflicting_arguments`. `start_generation` spends, so it stays off until you allow it in your MCP tool settings. A refusal comes back as a tool error with the same text as the `message` above.
+The same session can be used from MCP. The `list_sessions` tool lists your sessions, or describes one when you give its `session_id`. The `start_generation` tool takes `session_id` instead of `preset_id`, together with `prompt`, `seed`, `count`, `variables`, `backend` and `form_overrides` (the `form` override); the two ids cannot be combined. Giving both ids is refused with `conflicting_arguments`. `start_generation` spends, so it stays off until you allow it in your MCP tool settings. A refusal comes back as a tool error with the same text as the `message` above.

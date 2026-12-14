@@ -47,7 +47,8 @@ concern, not an engine concern.
 backend type. A GPU on another machine is reached one of two ways:
 
 - Run a **Remote Native worker** there and add a `native.remote` backend that points at it (see
-  [Remote Native](remote-native.md)). The preset stays `engine: native`; the worker runs the same pipes.
+  [Remote Native](remote-native.md); renting several GPUs, idle auto-stop and automatic model fetching
+  are covered under "Renting more than one GPU" there). The preset stays `engine: native`; the worker runs the same pipes.
   The `runpod-provider` plugin can provision such a worker for you, through RunPod's REST API v2.
 - Run ComfyUI there and add a `comfyui` backend whose `host` points at it. Any preset that declares
   `engine: comfyui` runs there unmodified.
@@ -262,7 +263,7 @@ grouped by engine. For each one you set:
 - for a `native` backend (local or a remote native worker), the engine switches on its
   **Optimizations** tab, in three sections: Speed (`native_fp8_matmul`, `native_nvfp4_matmul`,
   `native_fused_elementwise`, `native_lora_fused`, `native_torch_compile`, `native_qwen3_te_bf16`, `native_sol_attn_backend`),
-  Memory (`native_stream_prefetch`, `native_park_experts`, `native_fp8_quantize`, `native_min_inference_memory_gb`,
+  Memory (`native_stream_prefetch`, `native_park_experts`, `native_model_cache_scope`, `native_weight_read_mode`, `native_weight_read_threads`, `native_fp8_quantize`, `native_min_inference_memory_gb`,
   `native_ltx_decode_tile_px`, `native_ltx_decode_tile_frames`) and Debug logging
   (`native_sol_attn_debug`), plus the existing attention pin (`native_attention_backend`). They are
   stored in that backend's config, so each native backend has its own values, and they replace the
@@ -369,8 +370,40 @@ Is the plugin providing 'comfyui' enabled, and a backend configured for it?
 There is no cross-engine fallback. A `comfyui` preset never quietly runs on the native GPU when the
 ComfyUI server is down — the pipes would not exist. The failure is loud by design.
 
-A generation request never names a backend. The backend is always the router's decision; an
+By default a generation request does not name a backend. The backend is the router's decision; an
 administrator with two ComfyUI backends sees which one won and why in Admin → Generations.
+
+### Pinning a generation to one backend
+
+A request may name the backend it must run on with the optional `backend` field (a backend id or its
+display name; `POST /api/generations/start`, MCP `start_generation`, saved-session generation
+`overrides.backend`, an editor run's `setup.backend`, and the `backend` of an elixir template's request). Leaving it out changes
+nothing. A pinned generation is a hard pin:
+
+- it only ever runs on that backend. If the backend is down the job **waits** for it to recover; it
+  is never moved or spread to another backend, and never falls back to one;
+- the request is refused at submit when the backend is unknown (`404 backend_not_found`), ambiguous by
+  name (`422 backend_pin_ambiguous`; use the id), disabled, of another engine than the preset, or
+  unable to run this generation (a missing model, a preset `driver:`, a hard-missing requirement)
+  (`409 backend_pin_unusable`);
+- if the backend is disabled or deleted while the job is still queued, the job fails with "the server
+  this job was pinned to was disabled or deleted, so the job was cancelled" instead of moving;
+- a grid, an editor run with several parts, and a saved session pass the pin to every job they start.
+  Each job is checked again, so a grant revoked or a backend disabled partway through fails the next
+  job with the error above rather than running elsewhere.
+
+Administrators may always pin. Other users may pin only when an administrator turns on the system
+setting `generation.backend_pin_users` (Admin → Settings, default off), and then only to the backends
+listed in `generation.backend_pin_allowed_ids` (a list of backend ids; empty means every enabled
+backend). Without that permission a pinned request is refused with `403 backend_pin_forbidden`. An API
+key that lacks the `admin` scope counts as a regular user even when it belongs to an administrator.
+
+`GET /api/backends/pickable` lists what the caller may pin to (`id`, `name`, `engine`; never an address),
+and the MCP tool `list_backends` returns the same. The generation record keeps the resolved id as
+`pinned_backend_id`.
+
+Not covered yet: a brew-wide pin for elixirs (only a `backend` inside a template's request is honoured,
+per invocation) and the chat `run_generation` tool.
 
 ### Spreading jobs across backends of one engine
 
@@ -394,8 +427,10 @@ or fails it when the old backend is gone):
 
 - disabled or deleted in Admin → Backends: queued jobs move, or fail with "the server this job was
   waiting for was taken offline and no other server can run it"; **running** jobs fail with "the
-  server running this job was taken offline".
-- found down by a health probe: queued jobs move or keep waiting; running jobs are left to their
+  server running this job was taken offline". A job pinned to that backend (see "Pinning a generation
+  to one backend") never moves: it always fails with "the server this job was pinned to was disabled
+  or deleted, so the job was cancelled".
+- found down by a health probe: queued jobs move or keep waiting (a pinned job always waits); running jobs are left to their
   backend, which fails them itself (a Remote Native worker fails a job whose connection is lost).
 
 ### Queue position
@@ -715,7 +750,7 @@ pod.
 
 **A preset runs on the wrong backend.**
 Selection ignores directory names entirely. Read `engine:` in the preset's `preset.yml`, then check
-which candidate won: the least loaded eligible backend wins, the `is_default` backend breaks ties
+which candidate won: the least loaded eligible backend wins; on equal load a backend that already holds the selected models beats one that would fetch them first, then the `is_default` backend breaks ties
 before priority does. `GET /api/backends/enabled` shows the candidate list in priority order and
 Admin → Backends shows each backend's queued and running counts.
 
@@ -749,9 +784,11 @@ Set `POTIONUI_CUDA_DRIVER_OOM=retry` to keep retrying in the same process, as be
 fallbacks run, and an allocation that later grows over the damaged range can fail on the assertion
 `!handles_.at(i)`, until the process restarts, with nothing to tell you why.
 `POTIONUI_CUDA_DRIVER_OOM=fatal` applies the fatal path outside WSL2 too. With expandable segments
-off, a driver-error OOM is always retried: PotionUI turns them on outside native Windows unless one
+off, a driver-error OOM is always retried: PotionUI turns them on under WSL2 only, and only unless one
 of `PYTORCH_CUDA_ALLOC_CONF`, `PYTORCH_HIP_ALLOC_CONF` or `PYTORCH_ALLOC_CONF` is already set, and
-it never overrides a value you set there. Native Linux and native Windows retry by default; only
+it never overrides a value you set there. Native Linux gets no default: torch 2.12 leaks about
+36 GiB of virtual address space per CUDA OOM under expandable segments, until large `mmap`s fail
+with `ENOMEM`. Native Linux and native Windows retry by default; only
 the error's classification differs from before. The mechanism is in
 [Native Engine → Memory tiers & low-VRAM](/admin?tab=docs&doc=dev/native-engine).
 

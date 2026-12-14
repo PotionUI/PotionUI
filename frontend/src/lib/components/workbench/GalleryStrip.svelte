@@ -1,17 +1,20 @@
 <script lang="ts">
 	import { createEventDispatcher } from 'svelte';
-	import type { ImageData, VideoData, MeshData } from '$lib/types/tabs';
+	import type { ImageData, VideoData, MeshData, VectorData } from '$lib/types/tabs';
 	import type { AudioData } from '$lib/types/audio';
 	import { Badge, SegmentedControl } from '$lib/components/ui';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import { placeholderTint } from '$lib/utils/placeholderTint';
+	import { occurrenceKeys, tileThumbUrl } from './tileThumb';
 	import { groupByPrompt, isPromptBatch, type PromptEntry } from './promptGroups';
 
 	export let batchImages: ImageData[] = [];
 	export let batchVideos: VideoData[] = [];
 	export let batchAudios: AudioData[] = [];
 	export let batchMeshes: MeshData[] = [];
+	export let batchVectors: VectorData[] = [];
 	export let selectedIndex: number = 0;
+	$: imageKeys = occurrenceKeys(batchImages.map((image) => image.originalUrl || image.url));
 
 	const dispatch = createEventDispatcher<{
 		select: { item: any; index: number };
@@ -34,7 +37,7 @@
 	$: batched = isPromptBatch(promptEntries.map((entry) => entry.item));
 	$: grouped = batched && view === 'prompt';
 	$: groups = grouped ? groupByPrompt(promptEntries) : [];
-	$: hasOtherMedia = batchAudios.length > 0 || batchMeshes.length > 0;
+	$: hasOtherMedia = batchAudios.length > 0 || batchMeshes.length > 0 || batchVectors.length > 0;
 </script>
 
 {#snippet groupTile(tile: (typeof groups)[number]['tiles'][number], group: (typeof groups)[number])}
@@ -49,9 +52,9 @@
 	>
 		<div class="h-24 w-24 overflow-hidden rounded-lg border bg-surface-2 transition-colors {selectedIndex === tile.index ? 'border-line-hover' : 'border-line hover:border-line-hover'}">
 			{#if tile.kind === 'video'}
-				<video src={tile.item.url} class="h-full w-full object-cover" muted></video>
+				<video src={tile.item.url} class="h-full w-full object-cover" muted preload="metadata"></video>
 			{:else}
-				<img src={tile.item.url} alt="Prompt {group.promptIndex + 1}, image {tile.imageNumber}" class="h-full w-full object-cover" loading="lazy" />
+				<img src={tileThumbUrl(tile.item.url)} alt="Prompt {group.promptIndex + 1}, image {tile.imageNumber}" class="h-full w-full object-cover" loading="lazy" decoding="async" />
 			{/if}
 		</div>
 		<div class="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 font-mono text-sm font-medium tabular-nums text-white" data-output-label>
@@ -104,7 +107,7 @@
 		<div class="flex gap-3 overflow-x-auto pb-2" class:hidden={grouped && !hasOtherMedia}>
 			{#if !grouped}
 			<!-- Batch Images -->
-			{#each batchImages as imageData, index}
+			{#each batchImages as imageData, index (imageKeys[index])}
 				<div
 					class="relative group cursor-pointer flex-shrink-0"
 					class:tile-selected={selectedIndex === index}
@@ -115,10 +118,11 @@
 				>
 					<div class="w-32 h-32 bg-surface-2 rounded-lg overflow-hidden border {selectedIndex === index ? 'border-line-hover' : 'border-line hover:border-line-hover'} transition-colors">
 						<img
-							src={imageData.url}
+							src={tileThumbUrl(imageData.url)}
 							alt="Generated image {index + 1}"
 							class="w-full h-full object-cover hover:scale-105 transition-transform duration-200"
 							loading="lazy"
+							decoding="async"
 						/>
 					</div>
 
@@ -155,6 +159,7 @@
 							src={videoData.url}
 							class="w-full h-full object-cover"
 							muted
+							preload="metadata"
 						></video>
 					</div>
 
@@ -245,6 +250,40 @@
 							{meshData.mesh_format}
 						</div>
 					{/if}
+				</div>
+			{/each}
+
+			{#each batchVectors as vectorData, index}
+				{@const globalIndex = batchImages.length + batchVideos.length + batchAudios.length + batchMeshes.length + index}
+				<div
+					class="relative group cursor-pointer flex-shrink-0"
+					class:tile-selected={selectedIndex === globalIndex}
+					on:click={() => handleSelect({ url: vectorData.url, originalUrl: vectorData.originalUrl || vectorData.url, file_type: 'vector' }, globalIndex)}
+					on:keydown={(e) => e.key === 'Enter' && handleSelect({ url: vectorData.url, originalUrl: vectorData.originalUrl || vectorData.url, file_type: 'vector' }, globalIndex)}
+					role="button"
+					tabindex="0"
+					data-testid="gallery-vector-tile"
+				>
+					<div
+						class="w-32 h-32 rounded-lg overflow-hidden border bg-surface-2 {selectedIndex === globalIndex ? 'border-line-hover' : 'border-line-strong hover:border-line-hover'} transition-colors"
+					>
+						<img
+							src={vectorData.url}
+							alt="SVG output {globalIndex + 1}"
+							class="w-full h-full object-contain"
+							loading="lazy"
+							decoding="async"
+							draggable="false"
+						/>
+					</div>
+
+					<div class="absolute top-1 left-1 bg-black/70 text-white text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-full font-medium">
+						#{globalIndex + 1}
+					</div>
+
+					<div class="absolute bottom-1 right-1 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-full font-medium">
+						{(vectorData.vector_format || 'svg').toUpperCase()}
+					</div>
 				</div>
 			{/each}
 		</div>

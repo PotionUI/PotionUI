@@ -95,6 +95,7 @@
 	}
 
 	onMount(async () => {
+		downloadStore.loadRemoteBackends();
 		await loadInitialData();
 	});
 

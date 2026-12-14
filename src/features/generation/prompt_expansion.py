@@ -17,6 +17,8 @@ from src.features.generation.prompt_batch import is_prompt_batch, per_prompt_qua
 
 logger = logging.getLogger(__name__)
 
+LITERAL_JSON_PROMPTS_VAR = "literal_json_prompts"
+
 
 class PromptExpander:
     """Expands the authored prompt template into one pair per image."""
@@ -36,6 +38,7 @@ class PromptExpander:
         request,  # GenerationRequest type
         prompts: Optional[List[Dict[str, str]]],
         on_warning: Optional[Callable[[str], None]] = None,
+        literal_json: bool = False,
     ) -> Optional[List[Dict[str, str]]]:
         """
         Expand the authored prompt template into one realization per image.
@@ -88,6 +91,7 @@ class PromptExpander:
             for index, entry in enumerate(prompts):
                 realized = self._expand_template(
                     generation_id, request, entry, quantity, base_seed + index * quantity, on_warning,
+                    literal_json=literal_json,
                 )
                 expanded_batch.extend(realized if realized is not None else [entry] * quantity)
             form_data['quantity'] = len(expanded_batch)
@@ -98,7 +102,9 @@ class PromptExpander:
         # separate concept; expanding each would multiply the image count.
         template = prompts[0]
 
-        realized = self._expand_template(generation_id, request, template, quantity, base_seed, on_warning)
+        realized = self._expand_template(
+            generation_id, request, template, quantity, base_seed, on_warning, literal_json=literal_json,
+        )
         return realized if realized is not None else prompts
 
     def expand_fixed(self, generation_id: str, request, fixed, count: int) -> List[Tuple[str, str, str]]:
@@ -145,6 +151,7 @@ class PromptExpander:
         count: int,
         base_seed: int,
         on_warning: Optional[Callable[[str], None]] = None,
+        literal_json: bool = False,
     ) -> Optional[List[Dict[str, str]]]:
         try:
             expanded = expand_prompts(
@@ -156,6 +163,7 @@ class PromptExpander:
                 plugin_registry=self.plugin_registry,
                 generation_id=generation_id,
                 on_warning=on_warning,
+                literal_json=literal_json,
             )
         except Exception as e:
             logger.error(f"Prompt expansion failed for {generation_id}, using template: {e}", exc_info=True)

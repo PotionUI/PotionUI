@@ -9,6 +9,7 @@
 	import CreateKeyDialog from './CreateKeyDialog.svelte';
 	import EditKeyDialog from './EditKeyDialog.svelte';
 	import McpToolsCard from './McpToolsCard.svelte';
+	import McpPushCard from './McpPushCard.svelte';
 	import { mcpKeysOf } from './apiKeyView';
 
 	let {
@@ -108,6 +109,8 @@
 <div bind:this={toolsEl}>
 	<McpToolsCard keys={mcpKeys} mcpEnabled={limits.mcp_enabled} bind:selectedKeyId={toolsKeyId} />
 </div>
+
+<McpPushCard />
 
 {#if creating}
 	<CreateKeyDialog {ctx} onClose={() => (creating = false)} onCreated={() => void load()} />

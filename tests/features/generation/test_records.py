@@ -95,6 +95,7 @@ class TestGenerationModel(unittest.TestCase):
             'user_id': 'user_123',
             'status': 'pending',
             'backend_id': 'comfy-1',
+            'pinned_backend_id': None,
             'tab_id': 'tab_1',
             'progress': 0.5,
             'mode': 'img2img',

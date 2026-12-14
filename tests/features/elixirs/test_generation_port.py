@@ -153,6 +153,16 @@ def test_a_submit_starts_the_generation_for_the_brew_owner(world):
     assert user_id == "owner" and request.form_data == {"seed": 3}
 
 
+def test_a_template_backend_reaches_the_request_and_the_admin_flag_travels_with_it(world):
+    asyncio.run(world.port.submit(
+        world.admin, {"preset_id": "p", "mode": "txt2img", "backend": "Main GPU"}, acts_as_admin=True
+    ))
+
+    request, _ = world.orchestrator.start_generation.await_args.args
+    assert request.backend == "Main GPU"
+    assert world.orchestrator.start_generation.await_args.kwargs["acts_as_admin"] is True
+
+
 def test_a_submit_without_an_owner_is_refused(world):
     with pytest.raises(PermissionError):
         asyncio.run(world.port.submit(None, {"preset_id": "p"}))

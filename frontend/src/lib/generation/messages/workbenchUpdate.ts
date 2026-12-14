@@ -1,6 +1,7 @@
 import { generationMessageRegistry } from '$lib/registries/generationMessageRegistry';
 import { resolveOwnership } from './ownership';
 import { shouldApplyPreview } from './replayGuard';
+import { previewFrameUrl } from './previewFrameUrl';
 
 // Moved verbatim from generate/+page.svelte handleGenerationMessage's
 // 'workbench_update' case (image/video/audio branching).
@@ -46,6 +47,7 @@ generationMessageRegistry.register('workbench_update', {
 						current_image: null,
 						current_video: null,
 						current_audio: null,
+						current_vector: null,
 						status: targetTab.generation.currentGeneration?.status || 'running',
 						...policyPatch
 					}
@@ -65,6 +67,8 @@ generationMessageRegistry.register('workbench_update', {
 		// view with nothing to show.
 		const isMeshUpdate = message.file_type === 'mesh';
 		const meshPath = isMeshUpdate ? message.path : undefined;
+		const isVectorUpdate = message.file_type === 'vector';
+		const vectorPath = isVectorUpdate ? message.path : undefined;
 
 		if (isAudioUpdate && message.path) {
 			// Handle audio updates
@@ -157,6 +161,36 @@ generationMessageRegistry.register('workbench_update', {
 					}
 				}
 			});
+		} else if (isVectorUpdate && vectorPath) {
+			const vectorMetadata = {
+				format: message.vector_format,
+				filename: message.vector_name,
+				width: message.width,
+				height: message.height,
+				view_box: message.view_box,
+				seed: message.seed,
+				temporary: message.temporary,
+				derived: message.derived
+			};
+
+			ctx.tabsStore.updateTab(targetTabId, {
+				...activeIdPatch,
+				generation: {
+					...targetTab.generation,
+					currentGeneration: {
+						...targetTab.generation.currentGeneration,
+						current_vector: vectorPath,
+						current_image: null,
+						current_video: null,
+						current_audio: null,
+						current_mesh: null,
+						file_type: 'vector',
+						vector_metadata: vectorMetadata,
+						status: targetTab.generation.currentGeneration?.status || 'running',
+						...policyPatch
+					}
+				}
+			});
 		} else if (imageData) {
 			// Process image data - handle base64 or URL
 			let imageUrl: string;
@@ -169,12 +203,8 @@ generationMessageRegistry.register('workbench_update', {
 				} else if (imageData.startsWith('http')) {
 					// Absolute URL - convert to relative to avoid CORS
 					imageUrl = imageData.replace(/^https?:\/\/[^\/]+/, '');
-				} else if (imageData.startsWith('data:')) {
-					// Data URL (base64)
-					imageUrl = imageData;
 				} else {
-					// Raw base64 - add data: prefix
-					imageUrl = `data:image/png;base64,${imageData}`;
+					imageUrl = previewFrameUrl(targetTabId, imageData);
 				}
 			} else {
 				// Legacy format - convert to base64
@@ -196,7 +226,7 @@ generationMessageRegistry.register('workbench_update', {
 					}
 				}
 			});
-		} else if (videoPath && !isAudioUpdate && !isMeshUpdate) {
+		} else if (videoPath && !isAudioUpdate && !isMeshUpdate && !isVectorUpdate) {
 			// Handle video updates
 			let videoUrl = videoPath;
 			if (videoPath.startsWith('/api/')) {

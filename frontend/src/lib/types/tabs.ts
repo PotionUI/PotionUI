@@ -226,6 +226,19 @@ export interface MeshData {
 	seed?: number;
 }
 
+export interface VectorData {
+	url: string;
+	originalUrl?: string;
+	file_type?: 'vector';
+	vector_format?: string;
+	vector_name?: string;
+	derived?: boolean;
+	width?: number;
+	height?: number;
+	view_box?: [number, number, number, number];
+	seed?: number;
+}
+
 export interface ProgressData {
 	step: string;
 	/** `null`/`undefined` means this stage hasn't reported a fraction yet (e.g. a cold model load) - render indeterminate, not 0%. */
@@ -292,6 +305,7 @@ export interface GenerationState {
 	batchVideos: VideoData[];
 	batchAudios: AudioData[];
 	batchMeshes?: MeshData[];
+	batchVectors?: VectorData[];
 	artifacts: PipeArtifact[];
 	workbenchIndex: number;
 	workbenchTotal: number;

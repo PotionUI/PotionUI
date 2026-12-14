@@ -55,6 +55,7 @@ def _round_to_multiple(value: int, multiple: int) -> int:
 class TiledRefiner(BasePipe):
     name = "tiled_refiner"
     description = "Upscale then refine an image tile-by-tile via low-denoise img2img (bounded VRAM)"
+    gallery_mirrors_result = True
 
     @classmethod
     def configuration(cls) -> List[PipeConfigSpec]:

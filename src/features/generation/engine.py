@@ -819,14 +819,14 @@ class GenerationEngine:
                         # Pipe supports cancellation
                         current_pipe_result = pipe.process(
                             pipe_input=PipeInput(input=pipe_input),
-                            generation_outputs=lambda _output, _key=_pipe_identifier(pipe_config): self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point, _key in saved_by_gallery),
+                            generation_outputs=lambda _output, _key=_pipe_identifier(pipe_config): self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point, _key in saved_by_gallery and pipe.gallery_mirrors_result),
                             is_cancelled=is_cancelled,
                         )
                     else:
                         # Legacy pipe without cancellation support
                         current_pipe_result = pipe.process(
                             pipe_input=PipeInput(input=pipe_input),
-                            generation_outputs=lambda _output, _key=_pipe_identifier(pipe_config): self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point, _key in saved_by_gallery),
+                            generation_outputs=lambda _output, _key=_pipe_identifier(pipe_config): self.hijack_pipe_generation_output(generation_outputs, _output, pipe, generation_id, pipe_id, failure_point, _key in saved_by_gallery and pipe.gallery_mirrors_result),
                         )
 
                 profiler.mark("pipe.end", pipe_id=pipe_id, pipe_name=pipe.name, pipe_identifier=pipe_config.get('id'))

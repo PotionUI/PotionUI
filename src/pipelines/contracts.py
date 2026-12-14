@@ -197,6 +197,7 @@ class BasePipe(ABC):
     # unknown-parameter passthrough in `validate_pipe_configuration`), which
     # `resolve_display_title` also checks.
     display_title: ClassVar[Optional[str]] = None
+    gallery_mirrors_result: ClassVar[bool] = False
 
     def __init__(self, config: Dict[str, Any]):
         self.config = config

@@ -9,6 +9,7 @@ from src.pipelines.pipes.gallery.main import GalleryPipe
 class SavingRefiner(BasePipe):
     name = "saving_refiner"
     description = "emits its own final gallery"
+    gallery_mirrors_result = True
 
     def process(self, pipe_input, generation_outputs):
         image = object()
@@ -32,7 +33,13 @@ class SavingRefiner(BasePipe):
         return [PipeOutputSpec("image", IOType.IMAGE, "", True)]
 
 
-CATALOG = {"saving_refiner": SavingRefiner, "gallery": GalleryPipe}
+class ShotSaver(SavingRefiner):
+    name = "shot_saver"
+    description = "saves per-shot clips itself and outputs something else"
+    gallery_mirrors_result = False
+
+
+CATALOG = {"saving_refiner": SavingRefiner, "shot_saver": ShotSaver, "gallery": GalleryPipe}
 
 
 def _engine():
@@ -75,3 +82,9 @@ def test_a_disabled_gallery_pipe_does_not_take_over_the_saving():
     gallery["enabled"] = False
 
     assert len(_saved_images([_pipe("saving_refiner"), gallery])) == 1
+
+
+def test_a_pipe_that_does_not_declare_its_gallery_a_mirror_keeps_saving_what_it_emits():
+    pipes = [_pipe("shot_saver"), _pipe("gallery", [["image", "shot_saver", "image"]])]
+
+    assert len(_saved_images(pipes)) == 2

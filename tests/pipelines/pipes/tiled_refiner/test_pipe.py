@@ -67,7 +67,7 @@ def test_single_tile_lanczos_upscale_reproduces_at_snapped_size():
     assert np.allclose(np.asarray(out_images[0]), [100, 120, 140], atol=2)
 
 
-def test_multi_tile_output_and_progress_and_gallery():
+def test_multi_tile_output_and_progress():
     img = Image.new("RGB", (1024, 1024), (60, 60, 60))
     config = TiledRefiner.get_default_config()
     config.update({"scale": 2.0, "tile_size": 1024, "tile_overlap": 128, "device": "cpu"})
@@ -75,8 +75,16 @@ def test_multi_tile_output_and_progress_and_gallery():
 
     # 1024 -> 2x = 2048; with tile 1024 that is a multi-tile refine (2x2 grid)
     assert result.output["image"][0].size == (2048, 2048)
-    assert any(isinstance(o, GalleryGenerationOutput) for o in outputs)
     assert any(isinstance(o, CompareImagesGenerationOutput) for o in outputs)
+
+
+def test_the_pipe_leaves_saving_the_images_to_the_gallery_pipe():
+    img = Image.new("RGB", (512, 512), (100, 120, 140))
+    config = TiledRefiner.get_default_config()
+    config.update({"scale": 2.0, "tile_size": 1024, "tile_overlap": 128, "device": "cpu"})
+    _, outputs = _run(config, img)
+
+    assert not any(isinstance(o, GalleryGenerationOutput) for o in outputs)
 
 
 def test_scale_one_skips_upscale():

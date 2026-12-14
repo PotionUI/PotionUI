@@ -25,7 +25,6 @@ from PIL import Image
 
 from src.pipelines.outputs import (
     CompareImagesGenerationOutput,
-    GalleryGenerationOutput,
     ImageGenerationOutput,
 )
 from src.platform.observability.logger import logger
@@ -185,7 +184,6 @@ class TiledRefiner(BasePipe):
                 resolution=(refined_pil.width, refined_pil.height), cfg=guidance, step=steps,
             ))
 
-        generation_outputs(GalleryGenerationOutput(images=results))
         return PipeOutput(output={"image": [r.image for r in results]})
 
     # -- helpers -----------------------------------------------------------

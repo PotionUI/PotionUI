@@ -562,6 +562,7 @@ class ScriptedDownloads:
         self.queued: List[dict] = []
         self.states: Dict[str, SimpleNamespace] = {}
         self.on_poll = None
+        self.polled: List[str] = []
         self.cancel_calls: List[str] = []
         self.running_now = 0
         self.max_running = 0
@@ -583,6 +584,7 @@ class ScriptedDownloads:
         return SimpleNamespace(id=download_id)
 
     def get_download(self, download_id: str):
+        self.polled.append(download_id)
         if self.on_poll is not None:
             self.on_poll(download_id)
         return self.states[download_id]
@@ -676,6 +678,13 @@ class DirectStagerCase(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.005)
         self.fail(f"only {len(self.downloads.queued)} downloads were queued")
 
+    async def until_followed(self, download_id):
+        for _ in range(1000):
+            if download_id in self.downloads.polled:
+                return
+            await asyncio.sleep(0.005)
+        self.fail(f"{download_id} was never followed")
+
 
 class TestOneTransferPerFile(DirectStagerCase):
     async def test_a_second_backend_waits_and_a_shared_volume_means_one_transfer_in_total(self):
@@ -761,7 +770,7 @@ class TestOneTransferPerFile(DirectStagerCase):
             status=DownloadStatus.DOWNLOADING, error_message=None, downloaded_bytes=0, progress=0.0, backend="b1",
         )
         waiting = self.ensure("b2")
-        await self.settle()
+        await self.until_followed("ext-1")
 
         self.assertEqual(self.downloads.queued, [])
         self.assertFalse(waiting.done())

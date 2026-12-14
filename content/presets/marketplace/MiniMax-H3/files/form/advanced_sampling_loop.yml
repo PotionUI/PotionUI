@@ -6,7 +6,7 @@ fields:
     audience: "advanced"
     default: 24
     ai_hint: "Denoising steps for each of the loop's two passes; video and audio share the count. 24 is the setting the loop is measured to close at. Keep it at 20 or more: a few-step run may not come back to its start."
-    configuration: {min: 20, max: 100, step: 1}
+    configuration: {min: 8, max: 100, step: 1}
   - type: "row"
     children:
       - name: "sampler"

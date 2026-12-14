@@ -489,3 +489,21 @@ async def test_a_mode_without_a_quantity_field_runs_each_part_once_per_candidate
             cut = (picture[top:bottom, left:right], found.mask(i)[top:bottom, left:right])
             placed.append((geometry.box, regions.stitch(cut[0], cut[1], result, geometry)))
         assert np.array_equal(patch, parts.compose_patches(placed, union))
+
+
+@pytest.mark.asyncio
+async def test_identical_results_of_every_tile_become_one_candidate_not_two_with_the_same_picture(upscaling):
+    manager, fakes, edit_id = upscaling
+    run = await manager.start(USER, "upscale", upscale_body(edit_id, scale=4))
+
+    for index in range(9):
+        await until(lambda: len(fakes.requests) == index + 1)
+        source = Image.open(fakes.files[fakes.requests[index].form_data["source_image"].split("/")[-1].split(".")[0]])
+        size = (round(source.width * 4), round(source.height * 4))
+        pixels = np.full((size[1], size[0], 3), (index * 20, 90, 200 - index * 20), dtype=np.uint8)
+        await settle_part(manager, fakes, f"g{index + 1}", results=[pixels, pixels], size=size)
+    done = await until_terminal(manager, USER, run["id"])
+
+    assert done["status"] == "done", done["error"]
+    item_ids = [candidate["patch"]["item_id"] for candidate in done["candidates"]]
+    assert len(item_ids) == 1 and len(set(item_ids)) == len(item_ids)

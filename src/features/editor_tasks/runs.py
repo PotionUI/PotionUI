@@ -1161,8 +1161,12 @@ class EditorRunManager:
             count = min(len(files) for files in held)
             rendered = await asyncio.to_thread(self._render_parts, run, held, count)
             output = (run.crop or {}).get("output")
+            seen_patches: set = set()
             for data, file_ids, seed in rendered:
                 stored = await self._put(run.user_id, "editor-patch.png", data)
+                if stored.id in seen_patches:
+                    continue
+                seen_patches.add(stored.id)
                 candidate = {
                     "patch": {"item_id": stored.id},
                     "url": stored.url,

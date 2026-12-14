@@ -3,6 +3,24 @@
 The three most recent releases; older history lives in the
 [commit log](https://github.com/PotionUI/PotionUI/commits/master).
 
+### 0.4.0 — 2026-12-14
+
+- Review notes: mark a spot on a picture with a box, add a tag and a comment, or note a range on a video's timeline; notes have replies and can be resolved, show as pins on the picture and as a timeline under a video, and open from a Notes button in the details view and the Library viewer; History and Library show note badges and can be filtered to items with open notes or by tag; a connected client over MCP can list, read, reply to, resolve and add notes and sees them on results and gallery searches, and you are notified when it does; a note on a paused video starts at the player's current time.
+- Storyline: a new plugin where an agent lays out a storyline of blocks with frames, you review it with pinned comments and approvals, and it answers with new revisions; several candidates per frame can be compared, picked or rejected with a reason the agent sees, approved blocks are grouped into clips, and every action is available as a button and as an MCP tool; the list and the open storyline update live.
+- Rent a GPU: the Backends page rents a GPU from one dialog with live offers (price, RAM, vCPU, stock), data centers and GPUs in stock first, an option to keep trying until a GPU is free, a minimum host RAM and vCPU, network or global volumes, and a Rent another action that copies an existing rental; each rented pod shows its state with start, stop and terminate, a spend strip shows cost and uptime, rented compute can stop itself after a set idle time (off by default), interruptible rentals show a paused state and a change-bid action, and providers switched on or off show up without a restart.
+- Remote GPUs: a rented GPU downloads the models a generation needs by itself, from a link the app knows, a preset's known link or a provider that finds the file by checksum (switchable in System Settings); Model packages are named sets of preset modes and library models that a rented GPU downloads as soon as it starts; videos made on a remote GPU come back to the app, a generation whose files fail to save is marked failed, pods sharing storage no longer write the same model at once, remote workers can serve TLS with a per-rental certificate, and an administrator can see a worker's own failure code.
+- Pin a generation to one backend: admins, and users an admin allows in settings, can choose the backend a generation runs on over the app and MCP; Activity shows the backend of each generation with a Pinned badge.
+- Export converter: pictures and clips convert on demand to PNG, JPEG, WebP, AVIF, H.264, H.265, AV1, ProRes, GIF or a PNG sequence, cached and cancellable, without touching the originals.
+- New models: Ideogram 4.6 for lettering, with text to image and edit presets and a starter recipe; Unlimited-SVG turns one image into an editable SVG, and pipes can now output sanitized SVG files that show in the workbench, History and details; the DeepSeek-OCR family behind it runs natively; FLUX.2 Klein gains an edit mode with up to four reference pictures; Qwen-Image gains a Structure mode that guides a picture by pose, canny, depth, lineart, soft edges or normals, so a pose lands in a new scene; SDXL takes a union ControlNet and a reference picture through IP-Adapter.
+- More modes per model: Flux, Qwen-Image, Krea-2, Z-Image, Anima and MOSS-Image gain image to image, inpaint, upscale and fix faces and hands modes, with Expand, Upscale and Fix faces in the editor; fix faces can refine hands too; SDXL, Krea-2, MOSS-Image and MiniMax-H3-Image share one LoRA tab with up to 10 LoRAs, FLUX 3 gets a LoRA tab; modes not yet tested on real weights show a Not validated badge in the mode pickers; MiniMax-H3 Perfect loop accepts 8 or more steps per pass and Talking video offers a resolution picker.
+- Presets and forms: each model declares whether it honours prompt weights, negative prompts and guidance, so the prompt shows a note when (word:1.3) weights are ignored and forms no longer show a negative prompt or guidance a model never uses; preset lint catches form fields nothing reads.
+- Agents: finished generations can be pushed to agent sessions, with an admin ceiling and a user switch, plus a wait script and a Claude Code channel bridge; Generation details show the mode as a badge beside the preset name and list the reference media a generation used.
+- Speed: the app shell loads faster with chat, the Library item modal and mode install loaded on demand; typing in the prompt, live previews, galleries, Models search, inspirations and the Image and Video editors (undo history, scrubbing, filmstrip, waveform) do far less work per interaction; film grain follows the generation seed, so the same seed gives the same picture; large modals, pickers and galleries grow on wide screens.
+- Memory: freeing VRAM no longer offloads a model into host RAM that cannot hold it, a model's RAM cache is a per-backend optimization, other presets' idle models are reclaimed before a new one is refused, model files read faster on network drives and remote workers, and LTX-2 keeps more of the model on small cards.
+- Community: thanks to M4-S4 for the SVG vector outputs, DeepSeek-OCR family, Unlimited-SVG preset and SVG upload policy, the delete_user_media plugin API call, the Stay signed in checkbox fix, the Ideogram 4.6 int8 loading fix, the prompt batch cap fix, the remote worker failure code, and the face refine detector check.
+- Fixes: prompt batches up to the 20-image cap run again; Ideogram 4.6 int8 files load again; the Stay signed in box ticks when the square is clicked; refine faces fails clearly when no face detector can be built and offers the detector downloads on its forms; an empty face detector slot blocks the run before it starts; an image saved by a pipe is no longer saved twice; RunPod lists every page of its GPU catalog and leaves out GPUs that cannot be rented, with out-of-stock ones last; renting under a name another backend already uses is refused; the Kits list keeps its page, sort and search in the URL; the Backends list keeps every row action on screen at 1280 wide.
+- Upgrading: nothing to do beyond installing the update and starting once; new tables for review notes are created on the first start and cannot be undone, so back up your data first; uploads of SVG, HTML, XML, JavaScript and PDF files are now refused and such content is served as a sandboxed download.
+
 ### 0.3.0 — 2026-11-20
 
 - Image editor: edits are saved on the server; every tab autosaves, a new tab opens on a list of recent edits to continue, a picture saved from the editor keeps its steps so Edit reopens it as you left it, closing a saved tab no longer asks, and Save as new and exports name the Library item from the tab name; Layers and Edits are two panels and edits apply to the whole layered picture; each paint layer is its own row with opacity, rename, reorder, Duplicate and Merge down, a paint or picture layer can be added at any time, and everything is one undo history; a generated step whose picture changed underneath is marked stale and can be regenerated; Generate has a floating prompt and a form beside the canvas; a lasso joins the brush as a region tool; the header is a menu bar, the canvas has an action bar, and Formulas and Settings sit in the dock with the applied count; the legacy modal editor is gone from media fields and media tool dialogs.
@@ -130,149 +148,3 @@ The three most recent releases; older history lives in the
   callers naming the retired mode get a refusal that names the replacement; a model slot that names
   a model its user is not assigned is now refused; startup may log "plugin not found" for two
   plugins that no longer exist, which is harmless.
-
-### 0.1.0 — 2026-11-06
-
-- Editors: the Image editor and the Video editor are now tabs on Generate, opened from the + menu,
-  the phone Tabs sheet, Open in editor on a media field, the Edit shortcuts and the Edit rows and
-  card menus of History and Library, which no longer open modal editors; every edit is a step you
-  can undo, redo, hide or reorder, kept with the tab through a reload, and either editor can swap in
-  another picture or clip from Library, History, a file, recent pictures or the clipboard; the Image
-  editor crops, resizes, paints, masks, applies looks and effects and has an Adjust tool whose
-  sliders edit live, shows transparency over a checkerboard, and saves, replaces, sends to a
-  Generate field, downloads or copies the result; the Video editor scrubs, trims, splits, crops,
-  resizes, changes speed, mutes, sets the volume, replaces the audio and applies effects with live
-  previews in the browser, a frame preview and Preview 3 s, and its save runs in the background and
-  is picked up again after a reload.
-- Effects and media tools: video gets Fix colours, Film grain, Vignette, Fade, Ken Burns, LUT (a
-  .cube from the LUT model folder) and Look, which brings the Image editor's looks to video, and the
-  Image editor's Effects tool offers the image effects; effects preview live through WebGL and the
-  saved file matches the preview; Find cuts splits a clip into its shots, a video can be split at a
-  time point, and Mute, Volume, Replace audio and a paint layer join the tools; Slice cuts a sheet
-  into cells, detecting panels and snapping to gutters, and saves them as Library images or as
-  references, whose Library details name the sheet and cell they came from; videos in generation
-  details and the Library loop by default, with a loop toggle remembered per viewer.
-- Elixirs: chain presets, files and prompt writers as cards that run left to right in a brew; a
-  preset step runs a saved session of any preset mode whose inputs and outputs can be worked out
-  from the preset itself, a files step holds picks from History or the Library (up to a thousand, or
-  a seeded random draw per brew), and a prompt writer has a language model write one or several
-  prompts per input from an instruction with its own variables and phrasebook chips, the prompts for
-  one input running as one batch where the preset supports it; each elixir opens as its own tab with
-  live brew status, a step opens in the real Generate view in the same tab and follows its latest
-  brew, a single step can run again and wait for you to choose its new outputs, and Brew history
-  numbers, filters and pages brews and stops them one at a time, in a selection or all at once; an
-  Elixirs chat assistant reads the open elixir, edits its steps after approval and picks outputs at
-  a waiting step; admins set the Elixirs limits in Settings.
-- Motion transfer: LTX-2.5, LTX-2 and MiniMax-H3 get a Motion transfer mode that makes the person in
-  a picture perform the moves of a video: a pose guide tracked from the video is retargeted onto
-  that person's proportions and followed through the Union-Control LoRA on LTX or a Fun ControlNet
-  Union patch on MiniMax-H3, offered as an optional download by its starter; both LTX presets also
-  get Follow motion, which copies a video's camera and layout onto a new scene from a depth or edges
-  guide; the Pose guide of the Structure modes now draws its skeleton with the Apache-2.0 DWPose
-  estimator and draws every person in the picture.
-- Video modes: LTX-2.5 gets Transition, the video between a first and a last picture with an
-  optional Transition LoRA, and Transparent video, which turns a clip into a transparent WebM plus a
-  checkerboard MP4 for players without alpha; MiniMax-H3 gets Long video, which chains Director
-  parts into one seamless video with per-part prompts, a start picture, an optional soundtrack and a
-  colour hold against drift, a Flex speed profile that runs the Pika 6-step adapter in the Video,
-  Extend, References, Remix and Talking video modes, and a Beta57 scheduler with separate video and
-  audio shift fields in the Custom profile; H3 reference pictures are never enlarged, a reference
-  voice that is not a 32 kHz file, or is an .m4a, is decoded through ffmpeg, a reference video too
-  short for two frames is accepted, and a checkpoint stored in fp16 computes in bf16.
-- Image modes: SDXL gets Img2img / restyle, Structure (pose, sketch, depth or edges through a
-  matching ControlNet), Fix faces & hands and Upscale & refine (two to four times, re-detailed tile
-  by tile); Krea-2 gets Edit (instruction edits with source pictures, fidelity and placement dials
-  and an optional region mask, keeping the source's shape by default) and Upscale; Qwen-Image gets
-  Camera angle (turn, tilt and zoom with the Multiple-Angles LoRA) and Make it real, and its edit
-  modes read the picture in the layout the loaded checkpoint was trained with;
-  Qwen-Image 2.1 gets Inpaint, a Turbo profile (8 steps at CFG 1 with an optional LoRA) and a
-  prompt-only Photo task in Restyle, and its Combine images, like Qwen-Image Edit, takes an Output
-  size with a crop or pad fit; Z-Image gets Enhance, Structure (Fun ControlNet Union 2.1) and
-  Inpaint, and MOSS-Image gets Inpaint, every Inpaint repainting a painted area with grow, feather
-  and strength and blending it into the source; Z-Image, MOSS-Image and Qwen-Image 2.1 get the
-  Krea-2 styles worded for each model, with typography styles for MOSS-Image and Qwen-Image 2.1.
-- Live previews: MiniMax-H3, LTX, Wan and Qwen-Image modes take an optional Preview decoder, a tiny
-  TAEHV decoder from the model catalog, that shows the live preview in real colour; while a video
-  samples, the Workbench, the floating Workbench and the phone canvas loop a short low-resolution
-  clip of the sampling so far with a pause control, the progress line names the step it shows, and
-  the engine leaves room for the decoder so a preview never pushes sampling out of memory.
-- Generate and sessions: a session stays in sync wherever it is open, a change made in another
-  window, by chat or by an elixir merging field by field instead of being overwritten; a changed
-  field flashes, a clash shows the other value with Use theirs or Keep mine, and a background tab
-  shows a dot; phone Generate fills the defaults and picks installed models without opening
-  Settings, and keeps prompt edits with the Preset & session sheet closed; global shortcuts win over
-  a media field's hover keys, so C opens chat and E folds the Workbench; the batch counter names
-  videos and audio; a prompt of only spaces uses the mode's default caption.
-- Install modes: every native preset that recommends its files gets an Install modes recipe, where
-  an admin ticks modes, picks a target and per-file variants and sees download, disk and time totals
-  before starting, the files download in parallel, survive a restart and can be cancelled, and the
-  finished run offers Try it; a mode that is not ready shows Install to admins and a not set up note
-  to users in the mode picker, and the preset overview, requirements tab and model picker open the
-  same sheet; Admin > Recipes groups them with a ready count and real sizes, previews a dry run and
-  removes a mode's own files after confirming what is deleted and what is kept; the setup wizard
-  offers Add more modes, starter cards show where their files come from, and a ComfyUI target lists
-  the files to add by hand; gated models show an Open on Hugging Face link wherever they are
-  recommended or fail to download.
-- Admin and settings: Models > Folders is a master-detail view with problem badges, per-type status,
-  row actions and a details panel, and a failed change is reported instead of passing silently;
-  Auto-organize gets instance model rules that give a user group access, add model tags, set a model
-  type or fetch CivitAI data for matching models, with preview, runs, undo and retry; admin tables
-  page with numeric pagination and a per-page choice; Clear VRAM offloads a model to RAM only when
-  it fits beside the RAM reserve and unloads it otherwise, with an offload-only or unload-only
-  choice on the automation action; user Settings is split into sections (Account, Plan & usage,
-  Appearance, Content, Notifications, MCP) with links straight to each.
-- Chat: a Conversation mode talks to the model directly, with no tools, page context or memory; an
-  Apply block the model writes slightly wrong is repaired, or shown as a can't-apply note; applying
-  a Video Director shot version on a single-shot mode lands in that shot's own Prompt, and an edit
-  aimed at a guessed shot still applies; streamed thinking follows only while you are at the bottom,
-  and an opened tools-used list stays open.
-- Native engine: with nvfp4 fast multiply on, nvfp4 checkpoints run much faster on RTX 50 cards,
-  since the activation path is fixed: activations are quantised for the fp4 multiply, by one Triton
-  kernel where available, instead of falling back to dequantised weights; fp8 and nvfp4 activations
-  are quantised in chunks, so long LTX refines keep the DiT on the GPU, an LTX stage hands its DiT
-  to the next one without offloading it, and long MiniMax-H3 clips split attention into chunks
-  instead of running out of memory; a new Fused block steps switch (off by default) runs each
-  diffusion block's small per-step operations as combined GPU operations on Linux with Triton, which
-  can change the output slightly; cancelling a generation stops before the next DiT block or VAE
-  tile in every family; a text encoder too large for VRAM streams from system RAM; an attention
-  kernel that fails to load falls back to SDPA once; SDXL ControlNets load without a hub call,
-  follow the UNet's precision and stop the run with an error naming a missing file.
-- Plugins: plugins can add fields, pipes, prompt resources and Director reference fields to existing
-  preset modes, register model types with their own folders and labels, add @-citation sources, ship
-  video effects, add Generate tool tabs listed inline in the new-tab menu, ask the default language
-  model to write a prompt for a preset from an instruction and images, end a media tool run as
-  cancelled, failed or with a summary and links, and index a model file they wrote; a plugin pipe or
-  mode that collides with a core one is skipped with a warning.
-- Privacy and security: regular users no longer see a backend's host and port in live progress or
-  recommended model downloads; editor uploads must be images, audio or video of at most 512 MB and
-  count toward the plan's storage and file limits; editor frame and clip previews are served to
-  their owner only; prompt writing refuses presets the user cannot see and media outside storage; a
-  LUT is read only from inside the LUT folder.
-- Reliability: the server warms presets and backends right after a start and reports itself as
-  warming up meanwhile, so the first request no longer waits and `./potionui start` keeps waiting
-  for it; deleting a generation also removes the files, notifications, animated thumbnails and
-  folders only it used, keeping anything a model gallery or preview still shows; temporary video
-  previews are cleaned up; an in-place restart no longer carries GPU memory into the new process; a
-  driver-level out-of-memory error is reported as out of memory, and a remote worker whose GPU
-  allocator is damaged refuses GPU work and asks for a restart; system RAM is read correctly under
-  cgroup v2 limits; the LTX video VAE holds less memory; GPU readings come from CUDA when NVML is
-  missing; the Docker image builds plugin styles and keeps a compiler, so Triton and sparse
-  attention work there.
-- Fixes: on Windows, GPU readings and the VRAM budget work on drivers that ship NVML only in
-  System32; the face and hand detectors run at their trained size, so hands are found and faces are
-  no longer invented, and the SDXL hand detailer keeps small hands; Z-Image Enhance redraws less at
-  every setting; MiniMax-H3 LoRAs with bias weights apply to pruned checkpoints; MiniMax-H3
-  References shows its prompt after a start frame was picked in Video; a refused History delete says
-  why; the default LLM provider survives a restart; an unclaimed instance reaches the claim screen
-  however slowly setup status answers; the Resource profile's memory census no longer hangs the
-  server on Python 3.12; the X/Y compare time chip reads in the light theme.
-- Upgrading: new database migrations for elixirs, session sync, upload provenance, gated downloads
-  and Auto-organize instance rules run on first start and cannot be undone, so back up the database
-  first; the installer replaces nvidia-ml-py3 with NVIDIA's nvidia-ml-py and adds onnxruntime; Pose
-  in the Structure modes downloads its two DWPose files on first use and no longer loads the CMU
-  OpenPose weights; MiniMax-H3 References no longer has a picker for pre-encoded reference bundles
-  and their folder is no longer a core model type, as a separate plugin now adds them through preset
-  extensions; the Qwen-Image 2.1 control recipe is now a mode of its starter; under WSL2 and Docker
-  Desktop the first driver-level GPU out-of-memory error stops new GPU runs until Restart Backend
-  (`POTIONUI_CUDA_DRIVER_OOM=retry` keeps the old retrying); plugins that imported the fixed model
-  type and folder alias lists read them from the live registry instead.

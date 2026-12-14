@@ -61,3 +61,19 @@ def test_a_marker_that_does_not_match_the_quantity_does_not_lift_the_cap(pipe_ca
 
     with pytest.raises(ValueError, match="quantity"):
         validate_pipe_configuration(pipe_class, config)
+
+
+def test_a_marker_over_the_batch_image_cap_does_not_lift_the_cap(pipe_catalog):
+    pipe_class = pipe_catalog.get_pipe("generator/moss_image")
+    config = _batched_config(pipe_class, MAX_BATCH_IMAGES + 1, 1)
+
+    with pytest.raises(ValueError, match=f"but got: {MAX_BATCH_IMAGES + 1}$"):
+        validate_pipe_configuration(pipe_class, config)
+
+
+def test_a_batched_refusal_reports_the_per_prompt_quantity_it_compared(pipe_catalog):
+    pipe_class = pipe_catalog.get_pipe("generator/video_ltx")
+    per_prompt = _quantity_cap(pipe_class) + 1
+
+    with pytest.raises(ValueError, match=f"but got: {per_prompt} per prompt$"):
+        validate_pipe_configuration(pipe_class, _batched_config(pipe_class, 2, per_prompt))

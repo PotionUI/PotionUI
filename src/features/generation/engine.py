@@ -27,6 +27,7 @@ from src.pipelines.contracts import PipeInput, IOType, resolve_display_title
 from src.pipelines.outputs import Icon
 from src.platform.plugins.hooks import HookContext
 from src.features.generation.hooks import PIPE_HOOKS
+from src.features.generation.prompt_batch import MAX_BATCH_IMAGES
 from src.platform.observability.profiling import get_profiler
 
 def deep_update(original: Dict[Any, Any], updates: Dict[Any, Any]) -> Dict[Any, Any]:
@@ -51,7 +52,7 @@ def _range_checked_value(param_name: str, value: Any, config: Dict[str, Any]) ->
     if param_name != "quantity":
         return value
     layout = PromptBatchLayout.from_config(config)
-    if layout is None or value != layout.per_prompt * layout.count:
+    if layout is None or value != layout.per_prompt * layout.count or value > MAX_BATCH_IMAGES:
         return value
     return layout.per_prompt
 
@@ -161,10 +162,12 @@ def validate_pipe_configuration(pipe_class: type, config: Dict[str, Any]) -> Dic
                     f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be >= {spec.min_value}, "
                     f"but got: {validated_value}"
                 )
-            if spec.max_value is not None and _range_checked_value(param_name, validated_value, config) > spec.max_value:
+            checked_value = _range_checked_value(param_name, validated_value, config)
+            if spec.max_value is not None and checked_value > spec.max_value:
+                per_prompt = " per prompt" if checked_value != validated_value else ""
                 raise ValueError(
-                    f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be <= {spec.max_value}, "
-                    f"but got: {validated_value}"
+                    f"Parameter '{param_name}' for pipe '{pipe_class.name}' must be <= {spec.max_value}{per_prompt}, "
+                    f"but got: {checked_value}{per_prompt}"
                 )
 
         validated_config[param_name] = validated_value

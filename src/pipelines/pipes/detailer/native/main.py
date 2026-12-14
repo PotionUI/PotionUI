@@ -22,6 +22,7 @@ from src.pipelines.contracts import (
 )
 from src.pipelines.outputs import CompareImagesGenerationOutput, ImageGenerationOutput, Icon
 from src.platform.runtime.native.engine import Conditioning
+from src.platform.runtime.native.errors import ModelNotSelectedError
 from src.platform.runtime.native.sampling import make_preview_hook
 from src.pipelines.pipes._shared.generation.img2img import img2img_denoise
 from src.pipelines.pipes._shared.generation.native_generator import build_native_generator
@@ -246,7 +247,7 @@ class DetailerNativePipe(BasePipe):
         device = self.config.get("device", "cuda")
         model_path = self.config.get("yolo_model") if backend == "yolo" else self.config.get("face_model")
         if not model_path:
-            raise ValueError(f"detailer/native: no {backend} face detector model selected")
+            raise ModelNotSelectedError(f"detailer/native: no {backend} face detector model selected")
 
         detector = build_face_detector(
             backend, model_path=model_path, confidence=confidence, max_faces=max_faces, device=device,

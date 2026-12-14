@@ -11,6 +11,7 @@ from src.pipelines.outputs import CompareImagesGenerationOutput, ImageGeneration
 from src.pipelines.pipes.detailer.native.detection import FaceDetection, FaceFrameDetector
 from src.pipelines.pipes.detailer.native.latent_blend import LatentInpaintFilter
 from src.pipelines.pipes.detailer.native.main import DetailerNativePipe
+from src.platform.runtime.native.errors import ModelNotSelectedError
 
 
 class _FakeGen:
@@ -152,7 +153,7 @@ def test_missing_selected_model_raises_instead_of_falling_back():
     img = Image.new("RGB", (256, 256), (1, 2, 3))
     detector = _FakeDetector([(100, 100, 150, 150)])
     config = _base_config(face_model=None)
-    with pytest.raises(ValueError, match="mediapipe"):
+    with pytest.raises(ModelNotSelectedError, match="mediapipe"):
         _run(config, img, detector)
 
 
@@ -160,7 +161,7 @@ def test_missing_yolo_model_raises_when_backend_is_yolo():
     img = Image.new("RGB", (256, 256), (1, 2, 3))
     detector = _FakeDetector([(100, 100, 150, 150)])
     config = _base_config(detection_backend="yolo", yolo_model=None)
-    with pytest.raises(ValueError, match="yolo"):
+    with pytest.raises(ModelNotSelectedError, match="yolo"):
         _run(config, img, detector)
 
 

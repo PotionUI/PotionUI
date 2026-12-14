@@ -44,6 +44,10 @@ class NativeEngineUnsupportedError(NativeEngineError):
     """A checkpoint / file type / architecture the native engine cannot handle."""
 
 
+class ModelNotSelectedError(ValueError):
+    pass
+
+
 class HostMemoryExhaustedError(NativeEngineError):
     """Refusing to place a component because host RAM cannot survive it.
 

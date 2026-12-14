@@ -4,6 +4,7 @@ export const FAILURE_ALERT_CATEGORIES: { value: string; label: string }[] = [
 	{ value: 'worker_gpu_restart_required', label: 'Worker GPU needs a restart' },
 	{ value: 'host_ram_oom', label: 'Host RAM exhausted' },
 	{ value: 'missing_model_file', label: 'Missing model file' },
+	{ value: 'model_not_selected', label: 'Model not selected' },
 	{ value: 'disk_full', label: 'Disk full' },
 	{ value: 'corrupt_weights', label: 'Corrupt weights' },
 	{ value: 'auth_required', label: 'Credentials required' },

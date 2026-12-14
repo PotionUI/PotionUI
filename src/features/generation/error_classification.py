@@ -85,6 +85,13 @@ _CATEGORIES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
             "Check the file wasn't moved or deleted on disk",
         ),
     ),
+    "model_not_selected": (
+        "A model this preset needs was not selected.",
+        (
+            "Pick the model in the preset's model fields",
+            "If the picker offers none, assign the model to the user or a group they belong to in Administration -> Models",
+        ),
+    ),
     "disk_full": (
         "The disk is full.",
         (
@@ -199,6 +206,10 @@ _USER_CATEGORIES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     ),
     "missing_model_file": (
         "A model this needs isn't available on the server.",
+        ("Try a different model", _ASK_ADMIN),
+    ),
+    "model_not_selected": (
+        "A model this needs isn't available to your account.",
         ("Try a different model", _ASK_ADMIN),
     ),
     "disk_full": (
@@ -378,6 +389,11 @@ def _is_host_ram_exhausted(exc: BaseException) -> bool:
 def _is_missing_model_file(exc: BaseException) -> bool:
     return isinstance(exc, FileNotFoundError) and _has_any(str(exc).lower(), _MODEL_FILE_EXTENSIONS)
 
+
+def _is_model_not_selected(exc: BaseException) -> bool:
+    from src.platform.runtime.native.errors import ModelNotSelectedError
+
+    return isinstance(exc, ModelNotSelectedError)
 
 def _is_disk_full(exc: BaseException) -> bool:
     return isinstance(exc, OSError) and exc.errno == errno.ENOSPC

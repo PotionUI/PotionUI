@@ -200,6 +200,24 @@ export function pendingCandidateSets(frame: Frame): Revision[][] {
 		.sort((a, b) => newest(b) - newest(a) || top(b) - top(a));
 }
 
+export function activeSet(sets: Revision[][], group: string | null): Revision[] {
+	return sets.find((set) => set[0]?.candidate_group === group) ?? sets[0] ?? [];
+}
+
+export function stepIndex(length: number, index: number, by: number): number {
+	if (length <= 0 || index < 0) return -1;
+	return Math.min(length - 1, Math.max(0, index + by));
+}
+
+export function candidateAspect(candidates: Revision[]): string {
+	const known = candidates.find((c) => c.width && c.height);
+	return known ? `${known.width}/${known.height}` : '9/16';
+}
+
+export function canMakeCurrent(revision: Revision): boolean {
+	return revision.state === 'ready' && !['pending', 'dismissed', 'rejected'].includes(revision.candidate_state ?? '');
+}
+
 export function pendingCandidateGroup(frame: Frame): Revision[] {
 	return pendingCandidateSets(frame)[0] ?? [];
 }

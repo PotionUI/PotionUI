@@ -20,6 +20,12 @@ export interface Live {
 	isSocketUp(): boolean;
 }
 
+export function sameData(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+	return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export function createLive(deps: LiveDeps): Live {
 	const debounceMs = deps.debounceMs ?? 250;
 	const pollMs = deps.pollMs ?? 15000;

@@ -226,3 +226,22 @@ def test_tables_are_created_idempotently(plugin_db):
         "storyline_comments",
         "storyline_activity",
     )
+
+
+def test_a_set_aside_candidate_finishing_later_does_not_notify(world):
+    tree = make(world.user)
+    frame = frame_of(tree)
+    world.media.add_running("genc")
+    created = service.add_candidates(world.agent, frame["id"], {"sources": [{"output_id": "img2"}, {"generation_id": "genc"}]})
+    service.pick_candidate(world.user, frame["id"], created[0]["id"])
+    world.pushes.socket("u1")
+    world.pushes.messages.clear()
+    world.notices.clear()
+    events.NOTIFIER.reset()
+    world.media.finish("genc", "outc")
+    service.complete_pending("genc", "completed")
+    assert world.notices == []
+    assert len(world.pushes.messages) == 1
+    state = frame_state(world, tree)
+    assert state["current_revision_id"] == created[0]["id"]
+    assert [r["candidate_state"] for r in state["revisions"] if r["id"] == created[1]["id"]] == ["dismissed"]

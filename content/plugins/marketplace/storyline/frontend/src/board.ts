@@ -59,7 +59,7 @@ export function frameVersion(frame: Frame): number {
 }
 
 export function pendingRevision(frame: Frame): Revision | null {
-	return frame.revisions.find((r) => r.state === 'pending' && r.candidate_state !== 'dismissed') ?? null;
+	return frame.revisions.find((r) => r.state === 'pending' && r.candidate_state !== 'dismissed' && r.candidate_state !== 'rejected') ?? null;
 }
 
 export function pendingCandidates(frame: Frame): Revision[] {

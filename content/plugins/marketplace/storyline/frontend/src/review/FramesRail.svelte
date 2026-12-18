@@ -51,7 +51,7 @@
 			</span>
 			<span class="flex items-baseline justify-between gap-1 text-sm">
 				<span class="truncate {frame.id === activeId ? 'text-signal' : 'text-fg-muted'}"><span class="font-semibold">{label.letter}</span>{label.name ? ` · ${label.name}` : ''}</span>
-				<span class="shrink-0 font-mono tabular-nums text-fg-subtle">{candidates.length > 0 && !revision ? `${candidates.length} cand.` : revision ? `v${revision.number}` : ''}</span>
+				<span class="shrink-0 font-mono tabular-nums text-fg-subtle">{candidates.length > 0 && !revision ? `${candidates.length} to pick` : revision ? `v${revision.number}` : ''}</span>
 			</span>
 		</button>
 	{/each}

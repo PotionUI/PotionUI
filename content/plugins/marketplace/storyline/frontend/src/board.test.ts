@@ -13,7 +13,8 @@ import {
 	stepDuration,
 	toggleSelection,
 	blockCover,
-	pendingGeneration
+	pendingGeneration,
+	pendingRevision
 } from './board.ts';
 import { block, clip, frame, rev } from './fixtures.test-helpers.ts';
 import type { Storyline } from './types.ts';
@@ -149,4 +150,12 @@ test('thumbOf builds history thumbnails and falls back for library items', () =>
 	assert.equal(thumbOf({ origin: { kind: 'history', fileId: 'f1' } }), '/api/media/files/f1?size=medium');
 	assert.equal(thumbOf({ origin: { kind: 'library' }, item: { thumbnail_url: '/t.png' } }), '/t.png');
 	assert.equal(thumbOf({}), null);
+});
+
+test('pendingRevision ignores generating candidates that were dismissed or rejected', () => {
+	const f = (state: 'dismissed' | 'rejected' | 'pending') =>
+		frame({ revisions: [rev({ id: 'c1', state: 'pending', candidate_group: 'g', candidate_state: state })], current_revision_id: null });
+	assert.equal(pendingRevision(f('dismissed')), null);
+	assert.equal(pendingRevision(f('rejected')), null);
+	assert.equal(pendingRevision(f('pending'))?.id, 'c1');
 });

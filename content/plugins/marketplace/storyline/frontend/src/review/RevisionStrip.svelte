@@ -2,6 +2,7 @@
 	import Host from './Host.svelte';
 	import { generationHref, shortId } from './host.ts';
 	import { relativeTime } from '../format.ts';
+	import { canMakeCurrent } from './comments.ts';
 	let { revisions, viewedId, currentId, comparing = false, compareIds = [], onSelect, onSetCurrent, onCompare, busy = false } = $props();
 	let viewed = $derived(revisions.find((r) => r.id === viewedId) ?? null);
 	let canCompare = $derived(revisions.filter((r) => r.state === 'ready').length > 1);
@@ -39,7 +40,7 @@
 	{#if canCompare && onCompare}
 		<Host name="Button" props={{ variant: comparing ? 'secondary' : 'ghost', size: 'sm', icon: 'editor-compare', pressed: comparing, onclick: onCompare, children: 'Compare' }} />
 	{/if}
-	{#if viewed && viewed.id !== currentId && viewed.state === 'ready' && onSetCurrent}
+	{#if viewed && viewed.id !== currentId && canMakeCurrent(viewed) && onSetCurrent}
 		<Host name="Button" props={{ variant: 'secondary', size: 'sm', disabled: busy, onclick: () => onSetCurrent?.(viewed), children: 'Make current' }} />
 	{/if}
 	<span class="ml-auto flex shrink-0 items-center gap-3 font-mono text-sm tabular-nums text-fg-subtle">

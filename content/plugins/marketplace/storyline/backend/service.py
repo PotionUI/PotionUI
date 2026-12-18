@@ -993,7 +993,7 @@ def complete_pending(generation_id: str, status: str) -> int:
         ready = values["state"] == "ready"
         subject = "frame" if revision["subject_kind"] == "frame" else "clip"
         blocks: Optional[List[str]] = None
-        if ready:
+        if ready and revision["candidate_state"] not in ("dismissed", "rejected"):
             if subject == "frame":
                 frame = board.frame_by_id.get(revision["subject_id"])
                 blocks = [frame["block_id"]] if frame else []

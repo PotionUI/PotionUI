@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLive, type Outcome } from './live.ts';
+import { createLive, sameData, type Outcome } from './live.ts';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -105,4 +105,12 @@ test('no socket factory means polling', async () => {
 	await wait(45);
 	live.stop();
 	assert.ok(calls.list >= 2);
+});
+
+test('sameData treats an identical refetch as unchanged', () => {
+	assert.equal(sameData({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] }), true);
+	assert.equal(sameData({ a: 1 }, { a: 2 }), false);
+	assert.equal(sameData(null, { a: 1 }), false);
+	assert.equal(sameData(null, null), true);
+	assert.equal(sameData([], []), true);
 });

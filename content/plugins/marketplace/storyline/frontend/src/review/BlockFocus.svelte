@@ -1,4 +1,5 @@
 <script>
+	import { tick } from 'svelte';
 	import Host from './Host.svelte';
 	import MediaStage from './MediaStage.svelte';
 	import PinLayer from './PinLayer.svelte';
@@ -8,7 +9,7 @@
 	import CompareStage from './CompareStage.svelte';
 	import Candidates from './Candidates.svelte';
 	import { bindHost, isTypingTarget, toast } from './host.ts';
-	import { commentCounts, frameTitle, neighbour, nextNumber, pendingCandidateGroup, pendingCandidateSets, scopeComments, shownPins, viewedRevision, visibleRevisions } from './comments.ts';
+	import { activeSet, commentCounts, frameTitle, neighbour, nextNumber, pendingCandidateSets, scopeComments, shownPins, viewedRevision, visibleRevisions } from './comments.ts';
 	import * as api from '../api.ts';
 	import { refresh } from '../store.svelte.ts';
 	let { storyline, blockId, frameId = null, go, back, host = null, compare = undefined } = $props();
@@ -35,6 +36,9 @@
 	let compareIds = $state(null);
 	let compareMode = $state('side');
 	let candidatesOpen = $state(false);
+	let pinnedGroup = $state(null);
+	let ownClose = false;
+	let watched = null;
 	let busy = $state(false);
 	let media = $state(null);
 	let stageEl = $state();
@@ -51,7 +55,8 @@
 	let counts = $derived(commentCounts(comments));
 	let shown = $derived(activeFrame ? shownPins(comments, activeFrame.id, viewed) : { real: [], ghosts: [], ghostLabel: '' });
 	let candidateSets = $derived(activeFrame ? pendingCandidateSets(activeFrame) : []);
-	let candidates = $derived(candidateSets[0] ?? []);
+	let candidates = $derived(activeSet(candidateSets, pinnedGroup));
+	let setIndex = $derived(candidates.length > 0 ? candidateSets.findIndex((set) => set[0]?.candidate_group === candidates[0].candidate_group) : -1);
 	let inCandidates = $derived(candidates.length > 0 && (candidatesOpen || !viewed));
 	let compareRevs = $derived.by(() => {
 		if (!compareIds || compareIds.length < 2 || !activeFrame)
@@ -90,14 +95,36 @@
 			ownFrameId = frameId;
 	});
 	$effect(() => {
+		const group = inCandidates ? (candidates[0]?.candidate_group ?? null) : null;
+		if (group !== pinnedGroup)
+			pinnedGroup = group;
+	});
+	$effect(() => {
+		if (candidates.length === 0 && candidatesOpen)
+			candidatesOpen = false;
+	});
+	$effect(() => {
+		const frame = activeFrame?.id ?? null;
+		const open = candidates.length > 0;
+		const was = watched;
+		watched = open ? frame : null;
+		if (was && was === frame && !open && !ownClose)
+			toast('info', 'The open candidates were closed elsewhere');
+	});
+	$effect(() => {
 		if (compare === undefined)
 			return;
 		compareIds = compare && compare.length >= 2 ? compare : null;
 	});
-	function failed(error, fallback) {
+	async function failed(error, fallback, conflict) {
+		if (conflict && error?.status === 409) {
+			toast('info', conflict);
+			await refresh();
+			return;
+		}
 		toast('error', api.errorMessage(error, fallback));
 	}
-	async function act(action, fallback) {
+	async function act(action, fallback, conflict = '') {
 		if (busy)
 			return false;
 		busy = true;
@@ -107,7 +134,7 @@
 			return true;
 		}
 		catch (error) {
-			failed(error, fallback);
+			await failed(error, fallback, conflict);
 			return false;
 		}
 		finally {
@@ -192,14 +219,16 @@
 		if (!activeFrame)
 			return;
 		const frame = activeFrame;
-		const before = viewedByFrame;
-		viewedByFrame = { ...viewedByFrame, [frame.id]: revision.id };
-		candidatesOpen = false;
-		const ok = await act(() => api.pickCandidate(frame.id, revision.id), 'Could not pick this candidate');
-		if (!ok) {
-			viewedByFrame = before;
-			candidatesOpen = true;
-		}
+		ownClose = true;
+		const ok = await act(async () => {
+			await api.pickCandidate(frame.id, revision.id);
+			const { [frame.id]: _dropped, ...rest } = viewedByFrame;
+			viewedByFrame = rest;
+		}, 'Could not pick this candidate', 'Those candidates changed before you picked. Showing the latest.');
+		if (ok)
+			candidatesOpen = false;
+		await tick();
+		ownClose = false;
 	}
 	async function reject(reason, allSets) {
 		if (!activeFrame || candidates.length === 0)
@@ -208,10 +237,12 @@
 		const body = allSets ? {} : { candidate_group: candidates[0].candidate_group };
 		if (reason)
 			body.reason = reason;
-		candidatesOpen = false;
-		const ok = await act(() => api.rejectCandidates(frame.id, body), 'Could not reject the candidates');
-		if (!ok)
-			candidatesOpen = true;
+		ownClose = true;
+		const ok = await act(() => api.rejectCandidates(frame.id, body), 'Could not reject the candidates', 'Those candidates changed before you rejected them. Showing the latest.');
+		if (ok)
+			candidatesOpen = false;
+		await tick();
+		ownClose = false;
 	}
 
 	async function toggleApprove() {
@@ -287,7 +318,7 @@
 						title={frameTitle(activeFrame, activeIndex)}
 						{candidates}
 						{busy}
-						setLabel={candidateSets.length > 1 ? `Set 1 of ${candidateSets.length}` : ''}
+						setLabel={candidateSets.length > 1 ? `Set ${setIndex + 1} of ${candidateSets.length}` : ''}
 						moreSets={candidateSets.length > 1}
 						onReject={reject}
 						onPick={pick}
@@ -307,6 +338,8 @@
 						onClose={() => setCompare(null)}
 						onSelect={selectComment}
 					/>
+				{:else if !viewed}
+					<Host name="EmptyState" props={{ icon: 'image', title: 'No picture on this frame yet', description: 'Ask your agent for a new one, or add one yourself.' }} />
 				{:else}
 					<MediaStage revision={viewed} bind:media>
 						<PinLayer
@@ -329,28 +362,32 @@
 						{/if}
 						{#if dims}<span class="rounded border border-line-strong bg-canvas/90 px-2 py-1 font-mono tabular-nums text-fg-muted max-md:hidden">{dims}</span>{/if}
 					</div>
-					<div class="absolute right-3 top-3 z-20 flex items-center gap-2">
+					<div class="absolute right-3 top-3 z-20 flex flex-col items-end gap-2">
+						<div class="flex items-center gap-2">
+							{#if shown.ghosts.length > 0 && shown.ghostLabel}
+								<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: showGhosts ? 'eyes' : 'eye-off', pressed: showGhosts, onclick: () => (showGhosts = !showGhosts), children: shown.ghostLabel }} />
+								<span class="max-md:hidden">
+									<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'editor-compare', onclick: toggleCompare, children: `Compare ${shown.ghostLabel.replace(' pins', '')}` }} />
+								</span>
+							{:else}
+								<span class="max-md:hidden">
+									<Host name="IconButton" props={{ icon: 'pin', label: armed ? 'Stop pinning' : 'Pin on the frame', size: 'sm', variant: 'overlay', active: !!armed, ariaPressed: !!armed, onclick: () => (mode = armed ? 'block' : 'point') }} />
+								</span>
+								<span class="max-md:hidden">
+									<Host name="IconButton" props={{ icon: 'expand', label: 'Fullscreen', size: 'sm', variant: 'overlay', onclick: fullscreen }} />
+								</span>
+								<Host name="IconButton" props={{ icon: showPins ? 'eyes' : 'eye-off', label: showPins ? 'Hide pins' : 'Show pins', size: 'sm', variant: 'overlay', ariaPressed: showPins, onclick: () => (showPins = !showPins) }} />
+							{/if}
+							<span class="md:hidden">
+								<Host name="IconButton" props={{ icon: 'editor-compare', label: 'Compare revisions', size: 'sm', variant: 'overlay', onclick: toggleCompare }} />
+							</span>
+						</div>
 						{#if candidates.length > 0}
-							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'copy', onclick: () => (candidatesOpen = true), children: `Pick 1 of ${candidates.length}${candidateSets.length > 1 ? ` · set 1 of ${candidateSets.length}` : ''}` }} />
-							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'close', disabled: busy, onclick: () => reject('', false), children: 'Reject' }} />
+							<div class="flex items-center gap-2" data-candidates-offer>
+								<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'copy', onclick: () => (candidatesOpen = true), children: `Choose from ${candidates.length} candidates${candidateSets.length > 1 ? ` · set ${setIndex + 1} of ${candidateSets.length}` : ''}` }} />
+								<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'close', disabled: busy, onclick: () => reject('', false), children: candidateSets.length > 1 ? 'Reject set' : 'Reject' }} />
+							</div>
 						{/if}
-						{#if shown.ghosts.length > 0 && shown.ghostLabel}
-							<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: showGhosts ? 'eyes' : 'eye-off', pressed: showGhosts, onclick: () => (showGhosts = !showGhosts), children: shown.ghostLabel }} />
-							<span class="max-md:hidden">
-								<Host name="Button" props={{ variant: 'overlay', size: 'sm', icon: 'editor-compare', onclick: toggleCompare, children: `Compare ${shown.ghostLabel.replace(' pins', '')}` }} />
-							</span>
-						{:else}
-							<span class="max-md:hidden">
-								<Host name="IconButton" props={{ icon: 'pin', label: armed ? 'Stop pinning' : 'Pin on the frame', size: 'sm', variant: 'overlay', active: !!armed, ariaPressed: !!armed, onclick: () => (mode = armed ? 'block' : 'point') }} />
-							</span>
-							<span class="max-md:hidden">
-								<Host name="IconButton" props={{ icon: 'expand', label: 'Fullscreen', size: 'sm', variant: 'overlay', onclick: fullscreen }} />
-							</span>
-							<Host name="IconButton" props={{ icon: showPins ? 'eyes' : 'eye-off', label: showPins ? 'Hide pins' : 'Show pins', size: 'sm', variant: 'overlay', ariaPressed: showPins, onclick: () => (showPins = !showPins) }} />
-						{/if}
-						<span class="md:hidden">
-							<Host name="IconButton" props={{ icon: 'editor-compare', label: 'Compare revisions', size: 'sm', variant: 'overlay', onclick: toggleCompare }} />
-						</span>
 					</div>
 					{#if hint}
 						<div class="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 max-md:hidden">

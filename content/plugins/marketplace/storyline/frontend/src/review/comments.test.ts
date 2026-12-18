@@ -2,7 +2,11 @@ import { describe, it } from 'node:test';
 import { expect } from './expect.test-helpers.ts';
 import type { Block, Comment, Frame, Revision, Storyline } from '../types.ts';
 import {
+	activeSet,
 	addressedNumbers,
+	candidateAspect,
+	canMakeCurrent,
+	stepIndex,
 	commentCounts,
 	defaultFilter,
 	filterComments,
@@ -234,5 +238,48 @@ describe('rejected candidates', () => {
 		], 'v1');
 		expect(pendingCandidateSets(f)).toEqual([]);
 		expect(visibleRevisions(f).map((r) => r.id)).toEqual(['v1', 'v2', 'v3']);
+	});
+});
+
+describe('candidate viewer helpers', () => {
+	const at = (n: number) => `2026-01-01T00:0${n}:00Z`;
+	const sets = [
+		[
+			revision('c', 3, { candidate_group: 'B', candidate_state: 'pending', created_at: at(5) }),
+			revision('d', 4, { candidate_group: 'B', candidate_state: 'pending', created_at: at(5) })
+		],
+		[
+			revision('a', 1, { candidate_group: 'A', candidate_state: 'pending', created_at: at(1) }),
+			revision('b', 2, { candidate_group: 'A', candidate_state: 'pending', created_at: at(1) })
+		]
+	];
+
+	it('keeps the set being looked at when a newer set arrives', () => {
+		expect(activeSet(sets, 'A')[0].id).toBe('a');
+		expect(activeSet(sets, null)[0].id).toBe('c');
+		expect(activeSet(sets, 'gone')[0].id).toBe('c');
+		expect(activeSet([], 'A')).toEqual([]);
+	});
+
+	it('steps through candidates without wrapping', () => {
+		expect(stepIndex(3, 0, 1)).toBe(1);
+		expect(stepIndex(3, 2, 1)).toBe(2);
+		expect(stepIndex(3, 0, -1)).toBe(0);
+		expect(stepIndex(3, -1, 1)).toBe(-1);
+		expect(stepIndex(0, 0, 1)).toBe(-1);
+	});
+
+	it('gives pending candidates the same aspect as the finished ones', () => {
+		const mixed = [revision('p', 1, { width: null, height: null, state: 'pending' }), revision('r', 2, { width: 1024, height: 576 })];
+		expect(candidateAspect(mixed)).toBe('1024/576');
+		expect(candidateAspect([revision('p', 1, { width: null, height: null })])).toBe('9/16');
+	});
+
+	it('only offers Make current for finished revisions that are not candidates or rejected', () => {
+		expect(canMakeCurrent(revision('a', 1))).toBe(true);
+		expect(canMakeCurrent(revision('b', 2, { candidate_group: 'X', candidate_state: 'picked' }))).toBe(true);
+		expect(canMakeCurrent(revision('c', 3, { candidate_group: 'X', candidate_state: 'rejected' }))).toBe(false);
+		expect(canMakeCurrent(revision('d', 4, { candidate_group: 'X', candidate_state: 'pending' }))).toBe(false);
+		expect(canMakeCurrent(revision('e', 5, { state: 'pending' }))).toBe(false);
 	});
 });

@@ -1,5 +1,5 @@
 import { bindApi, getStoryline, listStorylines, errorMessage, type HostApi } from './api.ts';
-import { createLive, type Live, type Message, type Outcome } from './live.ts';
+import { createLive, sameData, type Live, type Message, type Outcome } from './live.ts';
 import type { Storyline, StorylineSummary } from './types.ts';
 
 interface StoreState {
@@ -44,7 +44,7 @@ async function fetchCurrent(id: string, showLoading = false): Promise<Outcome> {
 	try {
 		const next = await getStoryline(id);
 		if (mine === seq && id === currentId) {
-			store.storyline = next;
+			if (!sameData(store.storyline, next)) store.storyline = next;
 			store.error = null;
 		}
 		return 'ok';

@@ -7,17 +7,24 @@
 	import { formatSeconds } from '../format.ts';
 	import * as api from '../api.ts';
 	import { refresh } from '../store.svelte.ts';
+	import { toast } from '../review/host.ts';
 
 	let { block, blocks, height, ratio, selected = false, selecting = false, dragging = false, dropSide = null, ongo, onselect, onmenu, ondragstart, ondragover, ondrop, ondragend, oncandidates } = $props();
 
 	const number = $derived(blockNumber(block, blocks));
 	const candidateFrame = $derived(block.frames.find((f) => pendingCandidates(f).length > 0) ?? null);
+	let rejecting = $state(false);
 	async function rejectSet(frame) {
+		if (rejecting) return;
+		rejecting = true;
 		try {
 			await api.rejectCandidates(frame.id, { candidate_group: pendingCandidates(frame)[0]?.candidate_group });
 			await refresh();
-		} catch {
-			return;
+		} catch (error) {
+			toast('error', api.errorMessage(error, 'Could not reject the candidates'));
+			await refresh();
+		} finally {
+			rejecting = false;
 		}
 	}
 	const candidateCount = $derived(candidateFrame ? pendingCandidates(candidateFrame).length : 0);
@@ -98,9 +105,9 @@
 			<div class="absolute right-2 bottom-2 left-2 flex items-center gap-1">
 				<button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 rounded border border-signal bg-canvas/90 px-2 py-1 text-sm text-signal" onclick={() => oncandidates?.(block, candidateFrame)}>
 					<Glyph name="image" size={12} />
-					Pick 1 of {candidateCount}
+					<span class="truncate">{candidateCount} candidates to pick</span>
 				</button>
-				<button type="button" class="rounded border border-line-strong bg-canvas/90 px-2 py-1 text-sm text-fg-muted hover:text-fg" aria-label="Reject these candidates" onclick={() => rejectSet(candidateFrame)}>Reject</button>
+				<button type="button" class="rounded border border-line-strong bg-canvas/90 px-2 py-1 text-sm text-fg-muted hover:text-fg" aria-label="Reject these candidates" disabled={rejecting} onclick={() => rejectSet(candidateFrame)}>Reject</button>
 			</div>
 		{/if}
 	</div>

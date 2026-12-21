@@ -21,11 +21,13 @@ costs and the usual problems.
 
 ### Before you start
 
-1. An account on the Kling AI developer platform, from the documentation at
-   [kling.ai/document-api](https://kling.ai/document-api).
-2. An API key: in the Kling AI developer console, open **API Keys** and choose **Create a new API Key**.
-   Kling shows it only once, so copy it now; you will paste it into PotionUI in a moment.
-3. Credit on the account: a prepaid resource pack or a balance. Without credit, generations fail.
+1. An account on the Kling AI developer platform at [kling.ai/dev](https://kling.ai/dev). It is the same
+   login as your Kling AI web account.
+2. An API key: open [kling.ai/dev/api-key](https://kling.ai/dev/api-key), log in and choose
+   **Create a new API Key**. Kling shows it only once, so copy it now; you will paste it into PotionUI in a moment.
+3. Credit on the account: a prepaid resource pack or a balance, from
+   [kling.ai/dev/pricing](https://kling.ai/dev/pricing). Packs for video and for pictures are sold separately.
+   Without credit, generations fail.
 4. If you limit the key to certain IP addresses in the console (**API Keys → Edit**), add this server's
    public address, or every request will be refused.
 

@@ -43,3 +43,15 @@ def test_reference_to_video_has_a_references_tab_between_generation_and_provider
     tabs = next(field for field in form["fields"] if field["type"] == "tabs")["children"]
 
     assert [tab["label"] for tab in tabs] == ["Generation", "References", "Provider options"]
+
+
+def test_image_to_video_takes_a_plain_start_and_end_picture_wired_into_the_cloud_request():
+    generate = next(pipe for pipe in pipes("img2video") if pipe["name"] == "cloud_generate")
+    loaders = {pipe["id"] for pipe in pipes("img2video") if pipe["name"] == "media_loader"}
+    form = load(PRESET / "modes" / "img2video" / "form.yml")
+    tabs = next(field for field in form["fields"] if field["type"] == "tabs")["children"]
+
+    assert loaders == {"first_frame_loader", "last_frame_loader"}
+    assert ["first_frame", "first_frame_loader", "image"] in generate["input"]
+    assert ["last_frame", "last_frame_loader", "image"] in generate["input"]
+    assert [tab["label"] for tab in tabs] == ["Generation", "Frames", "Provider options"]

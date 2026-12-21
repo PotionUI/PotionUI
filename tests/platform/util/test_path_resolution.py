@@ -134,3 +134,12 @@ class TestIsWithinWindows:
 
     def test_forward_slashes_are_normalised(self):
         assert is_within("C:\\Base", "C:/base/sub/x")
+
+
+class TestResolveMediaRefShape:
+    @pytest.mark.parametrize("ref", [{"path": 5}, {"relative_path": ["a.png"]}, {"path": "a.png", "relative_path": 7}])
+    def test_a_non_text_path_is_a_reported_error_not_a_crash(self, tmp_path, ref):
+        errors = []
+
+        assert resolve_media_ref(ref, tmp_path, "media[0]", errors) is None
+        assert errors == ["media[0]: media 'path' and 'relative_path' must be text"]

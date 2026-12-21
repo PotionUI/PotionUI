@@ -299,6 +299,8 @@ def bind_form(
     plan = _plan_capabilities(field_index, values, preset_template, mode, cloud_capabilities)
     cloud_params: Dict[str, Any] = {}
     hidden_fields = _hidden_field_names(form.fields, values, preset_id=preset_id, mode=mode)
+    if isinstance(raw.get("video_director"), dict):
+        hidden_fields |= {name for name, spec in field_index.items() if getattr(spec, "hidden_when_video_director", False)}
 
     for name, spec in field_index.items():
         if name in plan.unsupported:

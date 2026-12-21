@@ -8,6 +8,7 @@ import pytest
 
 from src.features.llm.tools.base import ToolContext
 from src.features.llm.tools.builtin.start_generation_tool import StartGenerationTool
+from src.features.video_director.normalize import VideoDirectorValidationError
 
 
 def make_context(
@@ -168,6 +169,33 @@ class TestExecuteConfirmed:
         )
         assert result.success is False
         assert "backend unavailable" in result.error.lower() or "failed" in result.error.lower()
+
+    @pytest.mark.asyncio
+    async def test_a_rejected_director_document_names_what_is_wrong_for_a_regular_user(self):
+        orchestrator = AsyncMock()
+        orchestrator.start_generation.side_effect = VideoDirectorValidationError(
+            ["missing schema_version", "unsupported mode 'single': allowed modes are ['i2v']"]
+        )
+        result = await StartGenerationTool().execute_confirmed(
+            make_context(generation_orchestrator=orchestrator), preset_id="kling/video",
+        )
+        assert result.success is False
+        assert "missing schema_version" in result.error
+        assert "unsupported mode 'single'" in result.error
+        assert "Something went wrong" not in result.error
+        assert "unexpectedly" not in result.error
+
+    @pytest.mark.asyncio
+    async def test_a_validation_error_hides_server_paths_from_a_regular_user(self):
+        orchestrator = AsyncMock()
+        orchestrator.start_generation.side_effect = VideoDirectorValidationError(
+            ["media: media path '/srv/storage/u1/a.png' does not exist"]
+        )
+        result = await StartGenerationTool().execute_confirmed(
+            make_context(generation_orchestrator=orchestrator), preset_id="kling/video",
+        )
+        assert "does not exist" in result.error
+        assert "/srv/storage" not in result.error
 
     @pytest.mark.asyncio
     async def test_a_regular_user_gets_the_safe_summary_never_the_raw_exception(self):

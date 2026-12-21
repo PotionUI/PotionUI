@@ -123,6 +123,9 @@ def resolve_media_ref(
     # `storage_path` double-prefixes one shape or the other. Try each key,
     # first as an absolute path, then joined onto the storage root.
     raws = [r for r in (media_ref.get("path"), media_ref.get("relative_path")) if r]
+    if not all(isinstance(r, str) for r in raws):
+        errors.append(f"{context}: media 'path' and 'relative_path' must be text")
+        return None
     resolved = None
     escaped = False
     for raw in raws:

@@ -26,6 +26,7 @@ from src.features.presets.operations.access import preset_available_to_user
 from src.features.presets.retired_modes import replacement_note
 from src.features.presets.regional_prompt import OPTION_KEY, offers_regional_prompt, regional_prompt_modes
 from src.features.sessions.generate import Overrides, SessionRequestError
+from src.platform.security.failure_text import basename_paths
 from src.pipelines.pipes._shared.regional import normalize_regional_prompt
 
 logger = logging.getLogger(__name__)
@@ -414,6 +415,13 @@ class StartGenerationTool(BaseTool):
                 success=False,
                 data="",
                 error=f"The form values were rejected: {e}. Fix those fields and call start_generation again.",
+            )
+        except ValueError as e:
+            message = str(e) if context.is_admin else basename_paths(str(e))
+            return ToolResult(
+                success=False,
+                data="",
+                error=f"The request was rejected: {message}. Fix the request and call start_generation again.",
             )
         except Exception as e:
             logger.error(f"Failed to start generation: {e}")

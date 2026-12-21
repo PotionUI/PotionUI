@@ -216,3 +216,27 @@ def test_the_reaction_schema_accepts_set_required():
     spec = ReactionSpec.model_validate({"when": {"field": "a", "equals": 1}, "then": {"set_required": True}})
 
     assert spec.then.set_required is True
+
+
+def _director_field():
+    return FieldTemplate(type="image", name="start", required=True, hidden_when_video_director=True)
+
+
+def test_required_field_hidden_when_video_director_is_not_required_once_a_director_document_is_sent():
+    preset = _preset([_director_field()])
+
+    bound = _bind(preset, {"video_director": {"mode": "i2v"}})
+
+    assert bound.values["start"] in (None, "")
+
+
+def test_required_field_hidden_when_video_director_is_still_required_without_a_director_document():
+    preset = _preset([_director_field()])
+
+    assert "start" in _field_errors(preset, {})
+
+
+def test_a_field_without_the_director_flag_stays_required_next_to_a_director_document():
+    preset = _preset([FieldTemplate(type="image", name="start", required=True)])
+
+    assert "start" in _field_errors(preset, {"video_director": {"mode": "i2v"}})

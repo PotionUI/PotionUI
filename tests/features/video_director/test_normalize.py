@@ -1692,3 +1692,48 @@ def test_invalid_document_rejected(storage_dir, build_doc, caps, fragments, matc
         normalize_video_director(build_doc(), caps, str(storage_dir))
     for fragment in fragments:
         assert fragment in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "key,value,fragment",
+    [
+        ("settings", "x", "settings must be an object"),
+        ("settings", 5, "settings must be an object"),
+        ("settings", [1], "settings must be an object"),
+        ("segments", 5, "segments must be a list"),
+        ("segments", {"id": "seg-1"}, "segments must be a list"),
+        ("media", 5, "media must be a list"),
+        ("audio", "x", "audio must be a list"),
+        ("ic_lora", {}, "ic_lora must be a list"),
+        ("mode", [], "mode must be a string"),
+        ("mode", 5, "mode must be a string"),
+    ],
+)
+def test_a_hand_built_document_with_a_wrong_shaped_part_is_a_validation_error_naming_it(storage_dir, key, value, fragment):
+    doc = _base_doc("i2v")
+    doc[key] = value
+    with pytest.raises(VideoDirectorValidationError) as excinfo:
+        normalize_video_director(doc, LTX_CAPS, str(storage_dir))
+    assert fragment in str(excinfo.value)
+
+
+def test_a_document_that_is_not_an_object_is_a_validation_error(storage_dir):
+    with pytest.raises(VideoDirectorValidationError) as excinfo:
+        normalize_video_director([], LTX_CAPS, str(storage_dir))
+    assert "must be an object" in str(excinfo.value)
+
+
+def test_a_media_entry_with_a_non_text_path_is_a_validation_error(storage_dir):
+    doc = _base_doc("i2v")
+    doc["media"] = [{"id": "m-1", "role": "first", "segment_id": "seg-1", "at": 0, "strength": 1, "media": {"path": 5}}]
+    with pytest.raises(VideoDirectorValidationError) as excinfo:
+        normalize_video_director(doc, LTX_CAPS, str(storage_dir))
+    assert "must be text" in str(excinfo.value)
+
+
+def test_the_hand_built_document_from_the_api_report_names_both_problems(storage_dir):
+    doc = {"mode": "single", "settings": {"duration": 5}, "segments": [{"id": "seg-1", "prompt": "a lighthouse"}], "media": []}
+    with pytest.raises(VideoDirectorValidationError) as excinfo:
+        normalize_video_director(doc, LTX_CAPS, str(storage_dir))
+    assert "missing schema_version" in str(excinfo.value)
+    assert "unsupported mode 'single'" in str(excinfo.value)

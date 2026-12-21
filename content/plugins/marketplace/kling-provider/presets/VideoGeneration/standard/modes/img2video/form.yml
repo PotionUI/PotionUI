@@ -9,6 +9,11 @@ fields:
         configuration: {icon: "generation", icon_display: "icon_only"}
         children: "{{ paths.preset }}/modes/img2video/tabs/generation.yml"
       - type: "tab"
+        anchor: "frames"
+        label: "Frames"
+        configuration: {icon: "image", icon_display: "icon_only"}
+        children: "{{ paths._shared }}/cloud/tabs/references_img2video.yml"
+      - type: "tab"
         anchor: "provider_options"
         label: "Provider options"
         configuration: {icon: "settings", icon_display: "icon_only"}

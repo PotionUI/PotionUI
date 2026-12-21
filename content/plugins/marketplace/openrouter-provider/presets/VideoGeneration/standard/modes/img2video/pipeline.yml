@@ -1,4 +1,20 @@
 pipeline:
+  - name: "media_loader"
+    id: "first_frame_loader"
+    enabled: "{{ not (form.video_director | default(false)) and (form.first_frame or '') != '' }}"
+    configuration:
+      media:
+        - type: "image"
+          path: "{{ form.first_frame.path | default(form.first_frame) }}"
+
+  - name: "media_loader"
+    id: "last_frame_loader"
+    enabled: "{{ not (form.video_director | default(false)) and (form.first_frame or '') != '' and (form.last_frame or '') != '' }}"
+    configuration:
+      media:
+        - type: "image"
+          path: "{{ form.last_frame.path | default(form.last_frame) }}"
+
   - name: "param_emitter"
     id: "param_emitter"
     enabled: true
@@ -14,6 +30,9 @@ pipeline:
   - name: "cloud_generate"
     id: "cloud_generate"
     enabled: true
+    input:
+      - ["first_frame", "first_frame_loader", "image"]
+      - ["last_frame", "last_frame_loader", "image"]
     configuration:
       task: "img2video"
       model: "{{ form.model }}"

@@ -166,6 +166,26 @@ def derive_segment_routing(
     return {"needs_t2v_set": needs_t2v, "needs_i2v_set": needs_i2v}
 
 
+_LIST_KEYS = ("segments", "media", "audio", "ic_lora")
+
+
+def document_shape_errors(document: Any) -> List[str]:
+    if not isinstance(document, Mapping):
+        return [f"the document must be an object, got {type(document).__name__}"]
+    errors: List[str] = []
+    mode = document.get("mode")
+    if mode is not None and not isinstance(mode, str):
+        errors.append(f"mode must be a string, got {type(mode).__name__}")
+    settings = document.get("settings")
+    if settings is not None and not isinstance(settings, Mapping):
+        errors.append(f"settings must be an object, got {type(settings).__name__}")
+    for key in _LIST_KEYS:
+        value = document.get(key)
+        if value is not None and not isinstance(value, list):
+            errors.append(f"{key} must be a list, got {type(value).__name__}")
+    return errors
+
+
 def normalize_video_director(
     document: Dict[str, Any],
     capabilities: Dict[str, Any],
@@ -189,6 +209,9 @@ def normalize_video_director(
     mutates `document`; unknown top-level keys are preserved verbatim, unknown
     keys inside known structures are dropped.
     """
+    shape_errors = document_shape_errors(document)
+    if shape_errors:
+        raise VideoDirectorValidationError(shape_errors)
     errors: List[str] = []
     capabilities = capabilities or {}
     form_data = form_data or {}

@@ -330,6 +330,7 @@ def test_every_shipped_preset_declares_formula_groups_that_lint_clean():
             "openrouter-provider",
             "bfl-provider",
             "google-gemini-provider",
+            "kling-provider",
             "openai-provider",
         )
         for path in sorted((plugins / plugin / "presets").rglob("preset.yml"))

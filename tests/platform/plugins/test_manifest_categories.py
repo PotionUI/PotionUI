@@ -59,6 +59,7 @@ class TestManifestCategories(unittest.TestCase):
             "openrouter-provider": "backends",
             "bfl-provider": "backends",
             "google-gemini-provider": "backends",
+            "kling-provider": "backends",
             "openai-provider": "backends",
             "runpod-provider": "backends",
             "civitai-provider": "sources",

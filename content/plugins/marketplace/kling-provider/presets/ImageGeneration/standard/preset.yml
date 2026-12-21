@@ -1,0 +1,19 @@
+schema: 1
+id: "01MAC86AFZ0F8VV7H728R4HPJP"
+name: "Kling AI Image"
+category: "image"
+version: "1.0.0"
+engine: "cloud"
+driver: "cloud.kling"
+tags: ["cloud", "kling", "image", "edit"]
+
+formulas:
+  groups:
+    size:     { label: "Size" }
+    output:   { label: "Output format" }
+    provider: { label: "Provider options" }
+    models:   { label: "Models", preselect: false }
+
+modes:
+  - txt2img
+  - edit

@@ -1,0 +1,196 @@
+checked: "2026-12-21"
+
+suggested:
+  - "kling-4.0"
+  - "kling-3.0-turbo"
+  - "kling-image-4.0"
+
+models:
+  - id: "kling-4.5-preview"
+    label: "Kling 4.5 Preview"
+    description: "Kling's newest video model, still in preview. Clips of 3 to 45 seconds, from text or a start and an end picture. 480p is a quick low-resolution draft."
+    kind: "video"
+    tasks: ["txt2video", "img2video"]
+    routes: {txt2video: "text-to-video", img2video: "image-to-video"}
+    durations: {minimum: 3, maximum: 45, default: 10}
+    resolutions: ["480p", "1080p"]
+    default_resolution: "1080p"
+    aspect_ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"]
+    default_aspect_ratio: "adaptive"
+    inputs:
+      - {role: "first_frame", tasks: ["img2video"], max_bytes: 31457280}
+      - {role: "last_frame", tasks: ["img2video"], max_bytes: 31457280}
+    limits:
+      prompt: [52000, 22000]
+
+  - id: "kling-4.0"
+    label: "Kling 4.0"
+    description: "Kling's flagship video model. Clips of 3 to 30 seconds up to 4K, from text, a start and an end picture, or up to 10 reference pictures."
+    kind: "video"
+    tasks: ["txt2video", "img2video", "ref2video"]
+    routes: {txt2video: "text-to-video", img2video: "image-to-video", ref2video: "omni-video"}
+    durations: {minimum: 3, maximum: 30, default: 10}
+    resolutions: ["720p", "1080p", "4k"]
+    default_resolution: "1080p"
+    aspect_ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+    default_aspect_ratio: "16:9"
+    extras:
+      - {name: "x.dynamic_range", kind: "enum", values: ["sdr", "hdr"], default: "sdr", label: "Dynamic range", description: "HDR works only at 1080p and 4k."}
+    inputs:
+      - {role: "first_frame", tasks: ["img2video", "ref2video"], max_bytes: 31457280}
+      - {role: "last_frame", tasks: ["img2video", "ref2video"], max_bytes: 31457280}
+      - {role: "reference", tasks: ["ref2video"], min_items: 1, max_items: 10, max_bytes: 31457280}
+    limits:
+      prompt: [26000, 11000]
+      hdr_resolutions: ["1080p", "4k"]
+
+  - id: "kling-4.0-flash"
+    label: "Kling 4.0 Flash"
+    description: "A faster, cheaper Kling 4.0 at 720p. Clips of 3 to 20 seconds, from text, a start picture or up to 10 reference pictures."
+    kind: "video"
+    tasks: ["txt2video", "img2video", "ref2video"]
+    routes: {txt2video: "text-to-video", img2video: "image-to-video", ref2video: "omni-video"}
+    durations: {minimum: 3, maximum: 20, default: 10}
+    resolutions: ["720p"]
+    default_resolution: "720p"
+    aspect_ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+    default_aspect_ratio: "16:9"
+    inputs:
+      - {role: "first_frame", tasks: ["img2video", "ref2video"], max_bytes: 31457280}
+      - {role: "reference", tasks: ["ref2video"], min_items: 1, max_items: 10, max_bytes: 31457280}
+    limits:
+      prompt: [26000, 11000]
+
+  - id: "kling-3.0-turbo"
+    label: "Kling 3.0 Turbo"
+    description: "A fast Kling 3.0. Clips of 3 to 15 seconds, from text or a start picture."
+    kind: "video"
+    tasks: ["txt2video", "img2video"]
+    routes: {txt2video: "text-to-video", img2video: "image-to-video"}
+    durations: {minimum: 3, maximum: 15, default: 5}
+    resolutions: ["720p", "1080p"]
+    default_resolution: "720p"
+    aspect_ratios: ["16:9", "9:16", "1:1"]
+    default_aspect_ratio: "16:9"
+    inputs:
+      - {role: "first_frame", tasks: ["img2video"], max_bytes: 31457280}
+    limits:
+      prompt: [3072, 3072]
+
+  - id: "kling-3.0"
+    label: "Kling 3.0"
+    description: "Kling 3.0. Clips of 3 to 15 seconds up to 4K, with optional native audio and several shots in one clip, from text or a start and an end picture."
+    kind: "video"
+    tasks: ["txt2video", "img2video"]
+    routes: {txt2video: "text-to-video", img2video: "image-to-video"}
+    durations: {minimum: 3, maximum: 15, default: 5}
+    resolutions: ["720p", "1080p", "4k"]
+    default_resolution: "720p"
+    aspect_ratios: ["16:9", "9:16", "1:1"]
+    default_aspect_ratio: "16:9"
+    audio: true
+    extras:
+      - {name: "x.multi_shot", kind: "boolean", default: true, label: "Several shots", description: "Lets Kling cut the clip into shots when the prompt describes them as 'shot 1, 3, words; shot 2, 2, words;'. Turn it off to keep one continuous shot."}
+    inputs:
+      - {role: "first_frame", tasks: ["img2video"], max_bytes: 52428800}
+      - {role: "last_frame", tasks: ["img2video"], max_bytes: 52428800}
+    limits:
+      prompt: [3072, 3072]
+
+  - id: "kling-3.0-omni"
+    label: "Kling 3.0 Omni"
+    description: "Kling 3.0 with reference pictures. Clips of 3 to 15 seconds up to 4K, from text, a start and an end picture or up to 7 reference pictures, with optional native audio."
+    kind: "video"
+    tasks: ["txt2video", "img2video", "ref2video"]
+    routes: {txt2video: "omni-video", img2video: "omni-video", ref2video: "omni-video"}
+    durations: {minimum: 3, maximum: 15, default: 5}
+    resolutions: ["720p", "1080p", "4k"]
+    default_resolution: "720p"
+    aspect_ratios: ["16:9", "9:16", "1:1"]
+    default_aspect_ratio: "16:9"
+    audio: true
+    extras:
+      - {name: "x.multi_shot", kind: "boolean", default: true, label: "Several shots", description: "Lets Kling cut the clip into shots when the prompt describes them as 'shot 1, 3, words; shot 2, 2, words;'. Turn it off to keep one continuous shot."}
+    inputs:
+      - {role: "first_frame", tasks: ["img2video", "ref2video"], max_bytes: 52428800}
+      - {role: "last_frame", tasks: ["img2video", "ref2video"], max_bytes: 52428800}
+      - {role: "reference", tasks: ["ref2video"], min_items: 1, max_items: 7, max_bytes: 52428800}
+    limits:
+      prompt: [3072, 3072]
+
+  - id: "kling-o1"
+    label: "Kling O1"
+    description: "Kling's first omni model. Clips of 3 to 10 seconds, from a start picture, a start and an end picture or up to 7 reference pictures. A start picture alone makes 5 or 10 second clips."
+    kind: "video"
+    tasks: ["img2video", "ref2video"]
+    routes: {img2video: "omni-video", ref2video: "omni-video"}
+    durations: {minimum: 3, maximum: 10, default: 5}
+    resolutions: ["720p", "1080p"]
+    default_resolution: "720p"
+    aspect_ratios: ["16:9", "9:16", "1:1"]
+    default_aspect_ratio: "16:9"
+    inputs:
+      - {role: "first_frame", tasks: ["img2video", "ref2video"], max_bytes: 52428800}
+      - {role: "last_frame", tasks: ["img2video", "ref2video"], max_bytes: 52428800}
+      - {role: "reference", tasks: ["ref2video"], min_items: 1, max_items: 7, max_bytes: 52428800}
+    limits:
+      prompt: [2500, 2500]
+      first_frame_only_durations: [5, 10]
+
+  - id: "kling-2.6"
+    label: "Kling 2.6"
+    description: "Kling 2.6. Clips of 5 or 10 seconds, with optional native audio at 1080p, from text or a start picture. An end picture needs 1080p and no audio."
+    kind: "video"
+    tasks: ["txt2video", "img2video"]
+    routes: {txt2video: "text-to-video", img2video: "image-to-video"}
+    durations: {values: [5, 10], default: 5}
+    resolutions: ["720p", "1080p"]
+    default_resolution: "720p"
+    aspect_ratios: ["16:9", "9:16", "1:1"]
+    default_aspect_ratio: "16:9"
+    audio: true
+    inputs:
+      - {role: "first_frame", tasks: ["img2video"], max_bytes: 52428800}
+      - {role: "last_frame", tasks: ["img2video"], max_bytes: 52428800}
+    limits:
+      prompt: [2500, 2500]
+      audio_resolutions: ["1080p"]
+      audio_blocks_last_frame: true
+      last_frame_resolutions: ["1080p"]
+
+  - id: "kling-2.5-turbo"
+    label: "Kling 2.5 Turbo"
+    description: "Kling 2.5 Turbo. Clips of 5 or 10 seconds without audio, from text or a start picture. An end picture needs 1080p."
+    kind: "video"
+    tasks: ["txt2video", "img2video"]
+    routes: {txt2video: "text-to-video", img2video: "image-to-video"}
+    durations: {values: [5, 10], default: 5}
+    resolutions: ["720p", "1080p"]
+    default_resolution: "720p"
+    aspect_ratios: ["16:9", "9:16", "1:1"]
+    default_aspect_ratio: "16:9"
+    inputs:
+      - {role: "first_frame", tasks: ["img2video"], max_bytes: 52428800}
+      - {role: "last_frame", tasks: ["img2video"], max_bytes: 52428800}
+    limits:
+      prompt: [2500, 2500]
+      last_frame_resolutions: ["1080p"]
+
+  - id: "kling-image-4.0"
+    slug: "kling-4.0"
+    label: "Kling Image 4.0"
+    description: "Kling's image model. Draws up to 9 pictures at once from a prompt, or from a prompt and up to 10 reference pictures, at 2K, 4K or 8K."
+    kind: "image"
+    tasks: ["txt2img", "img_edit"]
+    routes: {txt2img: "image-generation", img_edit: "image-generation"}
+    resolutions: ["2k", "4k", "8k"]
+    default_resolution: "2k"
+    aspect_ratios: ["auto", "16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"]
+    default_aspect_ratio: "auto"
+    max_outputs_per_job: 9
+    inputs:
+      - {role: "reference", tasks: ["img_edit"], min_items: 1, max_items: 10, max_bytes: 31457280}
+    limits:
+      prompt: [50000, 21000]
+      crowded_references: 8
+      crowded_prompt: [10000, 4200]

@@ -1,0 +1,28 @@
+fields:
+  - name: "seed"
+    type: "seed"
+    label: "Seed"
+    default: -1
+    ai_hint: "Kling does not take a seed, so the same prompt gives a different video each time. The Director still numbers its shots with it."
+
+  - name: "aspect_ratio"
+    type: "select"
+    formula: "size"
+    label: "Aspect ratio"
+    ai_hint: "The shape of the video. The choices come from the selected model. When you start from a picture, the video keeps the shape of that picture. Every shot of a film uses the same one."
+    capability: { model_field: "model", param: "aspect_ratio" }
+
+  - name: "resolution"
+    type: "select"
+    formula: "size"
+    label: "Resolution"
+    ai_hint: "The size tier of the video. Larger tiers cost more."
+    capability: { model_field: "model", param: "resolution" }
+
+  - name: "generate_audio"
+    type: "checkbox"
+    formula: "size"
+    label: "Generate audio"
+    default: false
+    ai_hint: "Also make a soundtrack, on the models that offer it. Audio costs more, and some models make it only at 1080p."
+    capability: { model_field: "model", param: "generate_audio" }

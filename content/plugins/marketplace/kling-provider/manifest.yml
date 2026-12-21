@@ -1,7 +1,7 @@
 id: "kling-provider"
 name: "Kling AI"
 version: "0.1.0"
-description: "Generate video and images with Kling AI's hosted models from a Kling API key. Adds a Kling AI cloud backend, its model catalog (Kling 4.5 Preview, 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, 2.6, 2.5 Turbo and Image 4.0) and ready-made video (text to video, image to video) and image (text to image, edit) presets."
+description: "Generate video and images with Kling AI's hosted models from a Kling API key. Adds a Kling AI cloud backend, its model catalog (Kling 4.5 Preview, 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, 2.6, 2.5 Turbo and Image 4.0) and ready-made video (text to video, image to video, reference to video) and image (text to image, edit) presets."
 author: "PotionUI Team"
 type: "backend-only"
 category: "backends"

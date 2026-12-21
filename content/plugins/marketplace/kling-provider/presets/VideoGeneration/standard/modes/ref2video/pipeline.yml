@@ -1,0 +1,55 @@
+pipeline:
+  - name: "media_loader"
+    id: "reference_loader"
+    enabled: "{{ (form.references or []) | length > 0 }}"
+    configuration:
+      media:
+        "@loop":
+          items: "{{ form.references }}"
+          template:
+            type: "image"
+            path: "{{ item.path | default(item) }}"
+
+  - name: "media_loader"
+    id: "first_frame_loader"
+    enabled: "{{ (form.first_frame or '') != '' }}"
+    configuration:
+      media:
+        - type: "image"
+          path: "{{ form.first_frame }}"
+
+  - name: "param_emitter"
+    id: "param_emitter"
+    enabled: true
+    configuration:
+      quantity: 1
+      parameters:
+        - ["model", "{{ form.model }}"]
+        - ["positive_prompt", "{{ generation.prompts.positives }}"]
+        - ["negative_prompt", "{{ generation.prompts.negatives }}"]
+        - ["seed", "{{ form.seed }}"]
+
+  - name: "cloud_generate"
+    id: "cloud_generate"
+    enabled: true
+    input:
+      - ["images", "reference_loader", "image"]
+      - ["first_frame", "first_frame_loader", "image"]
+    configuration:
+      task: "ref2video"
+      model: "{{ form.model }}"
+      quantity: 1
+      prompts: "{{ generation.prompts.pairs }}"
+      params:
+        aspect_ratio: "{{ form.aspect_ratio }}"
+        resolution: "{{ form.resolution }}"
+        generate_audio: "{{ form.generate_audio }}"
+      options: "{{ form.provider_options }}"
+
+  - name: "gallery"
+    id: "gallery"
+    enabled: true
+    input:
+      - ["image", "cloud_generate", "image"]
+      - ["video", "cloud_generate", "video"]
+      - ["seed", "cloud_generate", "seed"]

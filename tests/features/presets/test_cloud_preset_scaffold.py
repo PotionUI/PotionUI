@@ -245,6 +245,7 @@ def test_the_served_form_of_every_scaffolded_mode_carries_its_model_picker(tmp_p
         ("google-gemini-provider", "Gemini Video", "img2video", "img2video"),
         ("kling-provider", "Kling AI Video", "txt2video", "txt2video"),
         ("kling-provider", "Kling AI Video", "img2video", "img2video"),
+        ("kling-provider", "Kling AI Video", "ref2video", "ref2video"),
         ("kling-provider", "Kling AI Image", "txt2img", "txt2img"),
         ("kling-provider", "Kling AI Image", "edit", "img_edit"),
         ("openai-provider", "OpenAI Images", "txt2img", "txt2img"),

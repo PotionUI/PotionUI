@@ -16,6 +16,7 @@ formulas:
 modes:
   - txt2video
   - img2video
+  - ref2video
 
 vars:
   video_director:

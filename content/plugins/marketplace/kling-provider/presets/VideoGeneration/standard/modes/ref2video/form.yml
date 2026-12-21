@@ -1,0 +1,21 @@
+name: "custom"
+mode_label: "Reference to video"
+short_description: "Make a video that features your reference pictures."
+fields:
+  - type: "tabs"
+    children:
+      - type: "tab"
+        anchor: "generation"
+        label: "Generation"
+        configuration: {icon: "generation", icon_display: "icon_only"}
+        children: "{{ paths.preset }}/modes/ref2video/tabs/generation.yml"
+      - type: "tab"
+        anchor: "references"
+        label: "References"
+        configuration: {icon: "image", icon_display: "icon_only"}
+        children: "{{ paths.preset }}/blocks/references.yml"
+      - type: "tab"
+        anchor: "provider_options"
+        label: "Provider options"
+        configuration: {icon: "settings", icon_display: "icon_only"}
+        children: "{{ paths._shared }}/cloud/tabs/provider_options.yml"

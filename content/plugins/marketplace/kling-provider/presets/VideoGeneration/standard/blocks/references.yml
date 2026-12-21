@@ -1,0 +1,16 @@
+fields:
+  - name: "references"
+    type: "image"
+    label: "Reference pictures"
+    required: true
+    ai_hint: "The people, objects or places the video should feature. The model decides how many it accepts."
+    configuration:
+      multi: true
+      max_items: 10
+    capability: { model_field: "model", input: "reference" }
+
+  - name: "first_frame"
+    type: "image"
+    label: "First frame"
+    ai_hint: "Optional picture the video starts from. Only shown when the model supports it."
+    capability: { model_field: "model", input: "first_frame" }

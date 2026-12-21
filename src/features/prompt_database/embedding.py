@@ -12,6 +12,7 @@ import httpx
 
 from src.platform.filesystem.model_roots import ModelRootResolver
 from src.platform.http.tls import client_ssl_context
+from src.platform.runtime.model_thread import ModelThread
 from src.platform.filesystem.model_weights import weights_status
 
 if TYPE_CHECKING:
@@ -114,6 +115,7 @@ class LocalEmbeddingProvider(EmbeddingProvider):
         self._tokenizer = None
         self._model = None
         self._load_lock = threading.Lock()
+        self._model_thread = ModelThread("prompt-embedding")
 
     @property
     def embedder_slug(self) -> str:
@@ -205,7 +207,7 @@ class LocalEmbeddingProvider(EmbeddingProvider):
     async def embed(self, texts: List[str]) -> List[List[float]]:
         if not texts:
             return []
-        return await asyncio.to_thread(self._embed_sync, texts)
+        return await self._model_thread.run(self._embed_sync, texts)
 
 
 def build_embedding_provider(

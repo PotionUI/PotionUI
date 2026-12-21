@@ -34,6 +34,7 @@ from src.platform.worker_protocol import (
     FingerprintMismatchV1,
     JobErrorV1,
 )
+from src.platform.runtime.model_thread import ModelThread
 from src.platform.settings.runtime_flags import activate_engine_flags
 from src.platform.worker_protocol.worker_info import FINGERPRINT_DOMAINS
 
@@ -100,6 +101,7 @@ class WorkerCoordinator:
         self._model_depot = model_depot
 
         self._lock = threading.Lock()
+        self._model_thread = ModelThread("worker-execution")
         self._running_execution_id: Optional[str] = None
         self._cancel_flags: Dict[str, threading.Event] = {}
         self._packages: Dict[str, ExecutionPackageV1] = {}
@@ -180,8 +182,7 @@ class WorkerCoordinator:
         self._stagers[execution_id] = AssetStager(self._execution_dir(execution_id) / "assets")
         self._append(execution_id, kind="accepted")
 
-        thread = threading.Thread(target=self._run, args=(package, cancel_event), daemon=True)
-        thread.start()
+        self._model_thread.submit(self._run, package, cancel_event)
         return SubmitResult(SubmitOutcome.ACCEPTED, execution_id, record=record)
 
     def _fingerprint_mismatch(self, package: ExecutionPackageV1) -> Optional[_MismatchReport]:

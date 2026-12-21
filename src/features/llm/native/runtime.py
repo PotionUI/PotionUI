@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import concurrent.futures
-import contextvars
 import io
 import json
 import logging
@@ -35,6 +33,7 @@ from src.features.llm.native_te_adoption import (
 )
 from src.features.llm.repository import LLMConfig
 from src.platform.filesystem.model_roots import ModelRootResolver
+from src.platform.runtime.model_thread import ModelThread
 from src.platform.runtime.model_lifecycle.lifecycle import (
     ModelLifecycle,
     file_size_gb,
@@ -118,32 +117,18 @@ async def _supervised_teardown(
     )
 
 
-_EXECUTORS_BY_LOOP: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, concurrent.futures.ThreadPoolExecutor]" = weakref.WeakKeyDictionary()
-
-
-def _executor_for_loop(loop: asyncio.AbstractEventLoop) -> concurrent.futures.ThreadPoolExecutor:
-    executor = _EXECUTORS_BY_LOOP.get(loop)
-    if executor is None:
-        executor = concurrent.futures.ThreadPoolExecutor(
-            max_workers=min(32, (os.cpu_count() or 1) + 4),
-            thread_name_prefix="native-llm",
-        )
-        _EXECUTORS_BY_LOOP[loop] = executor
-        weakref.finalize(loop, executor.shutdown, wait=False)
-    return executor
+_LLM_THREAD = ModelThread("native-llm", workers=2)
 
 
 def _submit_cancellable(fn: Callable[[], Any]) -> "tuple[asyncio.Future, Any, threading.Event, list]":
     loop = asyncio.get_running_loop()
-    executor = _executor_for_loop(loop)
 
     done = threading.Event()
     outcome: list = []
-    ctx = contextvars.copy_context()
 
     def _wrapped():
         try:
-            value = ctx.run(fn)
+            value = fn()
         except BaseException as e:
             outcome.append(("error", e))
             done.set()
@@ -152,7 +137,7 @@ def _submit_cancellable(fn: Callable[[], Any]) -> "tuple[asyncio.Future, Any, th
         done.set()
         return value
 
-    raw_future = executor.submit(_wrapped)
+    raw_future = _LLM_THREAD.submit(_wrapped)
     async_future = asyncio.wrap_future(raw_future, loop=loop)
     return async_future, raw_future, done, outcome
 
@@ -894,8 +879,7 @@ class NativeRuntime:
                     streamer.end()
                     worker_done.set()
 
-            thread = threading.Thread(target=_run, daemon=True)
-            thread.start()
+            _LLM_THREAD.submit(_run)
 
             try:
                 stream_iter = iter(streamer)

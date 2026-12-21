@@ -7,6 +7,7 @@ from .base_backend import BaseBackend
 from .pipeline_executor import PipelineExecutor
 from src.pipelines.outputs import GenerationOutput
 from src.platform.observability.logger import logger
+from src.platform.runtime.model_thread import ModelThread
 
 
 class InProcessBackend(BaseBackend):
@@ -31,6 +32,7 @@ class InProcessBackend(BaseBackend):
         super().__init__(backend_config)
         self.generation_engine = generation_engine
         self._active: Set[str] = set()
+        self._model_thread = ModelThread("generation")
 
     def set_generation_engine(self, generation_engine: PipelineExecutor) -> None:
         """Injected by BackendRegistry when the backend is instantiated."""
@@ -83,7 +85,7 @@ class InProcessBackend(BaseBackend):
     ):
         """Run generation in a background thread and forward completion/failure."""
         try:
-            await asyncio.to_thread(
+            await self._model_thread.run(
                 self.generation_engine.generate, pipes, emit, generation_id, cache_owner
             )
             logger.info(f"[{self.engine.upper()}_BACKEND] Generation {generation_id} completed")

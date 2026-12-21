@@ -1,4 +1,5 @@
 import asyncio
+import time
 import json
 from contextlib import contextmanager
 from pathlib import Path
@@ -202,8 +203,9 @@ def body(edit_id, preset="A-CROP", mode="editor:edit", region=True, **extra):
     return StartEditorRunRequest.model_validate(data)
 
 
-async def until_terminal(manager, user, run_id, limit=300):
-    for _ in range(limit):
+async def until_terminal(manager, user, run_id, timeout=20.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         run = await manager.get(user, run_id)
         if run["status"] in ("done", "failed", "cancelled"):
             while manager._finishing:

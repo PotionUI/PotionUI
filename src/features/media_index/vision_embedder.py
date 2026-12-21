@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from src.features.media_index.model_thread import MEDIA_MODEL_THREAD
 from src.platform.filesystem.model_roots import ModelRootResolver
 from src.platform.filesystem.model_weights import dir_size, weights_status
 from src.platform.runtime.model_lifecycle.lifecycle import (
@@ -246,6 +247,7 @@ class SiglipVisionEmbedder:
         finally:
             models.end_lease(lease_id)
 
+    @MEDIA_MODEL_THREAD.pinned
     def embed_images(self, images: List[Union[str, "Image.Image"]]) -> List[List[float]]:
         """Embed a batch of images (paths or PIL images) into the shared space."""
         if not images:
@@ -269,6 +271,7 @@ class SiglipVisionEmbedder:
                 features = model.get_image_features(pixel_values=pixel_values)
         return self._normalize(features)
 
+    @MEDIA_MODEL_THREAD.pinned
     def embed_texts(self, texts: List[str]) -> List[List[float]]:
         """Embed query texts with SigLIP's trained fixed-length padding."""
         if not texts:

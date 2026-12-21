@@ -17,6 +17,7 @@ from src.features.cloud.session import CloudRunSession
 from src.platform.util.ids import generate_ulid
 from src.platform.filesystem.model_types import CLOUD_MODEL_TYPE
 from src.platform.observability.logger import logger
+from src.platform.runtime.model_thread import ModelThread
 from src.pipelines.outputs import GenerationOutput
 
 HEALTH_CACHE_SECONDS = 60.0
@@ -63,6 +64,7 @@ class CloudBackend(BaseBackend):
         self._health_at = 0.0
         self._executor_factory: Optional[Callable[[], Any]] = None
         self._runs: Dict[str, CloudRun] = {}
+        self._model_thread = ModelThread("cloud-generation", workers=self.config.max_parallel)
         self._cancel_notices: Dict[str, str] = {}
 
     def bind_executor_factory(self, factory: Callable[[], Any]) -> None:
@@ -137,7 +139,7 @@ class CloudBackend(BaseBackend):
         services: Dict[str, Any],
     ) -> None:
         try:
-            await asyncio.to_thread(run.executor.generate, pipes, emit, generation_id, None, services)
+            await self._model_thread.run(run.executor.generate, pipes, emit, generation_id, None, services)
             logger.info(f"[CLOUD_BACKEND] Generation {generation_id} completed")
         except Exception as error:
             logger.error(f"[CLOUD_BACKEND] Generation {generation_id} failed: {type(error).__name__}")

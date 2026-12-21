@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from src.features.media_index.model_thread import MEDIA_MODEL_THREAD
 from src.platform.filesystem.model_roots import ModelRootResolver
 from src.platform.filesystem.model_weights import dir_size
 from src.platform.runtime.model_lifecycle.lifecycle import (
@@ -310,6 +311,7 @@ class WDTaggerProvider:
     def tag_image(self, image: "Image.Image") -> TaggingResult:
         return self.tag_images([image])[0]
 
+    @MEDIA_MODEL_THREAD.pinned
     def tag_images(self, images: List["Image.Image"]) -> List[TaggingResult]:
         if not images:
             return []

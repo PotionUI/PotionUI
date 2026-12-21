@@ -13,6 +13,7 @@ import os
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from src.features.media_index.hooks import MEDIA_INDEX_HOOKS
+from src.features.media_index.model_thread import MEDIA_MODEL_THREAD
 from src.features.media_index.mesh_thumbnails import render_and_store_mesh_thumbnail
 from src.features.media_index.records import MediaIndexQueueItem
 from src.features.media_index.repository import MediaIndexRepository
@@ -185,6 +186,7 @@ class MediaIndexer:
 
     # --- Queue draining --------------------------------------------------------
 
+    @MEDIA_MODEL_THREAD.pinned
     def process_pending(self, pass_type: str = PASS_TAGS, batch_size: int = 8) -> Dict[str, int]:
         """Drain up to ``batch_size`` queue items of ``pass_type``.
 
@@ -195,6 +197,7 @@ class MediaIndexer:
         items = self.repository.claim_batch(pass_type, batch_size, MAX_ATTEMPTS)
         return self._drain(pass_type, items)
 
+    @MEDIA_MODEL_THREAD.pinned
     def process_generation(self, generation_id: str, pass_type: str = PASS_TAGS) -> Dict[str, int]:
         self._require_pass_type(pass_type)
         items = self.repository.claim_generation_batch(generation_id, pass_type, MAX_ATTEMPTS)

@@ -562,11 +562,16 @@ def test_director_timeline_continuation_first_image_typed_unchanged(storage_dir)
     assert out["media_images"] == [str(storage_dir / "image.png")]
 
 
-def test_director_timeline_continuation_unreadable_video_raises_explicit_error(storage_dir):
+def test_director_timeline_continuation_unreadable_video_raises_explicit_error(storage_dir, monkeypatch):
     # A continuation join must fail the generation explicitly, never
     # silently fall back to a fresh cut, when the referenced video can't
     # actually be decoded.
     (storage_dir / "broken.mp4").write_bytes(b"not-a-real-video-file")
+
+    def _undecodable(video_path, index=-1):
+        raise ValueError(f"could not open video: {video_path}")
+
+    monkeypatch.setattr("src.features.video_director.normalize.extract_frame", _undecodable)
     doc = _base_doc(
         "director",
         segments=[{"id": "seg-1", "prompt": "a", "start": 0.0, "end": 5.0}],

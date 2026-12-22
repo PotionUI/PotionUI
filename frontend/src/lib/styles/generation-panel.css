@@ -186,7 +186,7 @@
 
   .close-button .icon { width: 16px; height: 16px; }
 
-  .drawer-body { height: calc(100% - 56px); overflow: auto; padding: 14px; }
+  .drawer-body { height: calc(100% - 56px); overflow: auto; scrollbar-gutter: stable; padding: 14px; }
 
   @media (max-width: 767px) {
     & { bottom: var(--tab-bar-height); }
